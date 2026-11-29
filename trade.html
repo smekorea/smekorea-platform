@@ -119,6 +119,7 @@ table.dt tbody tr.click{cursor:pointer;}
 .b-buy{color:var(--ok);border-color:#9cc3b0;}
 .b-draft{color:var(--warn);border-color:#e3cd9b;}
 .b-done{color:var(--ok);border-color:#9cc3b0;}
+.b-ship{color:#1d4ed8;border-color:#1d4ed8;} /* 출하완료 — 파란 글자·테두리 (V20261130) */
 .b-cancel{color:#888;border-color:#ccc;}
 .b-warn{color:var(--red);border-color:#e3b3ae;}
 
@@ -397,8 +398,9 @@ let LGD=[], LGITEMS=[], LGSLIPS=[];
 function kindOf(code){return SUPPLY[code]||'직거래';}
 // 사급 납품 전표: 공급구분 LG사급이면서 LG 마감 전표가 아닌 것 → 금액 없음(수량만), 재고는 차감, 매출 아님
 function isDelivery(sl){return !!sl&&sl.supply_kind==='LG사급'&&sl.source_type!=='LG마감';}
-function kindBadge(r){if(r.supply_kind!=='LG사급')return '<span class="badge" style="color:#565C64;border-color:#d1d5db">직거래</span>';
-  return r.source_type==='LG마감'?'<span class="badge b-sale">LG마감</span>':'<span class="badge b-warn">LG사급</span>';}
+// (V20261130) 공급구분 — 테두리 없음, 직거래 검정 · LG사급 빨강
+function kindBadge(r){if(r.supply_kind!=='LG사급')return '<span class="badge" style="border:none;color:#111827">직거래</span>';
+  return r.source_type==='LG마감'?'<span class="badge b-sale" style="border:none">LG마감</span>':'<span class="badge" style="border:none;color:#dc2626;font-weight:700">LG사급</span>';}
 function closeBadge(r){return r.close_status==='마감완료'?'<span class="badge b-done">마감완료</span>':(r.close_status==='마감대기'?(r.closed_slip_id?'<span class="badge b-draft">마감작성중</span>':'<span class="badge b-draft">마감대기</span>'):'');}
 const SORT={};
 
@@ -918,11 +920,13 @@ const WAIT_COLS=[
   {t:'일자',k:'slip_date',w:90},
   {t:'구분',k:'slip_type',w:60,f:r=>typeBadge(r.slip_type)},
   {t:'출처',k:'source_type',w:80,f:r=>esc(r.source_type==='스마트입고'?'스마트 입고':(String(r.created_by||'').includes('검수')?'검수완료':'출하완료'))},
-  {t:'출하',k:'_ship',w:90,f:r=>r.source_type!=='출하'?'':(SHIPST[r.source_id]==='ship'?'<span class="badge b-done">출하완료</span>':SHIPST[r.source_id]==='lot'?'<span class="badge b-done">검수완료</span>':'<span class="badge b-warn">출하 미완료</span>'),sv:r=>r.source_type!=='출하'?'':(shipDone(r)?'1':'0')},
+  {t:'출하',k:'_ship',w:90,f:r=>r.source_type!=='출하'?'':(SHIPST[r.source_id]==='ship'?'<span class="badge b-ship">출하완료</span>':SHIPST[r.source_id]==='lot'?'<span class="badge b-done">검수완료</span>':'<span class="badge b-warn">출하 미완료</span>'),sv:r=>r.source_type!=='출하'?'':(shipDone(r)?'1':'0')},
   {t:'수량점검',k:'_qchk',w:110,f:r=>qchkHtml(r.id),sv:r=>{const q=QCHK[r.id];return q?(q.over?3:q.under?2:q.unchk?1:0):0;}},
   {t:'공급구분',k:'supply_kind',w:80,f:r=>kindBadge(r)},
   {t:'거래처',k:'partner_name',w:200,f:r=>esc(r.partner_name)+(r.partner_id?'':' <span class="badge b-warn">거래처 미연결</span>')},
-  {t:'부서',k:'dept',w:90},{t:'담당',k:'manager',w:70},
+  // (V20261130) 누가 지시·누가 챙겼는지 — 구매부서·구매담당(전표 작성=출하지시자, 출하팀 직접 등록이면 출하팀·본인) / 출하담당
+  {t:'구매부서',k:'dept',w:90},{t:'구매담당',k:'manager',w:70},
+  {t:'출하담당',k:'_shipmgr',w:70,f:r=>esc(shipPerson(r)),sv:r=>shipPerson(r)},
   {t:'보관위치',k:'location_id',w:80,f:r=>esc(locName(r.location_id)),sv:r=>locName(r.location_id)},
   {t:'품목수',k:'n',w:60,cls:'r',f:r=>fmt(lineCount(r)),sv:r=>lineCount(r)},
   {t:'공급가',k:'supply_total',w:110,cls:'r',f:r=>isDelivery(r)?'<span class="note">수량만</span>':money(r.supply_total)},
@@ -932,12 +936,14 @@ const WAIT_COLS=[
 function lineCount(r){return (r.trade_slip_line&&r.trade_slip_line[0])?r.trade_slip_line[0].count:0;}
 // 출하 전표의 출하완료 여부 (ship_schedule.ship_done) — 출하 미완료면 확정 불가 (2026-11-03)
 // (V20261124-08) 출고검수 완료 확정(lot_status 완료)도 확정 가능 — 회의 결정 2026-11-24
-let SHIPDONE={},SHIPST={};
+let SHIPDONE={},SHIPST={},SHIPWHO={};
+// 출하담당: 전표 출하담당 → 출하지시 검수완료자 → 출하 수신 담당 (V20261130)
+function shipPerson(r){if(r.ship_manager)return r.ship_manager;if(r.source_type!=='출하'||!r.source_id)return '';const w=SHIPWHO[r.source_id]||{};return w.lot_completed_by||w.recv_manager||'';}
 function shipStOf(x){return x.ship_done==='완료'?'ship':(x.lot_status==='완료'?'lot':'');}
 async function loadShipDone(rows){
   const ids=[...new Set(rows.filter(r=>r.source_type==='출하'&&r.source_id).map(r=>r.source_id))];
   for(let i=0;i<ids.length;i+=150){
-    try{(await getAll('ship_schedule?select=id,ship_done,lot_status&id=in.('+ids.slice(i,i+150).join(',')+')')).forEach(x=>{SHIPST[x.id]=shipStOf(x);SHIPDONE[x.id]=!!SHIPST[x.id];});}catch(e){}
+    try{(await getAll('ship_schedule?select=id,ship_done,lot_status,lot_completed_by,recv_manager&id=in.('+ids.slice(i,i+150).join(',')+')')).forEach(x=>{SHIPWHO[x.id]=x;SHIPST[x.id]=shipStOf(x);SHIPDONE[x.id]=!!SHIPST[x.id];});}catch(e){}
   }
 }
 function shipDone(r){return r.source_type!=='출하'||!r.source_id||SHIPDONE[r.source_id]===true;}
