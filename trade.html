@@ -777,11 +777,12 @@ function downloadNewList(){
 async function downloadList(withLines){
   const rows=LIST_VIEW;if(!rows.length){alert('내려받을 전표가 없습니다.');return;}
   const ym=document.getElementById('listMonth').value||today().slice(0,7);
-  const hd=['전표번호','일자','구분','상태','출처','공급구분','거래처','부서','담당'];
-  const hv=r=>[r.slip_no||'',r.slip_date,r.slip_type,r.status,r.source_type,r.supply_kind||'직거래',r.partner_name||'',r.dept||'',r.manager||''];
+  await ensureShipWho(rows); // (V20261130) 구매부서·구매담당·출하담당
+  const hd=['전표번호','일자','구분','상태','출처','공급구분','거래처','구매부서','구매담당','출하담당'];
+  const hv=r=>[r.slip_no||'',r.slip_date,r.slip_type,r.status,r.source_type,r.supply_kind||'직거래',r.partner_name||'',r.dept||'',r.manager||'',shipPerson(r)];
   const mv=r=>mgShow(r)?[num(r.margin_amt),r.margin_rate!=null?num(r.margin_rate):'',num(r.cost_missing)||'']:['','',''];
   if(!withLines){
-    xlsxSave([{name:'전표목록',cols:[16,12,8,8,10,10,26,12,10,8,14,12,14,14,8,10,8],aoa:[hd.concat(['품목수','공급가','VAT','합계','마진금액','마진율(%)','원가미확인','이카운트'])]
+    xlsxSave([{name:'전표목록',cols:[16,12,8,8,10,10,26,12,10,10,8,14,12,14,14,8,10,8],aoa:[hd.concat(['품목수','공급가','VAT','합계','마진금액','마진율(%)','원가미확인','이카운트'])]
       .concat(rows.map(r=>hv(r).concat([lineCount(r),num(r.supply_total),num(r.vat_total),num(r.total)]).concat(mv(r)).concat([r.ecount_done?'Y':''])))}],'매입매출_전표목록_'+ym+'.xlsx');
     return;
   }
@@ -791,7 +792,7 @@ async function downloadList(withLines){
   const by={};ls.forEach(l=>(by[l.slip_id]=by[l.slip_id]||[]).push(l));
   const aoa=[hd.concat(['전표 마진금액','전표 마진율(%)','순번','품목코드','메이커품번','LG품번','품명','규격','브랜드','수량','단가','공급가','VAT','비고'])];
   rows.forEach(r=>(by[r.id]||[]).forEach(l=>aoa.push(hv(r).concat(mv(r).slice(0,2)).concat([l.line_no,l.item_code||'',l.maker_pn||'',l.lg_pn||'',l.description||'',l.spec||'',l.brand||'',num(l.qty),num(l.unit_price),num(l.supply_amt),num(l.vat_amt),l.note||'']))));
-  xlsxSave([{name:'전표품목',cols:[16,12,8,8,10,10,26,12,10,14,8,6,20,20,16,30,16,12,10,12,12,12,20],aoa}],'매입매출_전표품목_'+ym+'.xlsx');
+  xlsxSave([{name:'전표품목',cols:[16,12,8,8,10,10,26,12,10,10,14,8,6,20,20,16,30,16,12,10,12,12,12,20],aoa}],'매입매출_전표품목_'+ym+'.xlsx');
 }
 
 /* ── 창 이동: 제목줄을 잡고 끌면 창이 움직임 · 제목줄 두 번 클릭하면 원위치 ── */
@@ -920,7 +921,7 @@ const WAIT_COLS=[
   {t:'일자',k:'slip_date',w:90},
   {t:'구분',k:'slip_type',w:60,f:r=>typeBadge(r.slip_type)},
   {t:'출처',k:'source_type',w:80,f:r=>esc(r.source_type==='스마트입고'?'스마트 입고':(String(r.created_by||'').includes('검수')?'검수완료':'출하완료'))},
-  {t:'출하',k:'_ship',w:90,f:r=>r.source_type!=='출하'?'':(SHIPST[r.source_id]==='ship'?'<span class="badge b-ship">출하완료</span>':SHIPST[r.source_id]==='lot'?'<span class="badge b-done">검수완료</span>':'<span class="badge b-warn">출하 미완료</span>'),sv:r=>r.source_type!=='출하'?'':(shipDone(r)?'1':'0')},
+  {t:'출하',k:'_ship',w:90,f:r=>r.source_type!=='출하'?'':(SHIPST[r.source_id]==='ship'?'<span class="badge b-ship">출하완료</span>'+nolotBadge(r):SHIPST[r.source_id]==='lot'?'<span class="badge b-done">검수완료</span>':'<span class="badge b-warn">출하 미완료</span>'),sv:r=>r.source_type!=='출하'?'':(shipDone(r)?'1':'0')},
   {t:'수량점검',k:'_qchk',w:110,f:r=>qchkHtml(r.id),sv:r=>{const q=QCHK[r.id];return q?(q.over?3:q.under?2:q.unchk?1:0):0;}},
   {t:'공급구분',k:'supply_kind',w:80,f:r=>kindBadge(r)},
   {t:'거래처',k:'partner_name',w:200,f:r=>esc(r.partner_name)+(r.partner_id?'':' <span class="badge b-warn">거래처 미연결</span>')},
@@ -941,13 +942,21 @@ function lineCount(r){return (r.trade_slip_line&&r.trade_slip_line[0])?r.trade_s
 // 출하 전표의 출하완료 여부 (ship_schedule.ship_done) — 출하 미완료면 확정 불가 (2026-11-03)
 // (V20261124-08) 출고검수 완료 확정(lot_status 완료)도 확정 가능 — 회의 결정 2026-11-24
 let SHIPDONE={},SHIPST={},SHIPWHO={};
+const SHIPSEL='id,ship_done,lot_status,lot_required,lot_completed_by,recv_manager,nolot_reason';
 // 출하담당: 전표 출하담당 → 출하지시 검수완료자 → 출하 수신 담당 (V20261130)
+// (V20261130) 바코드 검수 미완료 상태로 출하완료된 건 — 사유(ship_schedule.nolot_reason)
+function nolotOf(r){if(r.source_type!=='출하'||!r.source_id)return null;const w=SHIPWHO[r.source_id];if(!w)return null;
+  const req=w.lot_required===true||w.lot_required==='true'||w.lot_required==='t';
+  return (req&&w.ship_done==='완료'&&w.lot_status!=='완료')?(w.nolot_reason||'사유 없음'):null;}
+function nolotBadge(r){const why=nolotOf(r);return why?` <span class="badge" style="color:#B54708;border-color:#F79009" title="${esc('사유: '+why)}">미검수 출하</span>`:'';}
+async function ensureShipWho(rows){const ids=[...new Set(rows.filter(r=>r.source_type==='출하'&&r.source_id&&!SHIPWHO[r.source_id]).map(r=>r.source_id))];
+  for(let i=0;i<ids.length;i+=150){try{(await getAll('ship_schedule?select='+SHIPSEL+'&id=in.('+ids.slice(i,i+150).join(',')+')')).forEach(x=>{SHIPWHO[x.id]=x;});}catch(e){}}}
 function shipPerson(r){if(r.ship_manager)return r.ship_manager;if(r.source_type!=='출하'||!r.source_id)return '';const w=SHIPWHO[r.source_id]||{};return w.lot_completed_by||w.recv_manager||'';}
 function shipStOf(x){return x.ship_done==='완료'?'ship':(x.lot_status==='완료'?'lot':'');}
 async function loadShipDone(rows){
   const ids=[...new Set(rows.filter(r=>r.source_type==='출하'&&r.source_id).map(r=>r.source_id))];
   for(let i=0;i<ids.length;i+=150){
-    try{(await getAll('ship_schedule?select=id,ship_done,lot_status,lot_completed_by,recv_manager&id=in.('+ids.slice(i,i+150).join(',')+')')).forEach(x=>{SHIPWHO[x.id]=x;SHIPST[x.id]=shipStOf(x);SHIPDONE[x.id]=!!SHIPST[x.id];});}catch(e){}
+    try{(await getAll('ship_schedule?select='+SHIPSEL+'&id=in.('+ids.slice(i,i+150).join(',')+')')).forEach(x=>{SHIPWHO[x.id]=x;SHIPST[x.id]=shipStOf(x);SHIPDONE[x.id]=!!SHIPST[x.id];});}catch(e){}
   }
 }
 function shipDone(r){return r.source_type!=='출하'||!r.source_id||SHIPDONE[r.source_id]===true;}
@@ -1013,6 +1022,7 @@ async function openSlip(id){
     curLines.forEach(l=>l._kind=curSlip.supply_kind||'직거래');
     curSlip._warn=curSlip.status!=='작성중'?await api('trade_slip_warning?slip_id=eq.'+id+'&order=id'):[];
     if(curSlip.source_type==='출하'&&curSlip.source_id&&curSlip.status==='작성중')await loadShipDone([curSlip]);
+    else await ensureShipWho([curSlip]);
   }catch(e){alert('전표 불러오기 실패: '+e.message);return;}
   renderSlip();document.getElementById('slipOv').classList.add('on');
 }
@@ -1027,7 +1037,8 @@ function renderSlip(){
   const locOpt=LOCS.map(l=>`<option value="${l.id}" ${l.id===s.location_id?'selected':''}>${esc(l.name)}</option>`).join('');
   const depts=[...new Set(EMPS.map(x=>x.dept).filter(Boolean))];
   const p=PBYID[s.partner_id]||{};
-  let h=`<div class="frm">
+  const nolotWhy=nolotOf(s); // (V20261130) 미검수 출하 사유 표시
+  let h=(nolotWhy?`<div class="note" style="color:#B54708;font-weight:700;margin-bottom:6px">⚠ 미검수 출하 — 바코드 검수 완료 전에 출하완료됨 · 사유: ${esc(nolotWhy)}</div>`:'')+`<div class="frm">
     <div class="k">일자</div><div><input class="inp" type="date" id="fDate" value="${esc(s.slip_date)}" ${dis}></div>
     <div class="k">거래처</div><div style="position:relative"><input class="inp" id="fPartner" value="${esc(s.partner_name||'')}" placeholder="이름·코드·사업자번호" ${dis}></div>
     <div class="k">사업자번호</div><div id="fBiz">${esc(p.biz_no||'')}</div>
