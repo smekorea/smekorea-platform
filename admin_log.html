@@ -819,6 +819,18 @@ td.center .al-pline{justify-content:center;}
   </div>
 </div>
 
+<!-- 권한 관리: 다른 사람과 같은 권한 (V20261130) -->
+<div class="modal-overlay" id="pmCopyModal">
+  <div class="modal-box" style="width:420px;">
+    <div class="modal-hdr"><div class="modal-title">다른 사람과 같은 권한</div><button class="modal-close" onclick="document.getElementById('pmCopyModal').classList.remove('show')">✕</button></div>
+    <div class="modal-body">
+      <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;"><b id="pmC-tgt" style="color:var(--text);"></b>에게 고른 사람의 기본 권한(부서)·화면별 권한·해외법인 자료 체크를 그대로 적용합니다. 관리 권한·계정은 복사하지 않습니다.</div>
+      <div class="form-group"><label>기준이 될 사람</label><select id="pmC-src" size="12" style="width:100%;" ondblclick="pmCopyFromDo()"></select></div>
+    </div>
+    <div class="modal-footer"><button class="modal-btn modal-cancel" onclick="document.getElementById('pmCopyModal').classList.remove('show')">취소</button><button class="modal-btn modal-save" onclick="pmCopyFromDo()">적용</button></div>
+  </div>
+</div>
+
 <!-- 권한 관리: 개인 로그인 (관리자설정은 기존 비밀번호로 들어왔지만 권한 관리는 개인 계정 필요) -->
 <div class="modal-overlay" id="pmLoginModal">
   <div class="modal-box" style="width:380px;">
@@ -1820,7 +1832,8 @@ function pmRenderUsers(){
         if(a&&b)return '<tr>'+cell(a)+cell(b)+'</tr>';const one=a||b;return one?one.replace(/<td>/,'<td colspan="3">'):'';})()+`</tbody></table>`+
       (lockMe?`<div class="pm-hint" style="background:#FFF7E6;border:1px solid #F5D49A;color:#B45309;padding:6px 10px;margin:8px 0;">본인 권한은 보기만 가능합니다 — 변경은 본사 관리자에게 요청하세요.</div>`:'')+
       `<div class="pm-sec"><b>화면별 권한</b><span class="pm-note">지금 적용 중인 권한에 체크되어 있습니다 · 누르면 바로 저장${!pmScopeAll()&&!lockMe?' · 회색 칸 = 본인 권한보다 높아 줄 수 없음':''}</span>`+
-      `<button class="pm-btn" onclick="pmCopyDept(${u.emp_no})" title="이 사람의 기본 권한·화면별 권한·해외법인 자료 체크를 같은 법인·같은 부서 전원에게 똑같이 적용 (관리 권한은 제외)">같은 부서 전원에게 적용</button></div>`+
+      `<button class="pm-btn" onclick="pmCopyDept(${u.emp_no})" title="이 사람의 기본 권한·화면별 권한·해외법인 자료 체크를 같은 법인·같은 부서 전원에게 똑같이 적용 (관리 권한은 제외)">같은 부서 전원에게 적용</button>`+
+      (pmSelfLock(u)?'':`<button class="pm-btn" onclick="pmCopyFromOpen(${u.emp_no})" title="고른 사람의 기본 권한·화면별 권한·해외법인 자료 체크를 이 사람에게 그대로 적용 (관리 권한·계정은 제외)">다른 사람과 같은 권한</button>`)+`</div>`+
       pmLvTable(u)+
       `<div class="pm-sec" style="margin-top:14px;"><b>변경 이력</b></div><div class="pm-hist" id="pmHist">${pmHistHtml(u.emp_no)}</div></div>`;
   }
@@ -1875,6 +1888,23 @@ async function pmCopyDept(no){
   if(!confirm(`${u.name}의 권한을 같은 부서 ${others.length}명에게 똑같이 적용합니다.\n\n대상: ${others.map(x=>x.name).join(', ')}\n\n기본 권한(부서)·화면별 권한·해외법인 자료 체크가 덮어쓰기됩니다 (관리 권한은 그대로).`))return;
   try{const r=await pmRpc('app_admin_copy_to_dept',{p_token:pmTok(),p_emp_no:no});PM.data=await pmRpc('app_admin_data',{p_token:pmTok()});PM.logs={};
     alert(`${r.count}명에게 적용했습니다: ${r.names}`);}catch(e){alert('적용 실패: '+e.message);}
+  pmPick(no);
+}
+// (V20261130) 다른 사람과 같은 권한 — 고른 사람(원본)의 권한을 이 사람에게 복사
+function pmCopyFromOpen(no){
+  const u=PM.data.users.find(x=>x.emp_no===no);if(!u)return;
+  const L=pmSortedUsers((PM.data.users||[]).filter(x=>x.emp_no!==no&&x.role_id));
+  const same=L.filter(x=>x.entity===u.entity&&(x.dept||'')===(u.dept||'')),rest=L.filter(x=>!same.includes(x));
+  const op=x=>`<option value="${x.emp_no}">${_pe(x.dept||'')} · ${_pe(x.name)} (${x.emp_no}) — ${_pe(pmRoleName(x.role_id)||'')}</option>`;
+  pmEl('pmC-src').innerHTML=(same.length?`<optgroup label="같은 부서">${same.map(op).join('')}</optgroup>`:'')+(rest.length?`<optgroup label="다른 부서">${rest.map(op).join('')}</optgroup>`:'');
+  pmEl('pmC-tgt').textContent=u.name;pmEl('pmCopyModal').dataset.emp=no;pmEl('pmCopyModal').classList.add('show');
+}
+async function pmCopyFromDo(){
+  const no=+pmEl('pmCopyModal').dataset.emp,src=+pmEl('pmC-src').value;
+  if(!src){alert('기준이 될 사람을 고르세요.');return;}
+  if(!confirm('정말 적용하시겠습니까?'))return;
+  try{await pmRpc('app_admin_copy_from',{p_token:pmTok(),p_emp_no:no,p_src:src});pmEl('pmCopyModal').classList.remove('show');
+    PM.data=await pmRpc('app_admin_data',{p_token:pmTok()});delete PM.logs[no];}catch(e){alert('적용 실패: '+e.message);return;}
   pmPick(no);
 }
 async function pmSetOvs(no,key,ent,on){
