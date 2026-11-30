@@ -786,6 +786,12 @@
           <option value="">— 담당자 선택 —</option>
         </select>
       </div>
+      <!-- (V20261130) 바코드 검수 미완료 출하완료 — 사유 필수 -->
+      <div class="modal-section" id="completeNolotBox" style="display:none;">
+        <div class="modal-section-title" style="color:#b91c1c;">⚠ 바코드 검수 미완료 — 사유 입력 <span style="color:var(--accent);font-size:9px;">* 필수</span></div>
+        <div style="font-size:12px;color:#b91c1c;margin-bottom:6px;" id="completeNolotInfo"></div>
+        <textarea class="form-input" id="completeNolotReason" rows="3" style="width:100%;resize:vertical;" placeholder="검수 없이 출하완료하는 사유를 입력하세요"></textarea>
+      </div>
     </div>
     <div class="modal-footer">
       <button class="modal-btn modal-btn-cancel" onclick="closeCompleteModal()">취소</button>
@@ -1238,12 +1244,26 @@
       `${custDisp(r.customer, r.extra_category)} · ${r.ship_date||'-'} · ${r.manager||'-'}`;
     // 담당자 드롭다운 초기화
     document.getElementById('completeBy').value = '';
+    // (V20261130) 바코드 검수 대상인데 검수완료 전이면 사유 입력칸 표시
+    const nolot = needNolotReason(r);
+    document.getElementById('completeNolotBox').style.display = nolot ? '' : 'none';
+    document.getElementById('completeNolotReason').value = '';
+    document.getElementById('completeNolotInfo').textContent = nolot ? `현재 바코드 검수 상태: ${r.lot_status||'대기'} — 검수 완료 전에 출하완료하려면 사유가 필요합니다.` : '';
     document.getElementById('completeModal').classList.add('show');
+  }
+
+  function needNolotReason(r) {
+    const req = r && (r.lot_required === true || r.lot_required === 'true' || r.lot_required === 't');
+    return !!req && r.lot_status !== '완료';
   }
 
   async function confirmComplete() {
     const completeBy = document.getElementById('completeBy').value;
     if (!completeBy) { showToast('⚠ 담당자를 선택해주세요', true); return; }
+    const tgt = allData.find(x => x.id === completeTargetId);
+    const nolot = needNolotReason(tgt);
+    const nolotReason = (document.getElementById('completeNolotReason').value || '').trim();
+    if (nolot && !nolotReason) { showToast('⚠ 바코드 검수 미완료 — 사유를 입력해주세요', true); return; }
 
     const btn = document.getElementById('completeSaveBtn');
     btn.disabled = true; btn.textContent = '처리 중...';
@@ -1253,7 +1273,8 @@
       ship_done:  '완료',
       updated_at: now.toISOString(),
       updated_by: completeBy,
-      update_reason: '출하완료'
+      update_reason: '출하완료',
+      ...(nolot ? { nolot_reason: nolotReason } : {})
     });
     showToast('✓ 출하 완료 처리되었습니다');
     closeCompleteModal();
