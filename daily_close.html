@@ -271,7 +271,7 @@ async function loadAll(){
   msg.textContent='불러오는 중…';
   try{
     const [slips,adj]=await Promise.all([
-      getAll('trade_slip?select=id,slip_no,slip_type,slip_date,partner_id,partner_name,dept,manager,supply_kind,source_type,vat_type,currency,fx_rate,supply_total,vat_total,total,margin_amt,margin_rate,cost_missing,mgr_margin,pay_amt,close_status,note&entity=eq.'+ENTITY+'&status=eq.확정&slip_date=gte.'+d0+'&slip_date=lte.'+to+'&order=slip_date,slip_no,id'),
+      getAll('trade_slip?select=id,slip_no,slip_type,slip_date,partner_id,partner_name,dept,manager,supply_kind,source_type,vat_type,currency,fx_rate,supply_total,vat_total,total,margin_amt,margin_rate,cost_missing,etc_amt,sample_cost,mgr_margin,pay_amt,close_status,note&entity=eq.'+ENTITY+'&status=eq.확정&slip_date=gte.'+d0+'&slip_date=lte.'+to+'&order=slip_date,slip_no,id'),
       api('close_adjust?entity=eq.'+ENTITY+'&ym=eq.'+monthRange().ym)
     ]);
     SLIPS=slips;ADJ=(adj&&adj[0])||{};
@@ -301,7 +301,7 @@ async function costMap(codes,dateStr,pid){
   if(pid){for(let i=0;i<codes.length;i+=200){try{const r=await api('rpc/price_lookup',{method:'POST',body:JSON.stringify({p_entity:ENTITY,p_partner_id:pid,p_items:codes.slice(i,i+200),p_date:dateStr,p_kind:null})});
     (r||[]).forEach(x=>{if(num(x.buy_price))out[pid+'|'+x.item_code]=num(x.buy_price);});}catch(e){}}}
   for(let i=0;i<codes.length;i+=80){
-    try{(await getAll('trade_slip_line?select=item_code,unit_price,trade_slip!inner(status,slip_type,entity)&trade_slip.status=eq.확정&trade_slip.slip_type=eq.매입&trade_slip.entity=eq.'+ENTITY+'&item_code='+inList(codes.slice(i,i+80))+'&order=id.desc'))
+    try{(await getAll('trade_slip_line?select=item_code,unit_price,trade_slip!inner(status,slip_type,entity)&trade_slip.status=eq.확정&trade_slip.slip_type=eq.매입&trade_slip.entity=eq.'+ENTITY+'&trade_kind=eq.'+encQ('일반')+'&item_code='+inList(codes.slice(i,i+80))+'&order=id.desc'))
       .forEach(r=>{if(out[r.item_code]==null&&num(r.unit_price))out[r.item_code]=num(r.unit_price);});}catch(e){}
   }
   for(const m of prevMonths(dateStr,6)){const need=codes.filter(c=>out[c]==null);if(!need.length)break;
@@ -310,18 +310,24 @@ async function costMap(codes,dateStr,pid){
   return out;
 }
 let FILLING=false;
+// (V20261130) 거래구분 — 기타매출(샘플비·재작업비·임가공비)은 마진 제외·따로, 샘플출고는 원가만 따로 (trade.html calcMargin과 같은 기준)
+let TKM=null;async function tkMap(){if(TKM)return TKM;TKM={};try{(await api('trade_kind?slip_type=eq.'+encQ('매출'))).forEach(k=>TKM[k.name]=k.margin_mode);}catch(e){}return TKM;}
 async function fillMargins(){
   const need=SLIPS.filter(s=>s.slip_type==='매출'&&!isDelivery(s)&&s.margin_amt==null);if(!need.length||FILLING)return;
   FILLING=true;let done=0;
   try{
     for(const s of need){
       try{
-        const ls=await getAll('trade_slip_line?select=item_code,qty,supply_amt&slip_id=eq.'+s.id);
-        const costs=await costMap(ls.map(l=>l.item_code),s.slip_date,s.partner_id);
-        let cs=0,base=0,miss=0;
-        ls.forEach(l=>{if(!num(l.supply_amt)&&!num(l.qty))return;const c=costs[s.partner_id+'|'+l.item_code]!=null?costs[s.partner_id+'|'+l.item_code]:costs[l.item_code];
-          if(c==null||!l.item_code){if(num(l.supply_amt))miss++;return;}cs+=c*num(l.qty);base+=num(l.supply_amt);});
-        const amt=Math.round(base-cs);const m={cost_total:Math.round(cs),margin_amt:amt,margin_rate:base?Math.round(amt/base*1000)/10:null,cost_missing:miss};
+        const ls=await getAll('trade_slip_line?select=item_code,qty,supply_amt,trade_kind&slip_id=eq.'+s.id);
+        const costs=await costMap(ls.map(l=>l.item_code),s.slip_date,s.partner_id);const tkm=await tkMap();
+        const fxK=(s.currency&&s.currency!=='KRW')?(num(s.fx_rate)||1):1;
+        let cs=0,base=0,miss=0,etc=0,smp=0;
+        ls.forEach(l=>{if(!num(l.supply_amt)&&!num(l.qty))return;const mm=tkm[l.trade_kind||'일반']||'포함';
+          if(mm==='기타'){etc+=num(l.supply_amt)*fxK;return;}if(mm==='제외')return;
+          const c=costs[s.partner_id+'|'+l.item_code]!=null?costs[s.partner_id+'|'+l.item_code]:costs[l.item_code];
+          if(mm==='샘플'){if(c!=null&&l.item_code)smp+=c*num(l.qty);return;}
+          if(c==null||!l.item_code){if(num(l.supply_amt))miss++;return;}cs+=c*num(l.qty);base+=num(l.supply_amt)*fxK;});
+        const amt=Math.round(base-cs);const m={cost_total:Math.round(cs),margin_amt:amt,margin_rate:base?Math.round(amt/base*1000)/10:null,cost_missing:miss,etc_amt:Math.round(etc),sample_cost:Math.round(smp)};
         await patch('trade_slip','id=eq.'+s.id,m);Object.assign(s,m);done++;
       }catch(e){console.error('마진 계산 실패',s.id,e);}
     }
@@ -356,6 +362,7 @@ function osGroups(){
   return keys.map(k=>({name:k,rows:g[k]}));
 }
 const sumOf=(rows,f)=>rows.reduce((a,s)=>a+f(s),0);
+const ETC=s=>num(s.etc_amt), SMP=s=>num(s.sample_cost);
 const SV=s=>krw(s,s.supply_total), VV=s=>krw(s,s.vat_total), MG=s=>num(s.margin_amt), MM=s=>num(s.mgr_margin), PV=s=>s.pay_amt==null?krw(s,s.supply_total):num(s.pay_amt);
 function totals(){
   const lgDom=SALE_DOM.filter(s=>s.supply_kind==='LG사급'),lgOs=SALE_OS.filter(s=>s.supply_kind==='LG사급');
@@ -365,6 +372,7 @@ function totals(){
     buyLg:sumOf(BUY_PT.filter(s=>s.supply_kind==='LG사급'),SV),
     saleDom:sumOf(SALE_DOM,SV),saleOs:sumOf(SALE_OS,SV),saleMf:sumOf(SALE_MF,SV),
     mgDom:sumOf(SALE_DOM,MG),mgOs:sumOf(SALE_OS,MG),mmDom:sumOf(SALE_DOM,MM),mmOs:sumOf(SALE_OS,MM),
+    etc:sumOf(SALE,ETC),smp:sumOf(SALE,SMP),
     lgDomS:sumOf(lgDom,SV),lgDomM:sumOf(lgDom,MG),lgOsS:sumOf(lgOs,SV),lgOsM:sumOf(lgOs,MG)
   };
   t.buy=t.buyPt+t.buyMf;t.pay=t.payPt+t.payMf;t.sale=t.saleDom+t.saleOs+t.saleMf;
@@ -387,7 +395,7 @@ function bindTable(id,cols,rerender){
   const tbl=document.getElementById(id);if(!tbl)return;
   tbl.querySelectorAll('th.sortable').forEach(th=>th.addEventListener('click',e=>{if(e.target.classList.contains('col-resizer'))return;
     const i=+th.dataset.i;const st=SORT[id]=SORT[id]||{};if(st.key===i)st.asc=!st.asc;else{st.key=i;st.asc=true;}rerender();}));
-  initColResize(tbl,'dclose_cw_v1_'+id);
+  initColResize(tbl,'dclose_cw_v2_'+id); // V20261130 기타매출·샘플원가 칸 추가로 키 bump
 }
 function initColResize(tbl,key){
   const ths=[...tbl.querySelectorAll('thead th')];
@@ -414,6 +422,8 @@ const SALE_COLS=[
   {t:'담당자 마진',k:'mgr_margin',w:120,c:'r',sort:false,f:s=>`<input class="cell-inp" value="${s.mgr_margin==null?'':fmt(s.mgr_margin)}" onchange="saveMgr(${s.id},this)" placeholder="-">`},
   {t:'ERP 마진',k:'margin_amt',w:110,c:'r',sv:MG,f:s=>s.margin_amt==null?'<span class="note">-</span>':`<span class="${negc(s.margin_amt)}">${fmt(s.margin_amt)}</span>`},
   {t:'마진율',k:'margin_rate',w:66,c:'r',sv:s=>num(s.margin_rate),f:s=>s.margin_rate==null?'':num(s.margin_rate).toFixed(1)+'%'},
+  {t:'기타매출',k:'etc_amt',w:96,c:'r',sv:ETC,f:s=>ETC(s)?fmt(ETC(s)):''},
+  {t:'샘플원가',k:'sample_cost',w:90,c:'r',sv:SMP,f:s=>SMP(s)?fmt(SMP(s)):''},
   {t:'차이',k:'diff',w:90,c:'r',sv:s=>s.mgr_margin==null?0:MM(s)-MG(s),f:s=>s.mgr_margin==null?'':`<span class="${negc(MM(s)-MG(s))}">${fmt(MM(s)-MG(s))}</span>`},
   {t:'구분',k:'supply_kind',w:70,c:'c',f:s=>s.supply_kind==='LG사급'?'<span class="tag lg">LG사급</span>':''},
   {t:'담당',k:'manager',w:70,c:'c'},
@@ -421,7 +431,7 @@ const SALE_COLS=[
 ];
 function rowCells(cols,s){return cols.map(c=>`<td${c.c?` class="${c.c}"`:''}>${c.f?c.f(s):esc(s[c.k]==null?'':s[c.k])}</td>`).join('');}
 function subRow(cols,label,rows,cls){
-  const v={supply:fmt(sumOf(rows,SV)),vat:'',mgr_margin:fmt(sumOf(rows,MM)),margin_amt:fmt(sumOf(rows,MG)),margin_rate:pct(sumOf(rows,MG),sumOf(rows,SV)),
+  const v={supply:fmt(sumOf(rows,SV)),vat:'',mgr_margin:fmt(sumOf(rows,MM)),margin_amt:fmt(sumOf(rows,MG)),margin_rate:pct(sumOf(rows,MG),sumOf(rows,SV)-sumOf(rows,ETC)),etc_amt:fmt(sumOf(rows,ETC)),sample_cost:fmt(sumOf(rows,SMP)),
     diff:fmt(sumOf(rows.filter(s=>s.mgr_margin!=null),s=>MM(s)-MG(s)))};
   return `<tr class="${cls||'sub'}">`+cols.map((c,i)=>i===0?`<td colspan="4">${esc(label)} <span style="font-weight:400">(${rows.length}건)</span></td>`:(i<4?'':`<td class="r">${v[c.k]!=null?v[c.k]:''}</td>`)).join('')+'</tr>';
 }
@@ -432,7 +442,9 @@ function renderSale(){
     ['매입 합계',fmt(t.buy),`부품 ${fmt(t.buyPt)} · 제조 ${fmt(t.buyMf)}`],
     ['매입매출 GAP',fmt(t.gap),'매출 − 매입',t.gap],
     ['ERP 마진',fmt(t.mg),'마진율 '+pct(t.mg,t.saleDom+t.saleOs)+' (제조 제외)',t.mg],
-    ['담당자 마진',fmt(t.mm),'ERP와 차이 '+fmt(t.mm-t.mg)]
+    ['담당자 마진',fmt(t.mm),'ERP와 차이 '+fmt(t.mm-t.mg)],
+    ['기타매출',fmt(t.etc),'샘플비·재작업비·임가공비 (마진 계산 제외)'],
+    ['샘플출고 원가',fmt(t.smp),'무상 샘플로 나간 부품 원가',t.smp?-t.smp:null]
   ].map(c=>`<div class="card"><div class="k">${c[0]}</div><div class="v${c[3]!=null?negc(c[3]):''}">${c[1]}</div><div class="s">${c[2]}</div></div>`).join('');
   if(!SALE.length){document.getElementById('saleTbl').innerHTML='<div class="empty">확정된 매출 전표가 없습니다.</div>';return;}
   let b='';
