@@ -987,7 +987,7 @@ body.ts-vresizing{cursor:row-resize;user-select:none;}
 .lu-mls{display:flex;flex-direction:column;align-items:flex-start;gap:3px;} .lu-c.lock .lu-ml{opacity:.75;}
 .lu-caps{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;}
 .lu-cap .t1 .tg{font-size:11px;}
-#luMonTable tr.sub td{background:#FFF4EA;font-weight:700;} #luMonTable td.grp{font-weight:700;color:#7A3E0A;} #luMonTable td.q{color:#1F3F6B;font-weight:700;}
+#luMonTable tr.sub td{background:#FFF4EA;font-weight:700;} #luMonTable td.grp{font-weight:700;color:#7A3E0A;} #luMonTable td.mg{vertical-align:middle;background:#fff;} #luMonTable td.q{color:#1F3F6B;font-weight:700;}
 /* V20261130-11: 식단표 */
 .lu-vseg button{min-width:64px;}
 .lu-mtool{display:flex;align-items:center;gap:6px;margin-bottom:8px;flex-wrap:wrap;} .lu-mtit{font-weight:700;font-size:14px;color:#111827;margin-right:auto;}
@@ -7390,7 +7390,9 @@ function lunchMonDraw(){
     rows.forEach((r,i)=>{
       let tds=''; for(let d=1;d<=last;d++){ const v=r.days[d]||0; sd[d]+=v; tds+=v?(r.guest||v>1?`<td class="q">${v}</td>`:'<td class="dot">●</td>'):'<td></td>'; }
       sc+=r.cnt; sa+=r.amt;
-      body+=`<tr><td class="grp">${i===0?LU_GRP_LB[gp]:''}</td><td>${i+1}</td><td class="l">${esc2(r.dept)}</td><td class="l">${esc2(r.name)}</td>${tds}${money(r.cnt,r.amt)}</tr>`;
+      // V20261130-13: 구분은 묶음 전체, 부서는 연달아 같은 값끼리 세로 병합
+      let dSpan=0; if(i===0||rows[i-1].dept!==r.dept){ dSpan=1; while(i+dSpan<rows.length&&rows[i+dSpan].dept===r.dept) dSpan++; }
+      body+=`<tr>${i===0?`<td class="grp mg" rowspan="${rows.length}">${LU_GRP_LB[gp]}</td>`:''}<td>${i+1}</td>${dSpan?`<td class="l mg" rowspan="${dSpan}">${esc2(r.dept)}</td>`:''}<td class="l">${esc2(r.name)}</td>${tds}${money(r.cnt,r.amt)}</tr>`;
     });
     let sub=`<tr class="sub"><td></td><td colspan="3">${LU_GRP_LB[gp]} 소계 (${gp==='개인중식'?'개인 부담':'회사 부담'})</td>`; for(let d=1;d<=last;d++){ sub+=`<td>${sd[d]||''}</td>`; T.d[d]+=sd[d]; }
     body+=sub+money(sc,sa)+'</tr>'; T.c+=sc; T.a+=sa;
@@ -7424,10 +7426,12 @@ async function lunchMonExcel(){
   try{ await loadXlsxSDK(); }catch(e){ alert('엑셀 모듈을 불러오지 못했습니다'); return; }
   const a=lunchMonth2.split('-'), y=+a[0], m=+a[1], last=new Date(Date.UTC(y,m,0)).getUTCDate();
   const head=['구분','부서','이름/업체']; for(let d=1;d<=last;d++) head.push(d+'일'); head.push('개수','금액(VAT포함)','공급가','VAT');
-  const aoa=[head];
-  LU_GRP.forEach(gp=>{ luMonRows.filter(r=>r.grp===gp).sort((p,q)=>String(p.dept).localeCompare(String(q.dept))||String(p.name).localeCompare(String(q.name))).forEach(r=>{
-    const row=[LU_GRP_LB[gp],r.dept,r.name]; for(let d=1;d<=last;d++) row.push(r.days[d]||''); const sup=Math.round(r.amt/1.1); row.push(r.cnt,r.amt,sup,r.amt-sup); aoa.push(row); }); });
-  const ws=XLSX.utils.aoa_to_sheet(aoa), wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,lunchMonth2);
+  const aoa=[head], mg=[];
+  LU_GRP.forEach(gp=>{ const gr=luMonRows.filter(r=>r.grp===gp).sort((p,q)=>String(p.dept).localeCompare(String(q.dept))||String(p.name).localeCompare(String(q.name))); if(!gr.length) return;
+    const r0=aoa.length; if(gr.length>1) mg.push({s:{r:r0,c:0},e:{r:r0+gr.length-1,c:0}});   // V20261130-13: 구분·부서 병합
+    gr.forEach((r,i)=>{ if(i===0||gr[i-1].dept!==r.dept){ let n=1; while(i+n<gr.length&&gr[i+n].dept===r.dept) n++; if(n>1) mg.push({s:{r:r0+i,c:1},e:{r:r0+i+n-1,c:1}}); }
+      const row=[i===0?LU_GRP_LB[gp]:'',(i===0||gr[i-1].dept!==r.dept)?r.dept:'',r.name]; for(let d=1;d<=last;d++) row.push(r.days[d]||''); const sup=Math.round(r.amt/1.1); row.push(r.cnt,r.amt,sup,r.amt-sup); aoa.push(row); }); });
+  const ws=XLSX.utils.aoa_to_sheet(aoa), wb=XLSX.utils.book_new(); if(mg.length) ws['!merges']=mg; XLSX.utils.book_append_sheet(wb,ws,lunchMonth2);
   if(luMonGuest.length){ const ga=[['배달일','구분','업체명','인원','금액(VAT포함)','등록자']].concat(luMonGuest.map(g=>[String(g.order_date).slice(0,10),g.meal_type==='석식'?'석식':'중식',g.company,g.qty,g.qty*(g.price||LUNCH_PRICE),g.emp_name||''])); XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(ga),'손님(회사부담)'); }
   XLSX.writeFile(wb,'도시락_월집계_'+lunchMonth2+'.xlsx');
 }
