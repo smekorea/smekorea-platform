@@ -222,6 +222,8 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
       <button class="btn" data-mode="pallet" data-perm="v">창고 파렛트</button>
       <button class="btn" data-mode="site" data-perm="v">현장 설비</button>
     </div>
+    <span class="lbl2" id="floorLbl" style="display:none">층</span>
+    <div class="seg" id="floorSeg" style="display:none"></div>
     <span class="meta" id="planMeta"></span>
     <div class="btns">
       <button class="btn" id="bNew" data-perm="v">새 건</button>
@@ -296,6 +298,8 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <label class="f">문 폭 (mm)<input id="sDW" type="number" placeholder="없음"></label>
           <label class="f">문 높이 (mm)<input id="sDH" type="number" placeholder="없음"></label>
           <label class="f">바닥 타일 (mm)<input id="sTile" type="number" placeholder="없음"></label>
+          <label class="f">건물 묶음<input id="sGroup" placeholder="예: 창고동"></label>
+          <label class="f">층<input id="sFloor" type="number" min="1" placeholder="없음"></label>
         </div>
         <p class="note" style="margin-top:6px">컨테이너 치수는 일반 표준값입니다. 선사·장비별로 다르니 확인 후 수정하세요.</p>
         <div class="setsec" id="palSet">
@@ -491,6 +495,16 @@ function normSpace(sp){
   return sp;
 }
 const MODE = () => (S && S.space && S.space.mode) || 'container';
+const OPEN_KINDS = ['창문','문'];
+// 배치 점검용 고정요소: 창문은 바닥을 막지 않음, 문은 안쪽 1m를 비워 둠
+function BLK(){
+  const {L, W} = S.space, DZ = 1000;
+  return S.fixed.filter(f => f.kind!=='창문').map(f => {
+    if (f.kind!=='문') return f;
+    if (f.lx >= f.wy) return f.y + f.wy/2 < W/2 ? {...f, wy:f.wy + DZ} : {...f, y:f.y - DZ, wy:f.wy + DZ};
+    return f.x + f.lx/2 < L/2 ? {...f, lx:f.lx + DZ} : {...f, x:f.x - DZ, lx:f.lx + DZ};
+  });
+}
 // 박스 → 파렛트 환산 (품목 1개 기준)
 function palInfo(it){
   const P = S.space.pal;
@@ -527,7 +541,7 @@ function palletGrid(){
   const slots = [];
   for (let x = x0; x + P.pl <= x1 + 0.5; x += P.pl + P.gap) for (const ry of rows) slots.push({x, y:ry, lx:P.pl, wy:P.pw});
   slots.sort((a, b) => a.x - b.x || a.y - b.y);
-  const free = slots.filter(sl => !S.fixed.some(f => ov(sl, f)));
+  const free = slots.filter(sl => !BLK().some(f => ov(sl, f)));
   return {slots:free, aisles};
 }
 function rectDist(a, b){
@@ -605,7 +619,7 @@ function layoutContainer(pinned){
     return b.lx*b.wy - a.lx*a.wy || b.h - a.h;
   });
   const placed = pinned.slice();
-  const obst = S.fixed.map(f => ({x:f.x, y:f.y, lx:f.lx, wy:f.wy, z:0, h:1e9}));
+  const obst = BLK().map(f => ({x:f.x, y:f.y, lx:f.lx, wy:f.wy, z:0, h:1e9}));
   const floorFree = c => c.x >= -0.5 && c.y >= -0.5 && c.x+c.lx <= L+0.5 && c.y+c.wy <= W+0.5 &&
       !placed.some(q => q.z===0 && ov(c,q)) && !obst.some(o => ov(c,o));
   for (const p of order){
@@ -645,7 +659,7 @@ function layoutPallet(pinned){
   const slots = g.slots.filter(sl => !placed.some(q => ov(sl, q)));
   const order = S.pieces.filter(p => !p.placed).sort((a, b) => a.item - b.item || a.id.localeCompare(b.id, 'en', {numeric:true}));
   let si = 0;
-  const blocked = c => S.fixed.some(f => ov(c, f)) || g.aisles.some(a => ov(c, a)) || placed.some(q => ov(c, q));
+  const blocked = c => BLK().some(f => ov(c, f)) || g.aisles.some(a => ov(c, a)) || placed.some(q => ov(c, q));
   for (const p of order){
     if (p.pals){ if (si < slots.length){ const sl = slots[si++]; Object.assign(p, {x:sl.x, y:sl.y, z:0, placed:true}); placed.push(p); } continue; }
     // 파렛트에 못 올리는 품목: 통로·고정요소를 피해 빈 바닥에 놓음
@@ -664,11 +678,11 @@ function layoutSite(pinned){
   const placed = pinned.slice();
   const order = S.pieces.filter(p => !p.placed).sort((a, b) => b.lx*b.wy - a.lx*a.wy);
   const okAt = c => c.x >= Wc - 0.5 && c.y >= Wc - 0.5 && c.x + c.lx <= L - Wc + 0.5 && c.y + c.wy <= W - Wc + 0.5 &&
-    !S.fixed.some(f => ov(c, f)) && placed.every(q => rectDist(c, q) >= G - 0.5);
+    !BLK().some(f => ov(c, f)) && placed.every(q => rectDist(c, q) >= G - 0.5);
   for (const p of order){
     const orients = p.lx===p.wy ? [[p.lx,p.wy]] : [[p.lx,p.wy],[p.wy,p.lx]];
     const cand = [[Wc, Wc]];
-    for (const q of placed.concat(S.fixed)){
+    for (const q of placed.concat(BLK())){
       const gq = q.kind ? 0 : G;
       cand.push([q.x+q.lx+gq, q.y], [q.x, q.y+q.wy+gq], [q.x+q.lx+gq, Wc], [Wc, q.y+q.wy+gq]);
     }
@@ -716,7 +730,7 @@ function resolve(){
   }
   for (const p of ps){
     if (p.x < -0.5 || p.y < -0.5 || p.x+p.lx > S.space.L+0.5 || p.y+p.wy > S.space.W+0.5) p.bad = '공간 밖';
-    else if (S.fixed.some(f => ov(p,f))) p.bad = '고정요소와 겹침';
+    else if (BLK().some(f => ov(p,f))) p.bad = '고정요소와 겹침';
   }
   S.pieces.filter(p => !p.placed).forEach(p => { p.z = 0; p.bad = ''; });
 }
@@ -729,7 +743,7 @@ function metrics(){
   S.items.forEach((it,i) => { cbm += it.L*it.W*it.H*it.qty/1e9; wt += it.kg*it.qty; if (isCont && !doorOK(it)) door.push(i); });
   const pl = S.pieces.filter(p => p.placed);
   const floor = pl.filter(p => p.z===0).reduce((s,p) => s + p.lx*p.wy, 0)/1e6;
-  const fixA = S.fixed.reduce((s,f) => s + f.lx*f.wy, 0)/1e6;
+  const fixA = S.fixed.filter(f => !OPEN_KINDS.includes(f.kind)).reduce((s,f) => s + f.lx*f.wy, 0)/1e6;
   const area = L*W/1e6 || 1, vol = L*W*H/1e9 || 1;
   const usedLen = pl.length ? Math.max(...pl.map(p => p.x+p.lx)) : 0;
   const un = S.pieces.filter(p => !p.placed).length;
@@ -835,7 +849,15 @@ function renderPlan(){
   }
   for (const f of S.fixed){
     const s = sel && sel.kind==='f' && sel.id===f.id;
-    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="url(#hatch)" stroke="${s?'#F2B705':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>`+(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
+    if (OPEN_KINDS.includes(f.kind)){
+      const isWin = f.kind==='창문', col = isWin ? '#2C6BB0' : '#B5832B';
+      const bz = f.kind==='문' ? BLK().find(q => q.id===f.id) : null;
+      g.push(`<g data-f="${esc(f.id)}" style="cursor:move">` + (bz ? `<rect x="${bz.x}" y="${bz.y}" width="${bz.lx}" height="${bz.wy}" fill="#F7E7A6" fill-opacity=".35" stroke="${col}" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>` : '') +
+        `<rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${isWin ? '#9CC3EB' : '#E9C46A'}" stroke="${s?'#F2B705':col}" stroke-width="${fs(s?4:2)}"/>` +
+        `<text x="${f.x + f.lx/2}" y="${f.y + f.wy/2}" font-size="${fs(9.5)}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${fs(3)}">${esc(f.name||f.kind)}</text></g>`);
+      continue;
+    }
+    g.push(`<g data-f=""${esc(f.id)}" style="cursor:move"><rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="url(#hatch)" stroke="${s?'#F2B705':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>`+(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
       label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
   }
   if (MODE()==='pallet'){
@@ -1025,11 +1047,13 @@ function renderDetail(){
     $('detailHint').textContent = '고정요소';
     box.innerHTML = `<div class="grid2">
       <label class="f" style="grid-column:1/-1">이름<input data-fx="name" value="${esc(f.name)}"></label>
-      <label class="f">종류<select data-fx="kind">${['기둥','방','통로','금지구역','설비','기타'].map(x=>`<option${x===f.kind?' selected':''}>${x}</option>`).join('')}</select></label>
+      <label class="f">종류<select data-fx="kind">${['기둥','방','창문','문','통로','금지구역','설비','기타'].map(x=>`<option${x===f.kind?' selected':''}>${x}</option>`).join('')}</select></label>
       <label class="f">x (mm)<input data-fx="x" type="number" value="${Math.round(f.x)}"></label>
       <label class="f">가로 (mm)<input data-fx="lx" type="number" value="${Math.round(f.lx)}"></label>
       <label class="f">y (mm)<input data-fx="y" type="number" value="${Math.round(f.y)}"></label>
-      <label class="f">세로 (mm)<input data-fx="wy" type="number" value="${Math.round(f.wy)}"></label></div>
+      <label class="f">세로 (mm)<input data-fx="wy" type="number" value="${Math.round(f.wy)}"></label>
+      ${OPEN_KINDS.includes(f.kind) ? `<label class="f">창턱 높이 (mm)<input data-fx="sill" type="number" value="${Math.round(f.sill||0)}"></label><label class="f">창·문 높이 (mm)<input data-fx="oh" type="number" value="${Math.round(f.oh||(f.kind==='창문'?1000:2100))}"></label>` : ''}</div>
+      ${f.kind==='문' ? '<p class="note" style="margin-top:6px">문 안쪽 1m는 비워 두는 구역으로 점검합니다.</p>' : ''}
       <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
     return;
   }
@@ -1081,7 +1105,9 @@ $('detailBox').addEventListener('change', e => {
   const fx = e.target.dataset.fx, ik = e.target.dataset.ik;
   if (fx && sel && sel.kind==='f'){
     const f = S.fixed.find(q => q.id===sel.id); pushHist();
-    f[fx] = ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : e.target.value; renderAll(); return;
+    f[fx] = ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : ['sill','oh'].includes(fx) ? Math.max(0, Number(e.target.value)||0) : e.target.value;
+    if (fx==='kind'){ renderAll(); renderDetail(); return; }
+    renderAll(); return;
   }
   if (ik){ const i = selItem(); if (i == null) return; updateItem(i, ik, e.target.value); }
 });
@@ -1130,7 +1156,7 @@ function renderLegend(){
 function renderSpace(){
   const sp = S.space;
   $('sPreset').innerHTML = Object.keys(PRESETS).map(k => `<option value="${esc(k)}"${k===sp.preset?' selected':''}>${esc(k)}</option>`).join('');
-  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||'';
+  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||''; $('sGroup').value = sp.group||''; $('sFloor').value = sp.floor||'';
   $('spaceSum').textContent = `${sp.preset} · ${fmt(sp.L)}×${fmt(sp.W)}×H${fmt(sp.H)}`;
   document.querySelectorAll('#modeSeg .btn').forEach(b => b.classList.toggle('on', b.dataset.mode===sp.mode));
   $('palSet').style.display = sp.mode==='pallet' ? '' : 'none';
@@ -1148,7 +1174,7 @@ function renderAll(){
   if (tab==='plan') renderPlan();
   if (window.V3) V3.schedule();
 }
-function fullRender(){ lSortKey = null; renderSpace(); renderHead(); renderTable(); renderListHead(); renderAll(); if (window.V3) V3.reset(); }
+function fullRender(){ lSortKey = null; renderSpace(); renderHead(); renderTable(); renderListHead(); renderAll(); if (window.V3) V3.reset(); renderFloors(); }
 
 /* ---------- 되돌리기 ---------- */
 const snap = () => JSON.stringify({p:S.pieces, f:S.fixed});
@@ -1281,6 +1307,24 @@ $('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset
   S.space[key] = Math.max(0, Number(e.target.value)||0);
   if (key!=='kg' && key!=='tile' && PRESETS[S.space.preset]) S.space.preset = '직접 입력 (현장·창고)';
   spaceChanged(); });
+$('sGroup').onchange = e => { S.space.group = e.target.value.trim(); renderFloors(); };
+$('sFloor').onchange = e => { S.space.floor = Math.max(0, Number(e.target.value)||0); renderFloors(); };
+// 같은 건물 묶음의 층 버튼 (저장된 건 기준)
+let floorRows = [];
+async function renderFloors(){
+  const seg = $('floorSeg'), grp = S.space.group;
+  if (!grp){ seg.style.display = $('floorLbl').style.display = 'none'; return; }
+  const {data} = await sb.from('space_plan').select('id,name,space').eq('space->>group', grp);
+  floorRows = (data || []).filter(r => r.space && r.space.floor).sort((a,b) => a.space.floor - b.space.floor);
+  if (!floorRows.length){ seg.style.display = $('floorLbl').style.display = 'none'; return; }
+  seg.innerHTML = floorRows.map(r => `<button class="btn${r.id===savedId ? ' on' : ''}" data-floor="${esc(r.id)}" data-perm="v" title="${esc(r.name)}"><span class="no-i18n">${r.space.floor}F</span></button>`).join('');
+  seg.style.display = $('floorLbl').style.display = '';
+}
+$('floorSeg').addEventListener('click', e => {
+  const b = e.target.closest('[data-floor]'); if (!b || b.dataset.floor===savedId) return;
+  if (hist.length && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return;
+  loadPlan(b.dataset.floor);
+});
 $('tbody').addEventListener('change', e => { const el = e.target; if (!el.dataset.k) return; updateItem(+el.dataset.i, el.dataset.k, el.value); });
 $('tbody').addEventListener('click', e => { const d = e.target.dataset.del; if (d!=null) deleteItem(+d); });
 $('bAddRow').onclick = () => {
@@ -1589,6 +1633,14 @@ window.V3 = (function(){
     }
     // 고정요소
     for (const f of S.fixed){
+      if (OPEN_KINDS.includes(f.kind)){
+        const s = sel && sel.kind==='f' && sel.id===f.id, isWin = f.kind==='창문';
+        const sill = (Number(f.sill) || 0)*MM, oh = Math.min(H - sill, (Number(f.oh) || (isWin ? 1000 : 2100))*MM);
+        addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(isWin ? 0x5B9BD5 : 0xC9A24A, {transparent:true, opacity:isWin ? 0.55 : 0.8}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
+        if (!isWin){ const bz = BLK().find(q => q.id===f.id); plane(bz.lx*MM, bz.wy*MM, (bz.x + bz.lx/2)*MM, 0.005, (bz.y + bz.wy/2)*MM, new THREE.MeshBasicMaterial({color:0xF2D16B, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide})); }
+        anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, sill + oh, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
+        continue;
+      }
       const hgt = f.kind==='기둥' || f.kind==='방' ? H : f.kind==='설비' ? H*0.6 : 0.012;
       const s = sel && sel.kind==='f' && sel.id===f.id;
       addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, mat(f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
