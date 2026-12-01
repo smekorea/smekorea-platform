@@ -890,12 +890,12 @@ tbody tr.row-done.selected td,.mt-table tbody tr.row-done.selected td{background
     <div class="modal-hd"><span id="ruTitleHd">기준 등록</span><button class="sp-close" onclick="ruClose()">✕</button></div>
     <div class="modal-bd">
       <div class="form-row-2">
-        <div class="form-row"><label class="form-label">대분류<span>*</span></label><select class="form-select" id="ruFmMaj" onchange="ruMajChg()"></select></div>
-        <div class="form-row"><label class="form-label">분류<span>*</span></label><select class="form-select" id="ruFmCat" onchange="ruAutoNo()"></select></div>
+        <div class="form-row"><label class="form-label">대분류<span>*</span></label><div style="display:flex;gap:6px;"><select class="form-select" id="ruFmMaj" onchange="ruMajChg()" style="flex:1;min-width:0;"></select><input class="form-input" id="ruFmMajNew" placeholder="새 대분류 (예: 고객사 기준)" style="display:none;flex:1;min-width:0;"></div></div>
+        <div class="form-row"><label class="form-label">분류<span>*</span></label><div style="display:flex;gap:6px;"><select class="form-select" id="ruFmCat" onchange="ruCatChg()" style="flex:1;min-width:0;"></select><input class="form-input" id="ruFmCatNew" placeholder="새 분류 입력" oninput="ruAutoNo()" style="display:none;flex:1;min-width:0;"></div></div>
       </div>
       <div class="form-row-2">
         <div class="form-row"><label class="form-label">기준번호<span>*</span></label><input class="form-input" id="ruFmNo" placeholder="예: 복리-001"></div>
-        <div></div>
+        <div class="form-row" id="ruPfRow" style="display:none;"><label class="form-label">번호 접두<span>*</span></label><input class="form-input" id="ruFmPf" placeholder="예: CUS → CUS-001" oninput="ruAutoNo()"></div>
       </div>
       <div class="form-row"><label class="form-label">제목<span>*</span></label><input class="form-input" id="ruFmTitle" placeholder="예: 점심 식사 기준"></div>
       <div class="form-row-2">
@@ -5786,12 +5786,32 @@ const RU_CATS=[['근태','근태'],['복리후생','복리'],['급여','급여']
 /* V20261201-04: 대분류 — 사내기준(기존) / HUB사 기준(LG전자 HUB Rate 등). HUB사 기준은 분류와 관계없이 번호 HUB-001 */
 const RU_MAJ={'사내기준':RU_CATS,'HUB사 기준':[['Rate','HUB'],['단가','HUB'],['물류','HUB'],['기타','HUB']]};
 const RU_MAJ0='사내기준';
-function ruCatsOf(m){ return RU_MAJ[m]||RU_CATS; }
+/* V20261201-07: 대분류·분류 「＋ 직접 추가」 — 저장된 기준의 대분류·분류도 목록에 자동 포함(별도 테이블 없음).
+   번호 접두: 기본 대분류는 RU_MAJ 기준, 새 대분류는 등록창 「번호 접두」로 정하고 이후엔 저장된 기준번호에서 읽음 */
+function ruNoPf(no){ const m=String(no||'').match(/^(.+)-\d+$/); return m?m[1]:''; }
 function ruMajOf(r){ return r.major||RU_MAJ0; }
+function ruMajList(){ const a=Object.keys(RU_MAJ); ruAll.forEach(r=>{ const m=ruMajOf(r); if(a.indexOf(m)<0) a.push(m); }); return a; }
+function ruMajPf(m){ if(m==='HUB사 기준') return 'HUB'; if(RU_MAJ[m]) return '기타'; const r=ruAll.find(x=>ruMajOf(x)===m&&ruNoPf(x.rule_no)); return r?ruNoPf(r.rule_no):''; }
+function ruCatsOf(m){
+  const a=(RU_MAJ[m]||[]).map(c=>c.slice());
+  ruAll.forEach(r=>{ if(ruMajOf(r)!==m||!r.category||a.some(c=>c[0]===r.category)) return; a.push([r.category,RU_MAJ[m]?ruMajPf(m):(ruNoPf(r.rule_no)||ruMajPf(m))]); });
+  return a;
+}
+function ruAllCats(){ const a=[]; ruMajList().forEach(m=>ruCatsOf(m).forEach(c=>{ if(a.indexOf(c[0])<0) a.push(c[0]); })); return a; }
 function ruMajFilter(){ const m=document.getElementById('ruMaj').value, cs=document.getElementById('ruCat'), cv=cs.value;
-  const list=m?ruCatsOf(m).map(c=>c[0]):[...new Set(Object.values(RU_MAJ).flat().map(c=>c[0]))];
-  cs.innerHTML='<option value="">전체</option>'+list.map(c=>`<option${c===cv?' selected':''}>${c}</option>`).join(''); renderRule(); }
-function ruMajChg(){ const m=document.getElementById('ruFmMaj').value; document.getElementById('ruFmCat').innerHTML=ruCatsOf(m).map(c=>`<option>${c[0]}</option>`).join(''); ruAutoNo(); }
+  const list=m?ruCatsOf(m).map(c=>c[0]):ruAllCats();
+  cs.innerHTML='<option value="">전체</option>'+list.map(c=>`<option${c===cv?' selected':''}>${esc(c)}</option>`).join(''); renderRule(); }
+function ruFillCat(m,cv){ const cs=document.getElementById('ruFmCat'), cl=ruCatsOf(m);
+  cs.innerHTML=cl.map(c=>`<option>${esc(c[0])}</option>`).join('')+'<option value="__add">＋ 직접 추가</option>';
+  cs.value=cv&&cl.some(c=>c[0]===cv)?cv:(cl.length?cl[0][0]:'__add'); ruCatChg(true); }
+function ruFmMajVal(){ const v=document.getElementById('ruFmMaj').value; return v==='__add'?document.getElementById('ruFmMajNew').value.trim():v; }
+function ruFmCatVal(){ const v=document.getElementById('ruFmCat').value; return v==='__add'?document.getElementById('ruFmCatNew').value.trim():v; }
+function ruMajChg(){ const add=document.getElementById('ruFmMaj').value==='__add', inp=document.getElementById('ruFmMajNew');
+  inp.style.display=add?'':'none'; document.getElementById('ruPfRow').style.display=add?'':'none';
+  if(add){ inp.value=''; document.getElementById('ruFmPf').value=''; inp.focus(); }
+  ruFillCat(add?'':document.getElementById('ruFmMaj').value); }
+function ruCatChg(quiet){ const add=document.getElementById('ruFmCat').value==='__add', inp=document.getElementById('ruFmCatNew');
+  inp.style.display=add?'':'none'; if(add){ inp.value=''; if(!quiet) inp.focus(); } ruAutoNo(); }
 const RU_RANKS=['책임','수석','부장','이사','상무','전무','부사장','사장','대표이사'];
 let ruLoaded=false, ruAll=[], ruEditId=null, ruSortKey='rule_no', ruSortAsc=true;
 // V20261125-06: 개인 계정 로그인이면 권한 관리(company_rules) 기준, 공통 비밀번호 로그인이면 직급 기준
@@ -5804,11 +5824,9 @@ async function ruLoad(){
     ruLoaded=true;
   }catch(e){ ruAll=[]; showToast('기준 불러오기 오류: '+e.message,'err'); }
   const ms=document.getElementById('ruMaj'), mv=ms.value;
-  ms.innerHTML='<option value="">전체</option>'+Object.keys(RU_MAJ).map(m=>`<option${m===mv?' selected':''}>${m}</option>`).join('');
-  document.getElementById('ruFmMaj').innerHTML=Object.keys(RU_MAJ).map(m=>`<option>${m}</option>`).join('');
-  const cs=document.getElementById('ruCat'), cv=cs.value, cl=mv?ruCatsOf(mv).map(c=>c[0]):[...new Set(Object.values(RU_MAJ).flat().map(c=>c[0]))];
-  cs.innerHTML='<option value="">전체</option>'+cl.map(c=>`<option${c===cv?' selected':''}>${c}</option>`).join('');
-  document.getElementById('ruFmCat').innerHTML=RU_CATS.map(c=>`<option>${c[0]}</option>`).join('');
+  ms.innerHTML='<option value="">전체</option>'+ruMajList().map(m=>`<option${m===mv?' selected':''}>${esc(m)}</option>`).join('');
+  const cs=document.getElementById('ruCat'), cv=cs.value, cl=mv?ruCatsOf(mv).map(c=>c[0]):ruAllCats();
+  cs.innerHTML='<option value="">전체</option>'+cl.map(c=>`<option${c===cv?' selected':''}>${esc(c)}</option>`).join('');
   document.getElementById('ruAddBtn').style.display=ruCan()?'':'none';
   if(!ruTable0){ ruTable0=true; document.querySelectorAll('#ruTable th.sortable').forEach(th=>th.addEventListener('click',()=>{ const k=th.dataset.k; if(ruSortKey===k) ruSortAsc=!ruSortAsc; else{ ruSortKey=k; ruSortAsc=true; } renderRule(); }));
     applyResize('ruTable','directive_rule_col_v4',[96,96,84,360,96,120,74,100,110]); }
@@ -5839,8 +5857,12 @@ function ruView(id){
 }
 function ruAutoNo(){
   if(ruEditId) return;
-  const cat=document.getElementById('ruFmCat').value, pf=(ruCatsOf(document.getElementById('ruFmMaj').value).find(c=>c[0]===cat)||['','기타'])[1];
-  let mx=0; ruAll.concat([]).forEach(r=>{ const m=String(r.rule_no||'').match(new RegExp('^'+pf+'-(\\d+)$')); if(m) mx=Math.max(mx,+m[1]); });
+  const majAdd=document.getElementById('ruFmMaj').value==='__add', m=ruFmMajVal(), cat=ruFmCatVal();
+  let pf;
+  if(majAdd){ const pi=document.getElementById('ruFmPf'); pf=pi.value.trim().toUpperCase(); if(pi.value!==pf&&/^[A-Za-z0-9]*$/.test(pi.value.trim())) pi.value=pf; }
+  else pf=(ruCatsOf(m).find(c=>c[0]===cat)||['',ruMajPf(m)])[1];
+  if(!pf){ document.getElementById('ruFmNo').value=''; return; }
+  let mx=0; ruAll.forEach(r=>{ const mm=String(r.rule_no||'').match(/^(.+)-(\d+)$/); if(mm&&mm[1]===pf) mx=Math.max(mx,+mm[2]); });
   document.getElementById('ruFmNo').value=pf+'-'+String(mx+1).padStart(3,'0');
 }
 function ruOpen(id){
@@ -5848,9 +5870,10 @@ function ruOpen(id){
   const r=id?ruAll.find(x=>x.id===id):null; ruEditId=r?r.id:null;
   document.getElementById('ruTitleHd').textContent=r?'기준 수정':'기준 등록';
   const fm=r?ruMajOf(r):(document.getElementById('ruMaj').value||RU_MAJ0);
+  document.getElementById('ruFmMaj').innerHTML=ruMajList().map(m=>`<option>${esc(m)}</option>`).join('')+'<option value="__add">＋ 직접 추가</option>';
   document.getElementById('ruFmMaj').value=fm;
-  document.getElementById('ruFmCat').innerHTML=ruCatsOf(fm).map(c=>`<option>${c[0]}</option>`).join('');
-  document.getElementById('ruFmCat').value=r?r.category:ruCatsOf(fm)[0][0];
+  document.getElementById('ruFmMajNew').style.display='none'; document.getElementById('ruPfRow').style.display='none';
+  ruFillCat(fm,r?r.category:'');
   document.getElementById('ruFmNo').value=r?r.rule_no:'';
   document.getElementById('ruFmTitle').value=r?r.title:'';
   document.getElementById('ruFmDate').value=r?(r.effective_date||''):'';
@@ -5868,7 +5891,9 @@ function ruClose(){ document.getElementById('ruOv').classList.remove('open'); ru
 async function ruSave(){
   const v=x=>document.getElementById(x).value.trim();
   const ty=document.getElementById('ruFmType').value==='__add'?v('ruFmTypeNew'):v('ruFmType');
-  const body={major:v('ruFmMaj')||RU_MAJ0,doc_type:ty,rule_no:v('ruFmNo'),category:v('ruFmCat'),title:v('ruFmTitle'),effective_date:v('ruFmDate')||null,scope:v('ruFmScope')||null,status:v('ruFmSt'),body:document.getElementById('ruFmBody').value.trim()};
+  const body={major:ruFmMajVal(),doc_type:ty,rule_no:v('ruFmNo'),category:ruFmCatVal(),title:v('ruFmTitle'),effective_date:v('ruFmDate')||null,scope:v('ruFmScope')||null,status:v('ruFmSt'),body:document.getElementById('ruFmBody').value.trim()};
+  if(!body.major){ showToast('대분류를 입력하세요','err'); return; }
+  if(!body.category){ showToast('분류를 입력하세요','err'); return; }
   if(!body.doc_type){ showToast('문서구분을 입력하세요','err'); return; }
   if(!body.rule_no||!body.title||!body.body){ showToast('기준번호·제목·내용을 입력하세요','err'); return; }
   if(ruAll.some(r=>r.rule_no===body.rule_no&&r.id!==ruEditId)){ showToast('같은 기준번호가 이미 있습니다','err'); return; }
