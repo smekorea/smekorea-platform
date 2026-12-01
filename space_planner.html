@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<script src="smerp-session.js?v=2"></script>
+<script src="i18n.js?v=20261119e"></script>
+<script src="smerp-auth.js?v=3" data-screen="spaceplan"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>스페이스 플래너 | SMERP</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+/* ── SMERP 업무용 톤 (남색 1색 · 흰 배경 · 테두리 구분 · 그림자 없음) ── */
+:root{
+  --bg:#FFFFFF; --bg-sub:#EEF0F3;
+  --point:#1B3A6B; --point-dk:#142C52; --point-bg:#EDF1F7;
+  --line:#C7CCD4; --line-lt:#DFE3E8; --line-dk:#98A0AB;
+  --text:#1E2225; --text-sub:#565C64;
+  --st-danger:#B3261E; --brand:#C8001E; --st-warn:#8A6116; --st-ok:#2E6B4F;
+  --accent:var(--st-danger);
+}
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+body{background:var(--bg);color:var(--text);font-family:'Noto Sans KR',sans-serif;font-size:13px;line-height:1.5;overflow-x:clip}
+button,input,select,textarea{font-family:'Noto Sans KR',sans-serif;color:inherit}
+.wrap{max-width:1800px;margin:0 auto;padding:0 16px 40px}
+
+/* 상단바 */
+.topbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;padding:11px 2px;border-bottom:2px solid var(--point)}
+.brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.brand-tag{display:inline-flex;align-items:center;justify-content:center;height:30px;min-width:46px;padding:0 9px;background:var(--brand);color:#fff;font-size:14px;font-weight:700;border-radius:2px;line-height:1;letter-spacing:.5px}
+.brand-id{display:flex;flex-direction:column;line-height:1.25}
+.brand-co{font-size:13px;font-weight:700;letter-spacing:.3px}
+.brand-file{font-size:10.5px;color:var(--text-sub);letter-spacing:.3px}
+.brand-name{font-size:14px;font-weight:500;padding-left:10px;border-left:1px solid var(--line)}
+.brand-sub{font-size:11.5px;color:var(--text-sub);margin-left:4px}
+.nav-group{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.nav-btn{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;padding:5px 11px;border-radius:2px;border:1px solid var(--line);background:#fff;color:var(--text-sub);cursor:pointer;text-decoration:none}
+.nav-btn:hover{border-color:var(--point);color:var(--point)}
+.nav-home{background:var(--point);border-color:var(--point);color:#fff}
+.nav-home:hover{background:var(--point-dk);color:#fff}
+
+/* 건 정보줄 */
+.planbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line-lt)}
+.planbar label{font-size:12px;color:var(--text-sub);font-weight:500}
+.planbar input{font-size:14px;padding:6px 9px;border:1px solid var(--line);border-radius:2px;width:min(340px,100%)}
+.planbar .meta{font-size:11.5px;color:var(--text-sub);flex:1 1 200px}
+.btn{display:inline-flex;align-items:center;gap:4px;min-height:32px;padding:5px 12px;border:1px solid var(--line);background:#fff;border-radius:2px;cursor:pointer;font-size:12.5px;font-weight:500;color:var(--text);white-space:nowrap}
+.btn:hover{border-color:var(--point);color:var(--point)}
+.btn.pri{background:var(--point);border-color:var(--point);color:#fff}
+.btn.pri:hover{background:var(--point-dk);color:#fff}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--point);outline-offset:1px}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+
+/* 지표 */
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));border:1px solid var(--line);border-top:0;margin-bottom:12px}
+.kpi{padding:10px 14px;border-right:1px solid var(--line-lt)}
+.kpi:last-child{border-right:0}
+.kpi .lb{font-size:11.5px;color:var(--text-sub)}
+.kpi b{display:block;font-size:24px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi .sb{font-size:11.5px;color:var(--text-sub)}
+.kpi .bar{height:4px;background:var(--bg-sub);margin-top:6px}
+.kpi .bar i{display:block;height:100%;background:var(--point)}
+.kpi.verdict b{font-size:19px}
+.kpi.good b{color:var(--st-ok)}.kpi.bad b{color:var(--st-danger)}
+
+/* 배치도 + 측면 */
+.main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px;align-items:start}
+.sec-h{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.sec-h h2{font-size:14px;font-weight:700}
+.hint{font-size:11.5px;color:var(--text-sub)}
+.fig{position:relative;width:100%;background:var(--bg-sub);border:1px solid var(--line-lt);touch-action:none;user-select:none}
+.fig svg{display:block;width:100%;height:auto}
+.trayCap{font-size:12px;color:var(--text-sub);font-weight:500;margin:6px 0 2px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:var(--text-sub);margin-top:6px}
+.legend i{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:-1px}
+.side{display:flex;flex-direction:column;gap:12px}
+.box{border:1px solid var(--line);padding:10px 12px}
+.box h3{font-size:13px;font-weight:700;margin-bottom:8px;color:var(--point)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px 8px}
+.f{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--text-sub)}
+.f input,.f select{font-size:13px;padding:5px 7px;border:1px solid var(--line);border-radius:2px;background:#fff;color:var(--text);width:100%}
+.note{font-size:11.5px;color:var(--text-sub)}
+.sel .tt{font-weight:700;font-size:13.5px}
+.sel dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:6px 0;font-size:12.5px}
+.sel dt{color:var(--text-sub)}.sel dd{font-variant-numeric:tabular-nums}
+.issues{font-size:12.5px;padding-left:16px}
+.issues li{margin:1px 0}
+.issues .b{color:var(--st-danger)}
+
+/* 품목 표 */
+.items{margin-top:18px}
+.tblwrap{overflow-x:auto;border:1px solid var(--line)}
+table{border-collapse:collapse;table-layout:fixed;font-size:12.5px}
+thead th{background:var(--point-bg);color:var(--point);font-weight:700;text-align:center;padding:6px 4px;border-bottom:1px solid var(--line);border-right:1px solid #e8edf5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;position:relative;user-select:none}
+th.sortable{cursor:pointer}
+th.sortable:hover{background:rgba(26,86,219,.06)}
+.sort-icon{margin-left:3px;font-size:10px;color:var(--accent)}
+.col-resizer{position:absolute;right:0;top:0;bottom:0;width:5px;cursor:col-resize}
+.col-resizer:hover{background:rgba(27,58,107,.25)}
+tbody td{border-bottom:1px solid var(--line-lt);border-right:1px solid #e8edf5;color:#111827;padding:2px 3px;text-align:center;overflow:hidden}
+tbody td:last-child{border-right:none}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-right:6px}
+td input,td select{width:100%;border:1px solid transparent;background:transparent;padding:4px 3px;font-size:12.5px;border-radius:2px;color:#111827}
+td input:hover,td select:hover{border-color:var(--line)}
+td input.num{text-align:right}
+td .no{display:inline-block;min-width:22px;padding:1px 3px;color:#fff;font-weight:700;font-size:11.5px}
+td.bad{color:var(--st-danger)!important;font-weight:700}
+tfoot td{font-weight:700;background:var(--bg-sub);padding:5px 4px;border-right:1px solid #e8edf5;color:#111827}
+.paste{display:none;margin-top:8px}
+.paste.on{display:block}
+.paste textarea{width:100%;min-height:110px;font-size:12.5px;padding:8px;border:1px solid var(--line);border-radius:2px}
+
+/* 팝업·알림 */
+.flash{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--point);color:#fff;padding:9px 16px;border-radius:2px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:20;max-width:90vw}
+.flash.on{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.4);display:none;align-items:center;justify-content:center;z-index:30;padding:16px}
+.modal.on{display:flex}
+.modal .mbox{background:#fff;border-top:4px solid var(--point);max-width:620px;width:100%;max-height:85vh;overflow:auto;padding:16px 18px}
+.modal h3{font-size:15px;margin-bottom:10px}
+.plist{list-style:none;margin-bottom:12px}
+.plist li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line-lt)}
+.plist li span{font-size:11.5px;color:var(--text-sub)}
+@media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.grid2{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-bottom:1px solid var(--line-lt)}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="topbar">
+    <div class="brand">
+      <span class="brand-tag">SME</span>
+      <div class="brand-id"><div class="brand-co">SMEKOREA</div><div class="brand-file">space_planner</div></div>
+      <span class="brand-name">스페이스 플래너</span>
+      <span class="brand-sub">컨테이너 적재 · 현장 레이아웃</span>
+    </div>
+    <div class="nav-group">
+      <button class="nav-btn nav-new" onclick="openNewWindow()" title="SMERP 메인을 새 탭으로 엽니다 (현재 화면 유지)">⧉ 새창열기</button>
+      <button class="nav-btn" onclick="if(history.length>1){history.back();}else{location.href='index.html';}">← 뒤로</button>
+      <button class="nav-btn nav-home" onclick="location.href='index.html'">⌂ 홈</button>
+    </div>
+  </div>
+
+  <div class="planbar">
+    <label for="planName">건명</label>
+    <input id="planName" placeholder="예: 태국 SMETH 발송 2612">
+    <span class="meta" id="planMeta"></span>
+    <div class="btns">
+      <button class="btn" id="bNew" data-perm="v">새 건</button>
+      <button class="btn" id="bLoad" data-perm="v">불러오기</button>
+      <button class="btn pri" id="bSave" data-perm="c">저장</button>
+      <button class="btn" id="bPng" data-perm="v">배치도 PNG</button>
+      <button class="btn" id="bCsv" data-perm="v">결과 CSV</button>
+    </div>
+  </div>
+
+  <div class="kpis" id="kpis" aria-live="polite"></div>
+
+  <div class="main">
+    <div>
+      <div class="sec-h">
+        <h2>배치도 (위에서 본 모습)</h2>
+        <div class="btns">
+          <button class="btn pri" id="bAuto" data-perm="v">자동 배치</button>
+          <button class="btn" id="bRot" data-perm="v">회전 (R)</button>
+          <button class="btn" id="bUnplace" data-perm="v">빼기</button>
+          <button class="btn" id="bUndo" data-perm="v">되돌리기</button>
+          <button class="btn" id="bFixed" data-perm="v">+ 고정요소</button>
+        </div>
+      </div>
+      <div class="hint" style="margin-bottom:6px">끌어서 이동 · 더블클릭 또는 R 키로 회전 · 혼적(Y) 품목은 다른 짐 위에 올리면 적층 · 화살표 키로 미세 이동</div>
+      <div class="fig" id="fig"><svg id="svg" class="no-i18n" translate="no" aria-label="평면 배치도"></svg></div>
+      <div class="trayCap" id="trayCap"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <aside class="side">
+      <div class="box">
+        <h3>공간</h3>
+        <div class="grid2">
+          <label class="f" style="grid-column:1/-1">종류<select id="sPreset"></select></label>
+          <label class="f">길이 L (mm)<input id="sL" type="number"></label>
+          <label class="f">폭 W (mm)<input id="sW" type="number"></label>
+          <label class="f">높이 H (mm)<input id="sH" type="number"></label>
+          <label class="f">최대중량 (kg)<input id="sKg" type="number" placeholder="없음"></label>
+          <label class="f">문 폭 (mm)<input id="sDW" type="number" placeholder="없음"></label>
+          <label class="f">문 높이 (mm)<input id="sDH" type="number" placeholder="없음"></label>
+        </div>
+        <p class="note" style="margin-top:6px">컨테이너 치수는 일반 표준값입니다. 선사·장비별로 다르니 확인 후 수정하세요.</p>
+      </div>
+      <div class="box">
+        <h3>선택</h3>
+        <div class="sel" id="selBox"></div>
+      </div>
+      <div class="box">
+        <h3>확인 필요</h3>
+        <ul class="issues" id="issues"></ul>
+      </div>
+    </aside>
+  </div>
+
+  <div class="items">
+    <div class="sec-h">
+      <h2>품목 입력 (표준 양식)</h2>
+      <div class="btns">
+        <button class="btn" id="bAddRow" data-perm="v">+ 행 추가</button>
+        <button class="btn" id="bPasteToggle" data-perm="v">엑셀 붙여넣기</button>
+      </div>
+    </div>
+    <p class="hint" style="margin-bottom:6px">치수는 실제 싣는 상태(최종 size)의 바깥 치수, mm 단위. 수량은 포장 단위. 엑셀 표준 양식의 품명~비고(14칸)를 복사해 붙여넣을 수 있습니다. 수정 후 [자동 배치]를 누르면 배치도가 다시 만들어집니다.</p>
+    <div class="paste" id="pasteBox">
+      <textarea id="pasteTxt" placeholder="엑셀에서 품명~비고 범위를 복사(Ctrl+C)한 뒤 여기에 붙여넣기(Ctrl+V)"></textarea>
+      <div class="btns" style="margin-top:6px;align-items:center">
+        <button class="btn pri" id="bPasteReplace" data-perm="v">목록 교체</button>
+        <button class="btn" id="bPasteAppend" data-perm="v">아래에 추가</button>
+        <span class="note" id="pasteMsg"></span>
+      </div>
+    </div>
+    <div class="tblwrap" style="margin-top:8px">
+      <table id="tbl">
+        <thead><tr id="thead"></tr></thead>
+        <tbody id="tbody"></tbody>
+        <tfoot id="tfoot"></tfoot>
+      </table>
+    </div>
+    <p class="note" id="srcNote" style="margin-top:6px">배치도는 바닥 기준(2D) 검토용입니다. 혼적(Y) 짐은 다른 짐 위에 올려 적층할 수 있고, 최종 배치는 현장에서 조정하세요.</p>
+  </div>
+</div>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="mbox" id="modalBox"></div></div>
+<div class="flash" id="flash"></div>
+
+<script>
+const SB_URL = 'https://muxuhrbsbrstmrrvlupw.supabase.co';
+const SB_KEY = 'sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+const USER = localStorage.getItem('sme_user') || '';
+const COL_VER = 'v1';
+
+function openNewWindow(){
+  const w = window.open('index.html', '_blank');
+  if(!w) alert('팝업이 차단되어 새 탭을 열 수 없습니다.\n주소창의 팝업 차단 아이콘에서 허용해주세요.');
+}
+function openInNewWindow(){ openNewWindow(); }
+const tr = s => (window.SMERP_I18N && SMERP_I18N.t) ? (SMERP_I18N.t(s) || s) : s;
+
+const PRESETS = {
+  '20FT GP': {L:5898, W:2352, H:2393, dW:2340, dH:2280, kg:28000},
+  '40FT GP': {L:12032, W:2352, H:2393, dW:2340, dH:2280, kg:26500},
+  '40FT HC': {L:12034, W:2348, H:2695, dW:2340, dH:2585, kg:26500},
+  '직접 입력 (현장·창고)': null
+};
+const CAT = {
+  heavy: {n:'중량물', c:'#3a3631', tx:'#fff'},
+  unit:  {n:'완제품', c:'#1B3A6B', tx:'#fff'},
+  flat:  {n:'해체·묶음', c:'#2E6B4F', tx:'#fff'},
+  box:   {n:'박스·팔레트', c:'#B5832B', tx:'#111'},
+  care:  {n:'유리·취급주의', c:'#7c5aa6', tx:'#fff'}
+};
+const SAMPLE = {
+  name: '태국 SMETH 발송 (예시)',
+  space: {preset:'40FT HC', L:12034, W:2348, H:2695, dW:2340, dH:2585, kg:26500},
+  items: [
+    ['중역실책상','1800*800*720','해체',1800,800,80,1,1,65,10,'Y','Y','',''],
+    ['중역실책상','1600*400*600','해체',1600,400,80,1,1,30,10,'Y','Y','',''],
+    ['회의용테이블(CR)','2400*1200*720','묶음',2400,1200,30,1,3,35,10,'Y','Y','','3개 한묶음'],
+    ['회의용테이블 다리','4개','박스',700,540,160,1,4,15,10,'Y','Y','',''],
+    ['회의용테이블 보강대','','묶음',2300,110,200,4,1,25,10,'Y','Y','',''],
+    ['스크린탑책상','1600*800*720','해체',1600,800,80,2,1,45,10,'Y','Y','',''],
+    ['스크린탑책상','1400*800*720','해체',1400,800,80,8,1,35,10,'Y','Y','',''],
+    ['서랍장','400*400*720','완제품',400,400,720,2,1,20,3,'N','N','',''],
+    ['오픈장','400*400*720','완제품',400,400,720,2,1,15,3,'N','N','',''],
+    ['회의용테이블(CR)','1800*900*720','해체',1800,900,90,1,1,28,10,'Y','Y','',''],
+    ['3단캐비닛','800*400*1200','완제품',800,400,1200,22,1,35,2,'N','N','',''],
+    ['옷장','600*400*1900','완제품',600,400,1900,3,1,40,1,'N','N','',''],
+    ['옷장','600*400*1200','완제품',600,400,1200,1,1,35,2,'N','N','',''],
+    ['식탁','1150*750*720','해체',1200,750,100,3,1,20,10,'Y','Y','',''],
+    ['탑회의용테이블','1200*600*720','해체',1200,600,100,6,1,20,10,'Y','Y','',''],
+    ['탑회의용테이블','800*600*720','해체',800,600,100,3,1,18,10,'Y','Y','',''],
+    ['코너회의용테이블','600*600*720','해체',600,600,100,4,1,15,10,'Y','Y','',''],
+    ['1인옷장(통판)','200*800*1120','완제품',200,800,1120,8,1,25,2,'N','N','',''],
+    ['3단서랍(B-매립)','420*560*600','완제품',420,560,600,8,1,15,3,'N','N','',''],
+    ['원탁탁자','Φ800*720','해체',800,800,30,1,1,15,10,'Y','Y','',''],
+    ['5단AL 유리장','800*400*1900','완제품',800,400,1900,1,1,45,1,'N','N','유리·상단적재금지','단독 고박'],
+    ['의자류','의자3+운용자의자49','박스',700,500,500,26,2,10,4,'Y','Y','','52개 → 26박스'],
+    ['지게차','1230*1900*2294','완제품',1900,1230,2294,1,1,2950,1,'N','N','중량물·상단적재금지','고박 필수'],
+    ['지게차 빳데리','500*500*500','완제품',500,500,500,1,1,50,1,'N','N','중량물',''],
+    ['자재보관경량 랙','1750*1300*1180','해체',1750,1300,1180,1,1,1186,1,'N','N','중량물',''],
+    ['자재보관경량 랙','1800*1100*750','해체',1800,1100,750,1,1,897,1,'N','N','중량물','']
+  ]
+};
+const F = ['name','spec','pack','L','W','H','qty','inner','kg','stack','mix','rot','care','note'];
+const NUMF = new Set(['L','W','H','qty','inner','kg','stack']);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n, d=0) => Number(n||0).toLocaleString('ko-KR', {minimumFractionDigits:d, maximumFractionDigits:d});
+const toItem = a => { const o = {}; F.forEach((k,i) => o[k] = NUMF.has(k) ? (Number(a[i])||0) : String(a[i] ?? '').trim()); if(!o.qty) o.qty = 1; if(!o.stack) o.stack = 1; if(!o.inner) o.inner = 1; o.mix = o.mix.toUpperCase()==='Y'?'Y':'N'; o.rot = o.rot.toUpperCase()==='Y'?'Y':'N'; return o; };
+
+let S = null, sel = null, hist = [], dirtyItems = false, savedId = null, savedInfo = null;
+let sortKey = null, sortAsc = true;
+
+function blankState(){ return {name:'', space:{...SAMPLE.space}, items:[], pieces:[], fixed:[]}; }
+function sampleState(){ return {name:SAMPLE.name, space:{...SAMPLE.space}, items:SAMPLE.items.map(toItem), pieces:[], fixed:[]}; }
+
+function catOf(it){
+  const c = it.care || '';
+  if (/유리|파손/.test(c)) return 'care';
+  if (/중량/.test(c) || it.kg >= 300) return 'heavy';
+  if (/박스|팔레트/.test(it.pack)) return 'box';
+  if (/해체|묶음/.test(it.pack)) return 'flat';
+  return 'unit';
+}
+const noTop = it => /상단적재금지|유리/.test(it.care || '');
+function stackOf(it){ const H = S.space.H || 1e9; return Math.max(1, Math.min(it.stack||1, Math.floor(H / Math.max(1,it.H)) || 1)); }
+function doorOK(it){
+  const {dW, dH} = S.space; if (!dW || !dH) return true;
+  const up = it.H <= dH && Math.min(it.L, it.W) <= dW;
+  const d = [it.L, it.W, it.H].sort((a,b)=>a-b);
+  return up || (it.rot==='Y' && d[0] <= dW && d[1] <= dH);
+}
+
+/* ---------- 짐(스택) 생성 · 자동 배치 ---------- */
+function buildPieces(){
+  const ps = [];
+  S.items.forEach((it, i) => {
+    if (!(it.L>0 && it.W>0 && it.H>0)) return;
+    const st = stackOf(it); const n = Math.ceil(it.qty / st);
+    for (let k=0; k<n; k++){
+      const cnt = Math.min(st, it.qty - k*st);
+      ps.push({id:i+'-'+k, item:i, lx:it.L, wy:it.W, h:it.H*cnt, cnt, x:0, y:0, z:0, placed:false});
+    }
+  });
+  S.pieces = ps;
+}
+const ov = (a,b) => a.x < b.x+b.lx-0.5 && b.x < a.x+a.lx-0.5 && a.y < b.y+b.wy-0.5 && b.y < a.y+a.wy-0.5;
+const inside = (p, b) => p.x >= b.x-0.5 && p.y >= b.y-0.5 && p.x+p.lx <= b.x+b.lx+0.5 && p.y+p.wy <= b.y+b.wy+0.5;
+function supportOK(c, under){
+  const z = Math.max(...under.map(q => q.z+q.h));
+  const tops = under.filter(q => Math.abs(q.z+q.h - z) < 1);
+  const corners = [[c.x+1,c.y+1],[c.x+c.lx-1,c.y+1],[c.x+1,c.y+c.wy-1],[c.x+c.lx-1,c.y+c.wy-1]];
+  return corners.every(([cx,cy]) => tops.some(q => cx>=q.x && cx<=q.x+q.lx && cy>=q.y && cy<=q.y+q.wy));
+}
+function stackZ(c, list){
+  const under = list.filter(q => ov(c,q)); if (!under.length) return 0;
+  if (under.some(q => noTop(S.items[q.item]))) return null;
+  if (!supportOK(c, under)) return null;
+  const z = Math.max(...under.map(q => q.z+q.h));
+  return z + c.h > (S.space.H||1e9) + 0.5 ? null : z;
+}
+function autoLayout(){
+  const {L, W} = S.space;
+  const it = p => S.items[p.item];
+  S.pieces.forEach(p => { p.placed=false; p.z=0; p.x=0; p.y=0; });
+  const order = S.pieces.slice().sort((a,b) => {
+    const ma = it(a).mix==='Y', mb = it(b).mix==='Y';
+    if (ma !== mb) return ma ? 1 : -1;
+    const ha = catOf(it(a))==='heavy', hb = catOf(it(b))==='heavy';
+    if (ha !== hb) return ha ? -1 : 1;
+    return b.lx*b.wy - a.lx*a.wy || b.h - a.h;
+  });
+  const placed = [];
+  const obst = S.fixed.map(f => ({x:f.x, y:f.y, lx:f.lx, wy:f.wy, z:0, h:1e9}));
+  const floorFree = c => c.x >= -0.5 && c.y >= -0.5 && c.x+c.lx <= L+0.5 && c.y+c.wy <= W+0.5 &&
+      !placed.some(q => q.z===0 && ov(c,q)) && !obst.some(o => ov(c,o));
+  for (const p of order){
+    const orients = p.lx===p.wy ? [[p.lx,p.wy]] : [[p.lx,p.wy],[p.wy,p.lx]];
+    let best = null;
+    if (it(p).mix==='Y'){
+      for (const q of placed){
+        if (noTop(it(q))) continue;
+        for (const [lx,wy] of orients){
+          for (const [x,y] of [[q.x,q.y],[q.x+q.lx-lx,q.y],[q.x,q.y+q.wy-wy],[q.x+q.lx-lx,q.y+q.wy-wy]]){
+            if (x < 0 || y < 0 || x+lx > L || y+wy > W) continue;
+            const c = {x, y, lx, wy, h:p.h};
+            const z = stackZ(c, placed);
+            if (z == null || z === 0) continue;
+            if (!best || z < best.z) best = {x, y, lx, wy, z};
+          }
+        }
+      }
+    }
+    if (!best){
+      const cand = [[0,0]];
+      for (const q of placed.concat(obst)) if (q.z===0) cand.push([q.x+q.lx, q.y],[q.x, q.y+q.wy],[q.x+q.lx, 0],[0, q.y+q.wy]);
+      cand.sort((a,b) => a[0]-b[0] || a[1]-b[1]);
+      outer: for (const [x,y] of cand){
+        for (const [lx,wy] of orients){
+          if (floorFree({x, y, lx, wy})){ best = {x, y, lx, wy, z:0}; break outer; }
+        }
+      }
+    }
+    if (best){ Object.assign(p, best, {placed:true}); placed.push(p); }
+  }
+  resolve();
+}
+function resolve(){
+  const it = p => S.items[p.item];
+  const H = S.space.H || 1e9;
+  const ps = S.pieces.filter(p => p.placed).sort((a,b) => a.z - b.z || (b.lx*b.wy - a.lx*a.wy));
+  const done = [];
+  for (const p of ps){
+    p.bad = '';
+    const under = done.filter(q => ov(p,q));
+    if (!under.length){ p.z = 0; }
+    else {
+      p.z = Math.max(...under.map(q => q.z+q.h));
+      if (it(p).mix!=='Y') p.bad = '겹침 (혼적 N 품목은 위에 올릴 수 없음)';
+      else if (under.some(q => noTop(it(q)))) p.bad = '상단적재금지 품목 위';
+      else if (!supportOK(p, under)) p.bad = '받침 부족 (아래 짐 밖으로 나감)';
+      else if (p.z + p.h > H + 0.5) p.bad = '천장 높이 초과';
+    }
+    if (p.x < -0.5 || p.y < -0.5 || p.x+p.lx > S.space.L+0.5 || p.y+p.wy > S.space.W+0.5) p.bad = '공간 밖';
+    if (S.fixed.some(f => ov(p,f))) p.bad = '고정요소와 겹침';
+    done.push(p);
+  }
+  S.pieces.filter(p => !p.placed).forEach(p => { p.z = 0; p.bad = ''; });
+}
+
+/* ---------- 지표 ---------- */
+function metrics(){
+  const {L, W, H, kg} = S.space;
+  let cbm = 0, wt = 0; const door = [];
+  S.items.forEach((it,i) => { cbm += it.L*it.W*it.H*it.qty/1e9; wt += it.kg*it.qty; if (!doorOK(it)) door.push(i); });
+  const pl = S.pieces.filter(p => p.placed);
+  const floor = pl.filter(p => p.z===0).reduce((s,p) => s + p.lx*p.wy, 0)/1e6;
+  const fixA = S.fixed.reduce((s,f) => s + f.lx*f.wy, 0)/1e6;
+  const area = L*W/1e6 || 1, vol = L*W*H/1e9 || 1;
+  const usedLen = pl.length ? Math.max(...pl.map(p => p.x+p.lx)) : 0;
+  const un = S.pieces.filter(p => !p.placed).length;
+  const bad = pl.filter(p => p.bad).length;
+  const over = kg ? wt > kg : false;
+  const ok = S.pieces.length > 0 && !un && !bad && !over && !door.length;
+  return {cbm, wt, door, floor, fixA, area, vol, usedLen, un, bad, over, ok, n:S.pieces.length};
+}
+function renderKpis(m){
+  const pct = (a,b) => b ? a/b*100 : 0;
+  const k = (lab, val, sub, p) => `<div class="kpi"><div class="lb">${lab}</div><b>${val}</b><div class="sb">${sub}</div>${p!=null?`<div class="bar"><i style="width:${Math.min(100,p).toFixed(1)}%;${p>100?'background:var(--st-danger)':''}"></i></div>`:''}</div>`;
+  const isCont = !!(S.space.dW && S.space.dH);
+  const rem = S.space.L - m.usedLen;
+  const verdict = !m.n ? '품목 없음' : m.ok ? '배치 가능' : '확인 필요';
+  const why = !m.n ? '아래 표에 품목을 입력하세요' : m.ok ? (isCont ? `${esc(S.space.preset)} 1대에 모두 적재` : '모든 짐이 공간 안에 배치됨')
+    : [m.un?`미배치 ${m.un}개`:'', m.bad?`충돌 ${m.bad}개`:'', m.over?'중량 초과':'', m.door.length?`문 통과 불가 ${m.door.length}건`:''].filter(Boolean).join(' · ');
+  $('kpis').innerHTML =
+    `<div class="kpi verdict ${!m.n?'':m.ok?'good':'bad'}"><div class="lb">판정</div><b>${verdict}</b><div class="sb">${why}</div></div>` +
+    k('바닥 사용', fmt(pct(m.floor, m.area),1)+'%', `${fmt(m.floor,2)} / ${fmt(m.area,2)} m²`, pct(m.floor + m.fixA, m.area)) +
+    k('부피 (CBM)', fmt(pct(m.cbm, m.vol),1)+'%', `${fmt(m.cbm,2)} / ${fmt(m.vol,1)} CBM`, pct(m.cbm, m.vol)) +
+    k('중량', S.space.kg ? fmt(pct(m.wt, S.space.kg),1)+'%' : fmt(m.wt)+'kg', S.space.kg ? `${fmt(m.wt)} / ${fmt(S.space.kg)} kg` : '최대중량 미입력', S.space.kg ? pct(m.wt, S.space.kg) : null) +
+    k(isCont ? '문쪽 잔여 길이' : '사용 길이', isCont ? fmt(rem/1000,1)+'m' : fmt(m.usedLen/1000,1)+'m', isCont ? `배치 길이 ${fmt(m.usedLen/1000,1)}m / ${fmt(S.space.L/1000,1)}m` : `전체 ${fmt(S.space.L/1000,1)}m`, null);
+}
+
+/* ---------- 배치도 (SVG) ---------- */
+let geo = null;
+function textW(s, f){ let w = 0; for (const ch of s) w += ch.charCodeAt(0) > 0x2e80 ? 1 : 0.6; return w * f; }
+function label(x, y, w, h, raw, fs, color, short){
+  const f1 = fs(11), f2 = fs(9.5);
+  const cx = x + w/2, cy = y + h/2;
+  if (h >= f1 + f2 + fs(8) && textW(raw[0], f1) + fs(6) <= w && textW(raw[1], f2) + fs(6) <= w)
+    return `<text x="${cx}" y="${cy - fs(2)}" font-size="${f1}" font-weight="700" text-anchor="middle" fill="${color}">${esc(raw[0])}</text><text x="${cx}" y="${cy + f2 + fs(1)}" font-size="${f2}" text-anchor="middle" fill="${color}">${esc(raw[1])}</text>`;
+  if (h >= f1 + fs(4) && textW(raw[0], f1) + fs(6) <= w)
+    return `<text x="${cx}" y="${cy}" font-size="${f1}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="${color}">${esc(raw[0])}</text>`;
+  if (short && w >= textW(short, f1) + fs(2) && h >= f1)
+    return `<text x="${cx}" y="${cy}" font-size="${f1}" font-weight="700" text-anchor="middle" dominant-baseline="middle" fill="${color}">${esc(short)}</text>`;
+  return '';
+}
+function renderPlan(){
+  const svg = $('svg'); const {L, W} = S.space;
+  const pxW0 = svg.clientWidth || $('fig').clientWidth || 900;
+  const pad = Math.max(Math.max(L, W) * 0.03, 34 * L * 1.08 / pxW0);
+  const un = S.pieces.filter(p => !p.placed);
+  const gap = Math.max(120, L*0.012); let tx0 = 0, ty0 = 0, rowH = 0;
+  for (const p of un){ if (tx0 > 0 && tx0 + p.lx > L){ tx0 = 0; ty0 += rowH + gap; rowH = 0; } p.tx = tx0; p.ty = ty0; tx0 += p.lx + gap; rowH = Math.max(rowH, p.wy); }
+  const trayTop = W + Math.max(pad*2.2, 48 * (L + pad*2) / pxW0);
+  const trayH = un.length ? ty0 + rowH + gap : Math.max(260, W*0.1);
+  const vbW = L + pad*2, vbH = trayTop + trayH + pad*0.6;
+  svg.setAttribute('viewBox', `${-pad} ${-pad} ${vbW} ${vbH}`);
+  const k = pxW0 / vbW; const fs = px => px / k;
+  geo = {pad, trayTop, k};
+  const g = [];
+  g.push(`<defs><pattern id="hatch" width="${fs(8)}" height="${fs(8)}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs(8)}" height="${fs(8)}" fill="#d6dae0"/><line x1="0" y1="0" x2="0" y2="${fs(8)}" stroke="#98A0AB" stroke-width="${fs(3)}"/></pattern></defs>`);
+  g.push(`<rect x="0" y="0" width="${L}" height="${W}" fill="#ffffff" stroke="#1B3A6B" stroke-width="${fs(2.5)}"/>`);
+  const step = L > 30000 ? 5000 : 1000;
+  for (let x = step; x < L; x += step) g.push(`<line x1="${x}" y1="0" x2="${x}" y2="${W}" stroke="#DFE3E8" stroke-width="${fs(1)}"/>`);
+  for (let y = step; y < W; y += step) g.push(`<line x1="0" y1="${y}" x2="${L}" y2="${y}" stroke="#DFE3E8" stroke-width="${fs(1)}"/>`);
+  const tickEvery = step*k < 26 ? step*2 : step;
+  for (let x = 0; x <= L + 1; x += tickEvery) g.push(`<text x="${x}" y="${W + fs(14)}" font-size="${fs(10.5)}" text-anchor="middle" fill="#565C64">${x/1000}m</text>`);
+  if (S.space.dW && S.space.dH){
+    g.push(`<text x="${-fs(4)}" y="${W/2}" font-size="${fs(10.5)}" text-anchor="end" dominant-baseline="middle" fill="#565C64">${esc(tr('안쪽'))}</text>`);
+    g.push(`<text x="${L + fs(5)}" y="${W/2}" font-size="${fs(10.5)}" dominant-baseline="middle" fill="#1B3A6B" font-weight="700">${esc(tr('문'))}</text>`);
+  }
+  for (const f of S.fixed){
+    const s = sel && sel.kind==='f' && sel.id===f.id;
+    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="url(#hatch)" stroke="${s?'#F2B705':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>`+
+      label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
+  }
+  const draw = (p, x, y) => {
+    const it = S.items[p.item]; const c = CAT[catOf(it)];
+    const s = sel && sel.kind==='p' && sel.id===p.id;
+    const stroke = p.bad ? '#B3261E' : s ? '#F2B705' : '#ffffff';
+    const sw = p.bad || s ? fs(4) : fs(1.2);
+    const no = p.item + 1;
+    const raw = [`${no}. ${it.name}${p.cnt > 1 ? ' ×'+p.cnt : ''}`, `${fmt(p.lx)}×${fmt(p.wy)}×H${fmt(it.H)}` + (p.z>0 ? ` · ↑${fmt(p.z)}` : '')];
+    return `<g data-p="${esc(p.id)}" style="cursor:move"><rect x="${x}" y="${y}" width="${p.lx}" height="${p.wy}" fill="${c.c}" stroke="${stroke}" stroke-width="${sw}"/>` +
+      (p.z>0 ? `<rect x="${x+fs(3)}" y="${y+fs(3)}" width="${Math.max(0,p.lx-fs(6))}" height="${Math.max(0,p.wy-fs(6))}" fill="none" stroke="#ffffff" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1.2)}"/>` : '') +
+      label(x, y, p.lx, p.wy, raw, fs, c.tx, String(no)) + `</g>`;
+  };
+  S.pieces.filter(p => p.placed).sort((a,b) => a.z-b.z).forEach(p => g.push(draw(p, p.x, p.y)));
+  g.push(`<rect x="0" y="${trayTop - pad*0.6}" width="${L}" height="${trayH + pad*0.5}" fill="#C7CCD4" fill-opacity=".45"/>`);
+  un.forEach(p => g.push(draw(p, p.tx, trayTop + p.ty)));
+  svg.innerHTML = g.join('');
+  $('trayCap').textContent = un.length ? `미배치 ${un.length}개 — 회색 영역의 짐을 끌어서 공간 안에 놓으세요` : '미배치 없음 — 모든 짐이 배치됨 (공간 밖 회색 영역으로 끌면 미배치로 뺄 수 있음)';
+}
+
+/* ---------- 품목 표 (정렬 · 컬럼 리사이즈) ---------- */
+const COLS = [
+  {k:'no', h:'No', w:46}, {k:'name', h:'품명', w:150}, {k:'spec', h:'SPEC', w:130}, {k:'pack', h:'포장형태', w:86},
+  {k:'L', h:'가로', w:70}, {k:'W', h:'세로', w:70}, {k:'H', h:'높이', w:70}, {k:'qty', h:'수량', w:60}, {k:'inner', h:'내품', w:54},
+  {k:'kg', h:'개당kg', w:70}, {k:'stack', h:'단수', w:54}, {k:'mix', h:'혼적', w:58}, {k:'rot', h:'회전', w:58},
+  {k:'care', h:'취급주의', w:130}, {k:'note', h:'비고', w:150}, {k:'cbm', h:'CBM', w:70}, {k:'tkg', h:'총kg', w:72}, {k:'door', h:'문', w:48}, {k:'del', h:'', w:58}
+];
+function sortVal(i, key){
+  const it = S.items[i];
+  if (key==='no') return i;
+  if (key==='cbm') return it.L*it.W*it.H*it.qty;
+  if (key==='tkg') return it.kg*it.qty;
+  if (key==='door') return doorOK(it) ? 1 : 0;
+  return it[key];
+}
+function renderHead(){
+  $('thead').innerHTML = COLS.map(c => {
+    const sortable = c.k !== 'del';
+    const icon = sortKey===c.k ? `<span class="sort-icon">${sortAsc?'↑':'↓'}</span>` : '';
+    return `<th${sortable?` class="sortable" data-sort="${c.k}"`:''}>${c.h}${icon}</th>`;
+  }).join('');
+  initColResize('tbl', 'spaceplan_items');
+}
+function renderTable(){
+  const opt = (v, list) => list.map(o => `<option${o===v?' selected':''}>${o}</option>`).join('');
+  const PK = ['완제품','해체','박스','팔레트','묶음'];
+  let order = S.items.map((_, i) => i);
+  if (sortKey) order.sort((a,b) => { const va = sortVal(a, sortKey), vb = sortVal(b, sortKey);
+    const r = (typeof va==='number' && typeof vb==='number') ? va - vb : String(va).localeCompare(String(vb), 'ko'); return sortAsc ? r : -r; });
+  const isCont = !!(S.space.dW && S.space.dH);
+  $('tbody').innerHTML = order.map(i => {
+    const it = S.items[i]; const c = CAT[catOf(it)];
+    const cell = (k) => `<td class="no-i18n"><input class="${NUMF.has(k)?'num':''}" data-i="${i}" data-k="${k}" value="${esc(it[k])}" ${NUMF.has(k)?'type="number"':''}></td>`;
+    return `<tr><td><span class="no" style="background:${c.c};color:${c.tx}">${i+1}</span></td>` +
+      cell('name') + cell('spec') +
+      `<td><select data-i="${i}" data-k="pack">${opt(it.pack, PK.concat(PK.includes(it.pack)||!it.pack?[]:[it.pack]))}</select></td>` +
+      cell('L') + cell('W') + cell('H') + cell('qty') + cell('inner') + cell('kg') + cell('stack') +
+      `<td><select data-i="${i}" data-k="mix">${opt(it.mix,['Y','N'])}</select></td>` +
+      `<td><select data-i="${i}" data-k="rot">${opt(it.rot,['Y','N'])}</select></td>` +
+      cell('care') + cell('note') +
+      `<td class="n">${fmt(it.L*it.W*it.H*it.qty/1e9,3)}</td><td class="n">${fmt(it.kg*it.qty)}</td>` +
+      `<td class="${doorOK(it)?'':'bad'}">${isCont ? (doorOK(it)?'OK':'불가') : '-'}</td>` +
+      `<td><button class="btn" style="min-height:26px;padding:2px 8px" data-del="${i}" data-perm="d">삭제</button></td></tr>`;
+  }).join('');
+  const m = metrics();
+  $('tfoot').innerHTML = `<tr><td></td><td style="text-align:left">합계 ${S.items.length}품목</td><td colspan="5"></td><td class="n">${fmt(S.items.reduce((s,i)=>s+i.qty,0))}</td><td colspan="7"></td><td class="n">${fmt(m.cbm,2)}</td><td class="n">${fmt(m.wt)}</td><td colspan="2"></td></tr>`;
+  if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('tbody'));
+}
+function initColResize(tableId, storageKey){
+  const table = $(tableId); if (!table) return;
+  const ths = table.querySelectorAll('thead th'); if (!ths.length) return;
+  const key = 'sp_col_' + storageKey + '_' + COL_VER;
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(key) || '{}'); } catch(e) {}
+  let cg = table.querySelector('colgroup');
+  if (!cg){ cg = document.createElement('colgroup'); table.insertBefore(cg, table.firstChild); }
+  while (cg.children.length < ths.length) cg.appendChild(document.createElement('col'));
+  while (cg.children.length > ths.length) cg.removeChild(cg.lastChild);
+  const widths = [];
+  ths.forEach((th, i) => { widths[i] = Math.max(36, Math.round(saved[i] || COLS[i].w || th.offsetWidth || 80)); cg.children[i].style.width = widths[i] + 'px'; });
+  table.style.tableLayout = 'fixed';
+  table.style.width = widths.reduce((a,b) => a+b, 0) + 'px';
+  ths.forEach((th, i) => {
+    if (th.querySelector('.col-resizer')) return;
+    const r = document.createElement('div'); r.className = 'col-resizer';
+    r.addEventListener('click', e => e.stopPropagation());
+    r.addEventListener('mousedown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const sx = e.clientX, sw = widths[i];
+      const mv = ev => { widths[i] = Math.max(36, sw + ev.clientX - sx); cg.children[i].style.width = widths[i] + 'px'; table.style.width = widths.reduce((a,b) => a+b, 0) + 'px'; };
+      const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
+        const o = {}; widths.forEach((w, j) => o[j] = w); try { localStorage.setItem(key, JSON.stringify(o)); } catch(e) {} };
+      document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+    });
+    th.appendChild(r);
+  });
+}
+$('thead').addEventListener('click', e => {
+  const th = e.target.closest('th.sortable'); if (!th) return;
+  const key = th.dataset.sort;
+  if (sortKey === key) sortAsc = !sortAsc; else { sortKey = key; sortAsc = true; }
+  renderHead(); renderTable();
+});
+
+function renderLegend(){
+  const used = new Set(S.items.map(catOf));
+  $('legend').innerHTML = Object.entries(CAT).filter(([k]) => used.has(k)).map(([k,v]) => `<span><i style="background:${v.c}"></i>${v.n}</span>`).join('') +
+    (S.fixed.length ? `<span><i style="background:#c3c8cf"></i>고정요소</span>` : '') + `<span>점선 테두리 = 다른 짐 위 적층</span><span>빨간 테두리 = 충돌</span><span>×2 = 2단 적재</span>`;
+}
+function renderSpace(){
+  const sp = S.space;
+  $('sPreset').innerHTML = Object.keys(PRESETS).map(k => `<option value="${esc(k)}"${k===sp.preset?' selected':''}>${esc(k)}</option>`).join('');
+  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||'';
+}
+function renderSel(){
+  const box = $('selBox');
+  if (!sel){ box.innerHTML = '<span class="note">배치도에서 짐이나 고정요소를 누르세요.</span>'; return; }
+  if (sel.kind === 'p'){
+    const p = S.pieces.find(q => q.id===sel.id); if (!p){ sel = null; return renderSel(); }
+    const it = S.items[p.item];
+    box.innerHTML = `<div class="tt no-i18n">${p.item+1}. ${esc(it.name)}${p.cnt>1?` ×${p.cnt}`:''}</div><dl>
+      <dt>바닥 크기</dt><dd>${fmt(p.lx)} × ${fmt(p.wy)} mm</dd>
+      <dt>높이</dt><dd>${fmt(it.H)} × ${p.cnt} = ${fmt(p.h)} mm</dd>
+      <dt>위치</dt><dd>${p.placed?`x ${fmt(p.x)} · y ${fmt(p.y)} · z ${fmt(p.z)}`:'미배치'}</dd>
+      <dt>상단 높이</dt><dd>${fmt(p.z+p.h)} / ${fmt(S.space.H)} mm</dd>
+      <dt>중량</dt><dd>${fmt(it.kg*p.cnt)} kg</dd>
+      <dt>상태</dt><dd style="color:${p.bad?'var(--st-danger)':'var(--st-ok)'}">${p.bad?esc(p.bad):(p.placed?'정상':'미배치')}</dd></dl>
+      <div class="btns"><button class="btn" data-act="rot" data-perm="v">회전</button><button class="btn" data-act="out" data-perm="v">빼기</button></div>`;
+  } else {
+    const f = S.fixed.find(q => q.id===sel.id); if (!f){ sel = null; return renderSel(); }
+    box.innerHTML = `<div class="grid2">
+      <label class="f" style="grid-column:1/-1">이름<input data-fx="name" value="${esc(f.name)}"></label>
+      <label class="f">종류<select data-fx="kind">${['기둥','통로','금지구역','설비','기타'].map(x=>`<option${x===f.kind?' selected':''}>${x}</option>`).join('')}</select></label>
+      <label class="f">x (mm)<input data-fx="x" type="number" value="${Math.round(f.x)}"></label>
+      <label class="f">가로 (mm)<input data-fx="lx" type="number" value="${Math.round(f.lx)}"></label>
+      <label class="f">y (mm)<input data-fx="y" type="number" value="${Math.round(f.y)}"></label>
+      <label class="f">세로 (mm)<input data-fx="wy" type="number" value="${Math.round(f.wy)}"></label></div>
+      <div class="btns" style="margin-top:8px"><button class="btn" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
+  }
+}
+function renderIssues(m){
+  const li = [];
+  if (dirtyItems) li.push(`<li class="b">품목이 바뀌었습니다 — [자동 배치]를 눌러 다시 배치하세요.</li>`);
+  m.door.forEach(i => li.push(`<li class="b"><span class="no-i18n">${i+1}. ${esc(S.items[i].name)}</span>: 문 통과 불가</li>`));
+  S.items.forEach((it,i) => { if (S.space.H && it.H > S.space.H) li.push(`<li class="b"><span class="no-i18n">${i+1}. ${esc(it.name)}</span>: 높이가 공간보다 큼</li>`); });
+  S.pieces.filter(p => p.placed && p.bad).forEach(p => li.push(`<li class="b"><span class="no-i18n">${p.item+1}. ${esc(S.items[p.item].name)}</span>: ${esc(p.bad)}</li>`));
+  if (m.un) li.push(`<li class="b">미배치 ${m.un}개 — 공간 부족이거나 직접 배치가 필요합니다.</li>`);
+  if (m.over) li.push(`<li class="b">총중량 초과 (${fmt(m.wt)} / ${fmt(S.space.kg)} kg)</li>`);
+  S.items.forEach((it,i) => { if (catOf(it)==='heavy') li.push(`<li><span class="no-i18n">${i+1}. ${esc(it.name)}</span>: 중량물 — 바닥 고정·고박</li>`); else if (catOf(it)==='care') li.push(`<li><span class="no-i18n">${i+1}. ${esc(it.name)}</span>: <span class="no-i18n">${esc(it.care)}</span></li>`); });
+  $('issues').innerHTML = li.length ? li.join('') : '<li>없음</li>';
+}
+function renderMeta(){
+  $('planName').value = S.name || '';
+  $('planMeta').textContent = savedInfo ? `저장됨 · ${savedInfo.by || '-'} · ${savedInfo.at}` : (S.name===SAMPLE.name ? '예시 데이터 (저장 전)' : '저장 전');
+}
+function renderAll(){ resolve(); const m = metrics(); renderKpis(m); renderPlan(); renderSel(); renderIssues(m); renderLegend(); renderMeta(); }
+function fullRender(){ renderSpace(); renderHead(); renderTable(); renderAll(); }
+
+/* ---------- 되돌리기 ---------- */
+const snap = () => JSON.stringify({p:S.pieces, f:S.fixed});
+function pushHist(){ hist.push(snap()); if (hist.length > 40) hist.shift(); }
+function undo(){ const h = hist.pop(); if (!h) return flash('되돌릴 작업이 없습니다'); const o = JSON.parse(h); S.pieces = o.p; S.fixed = o.f; renderAll(); }
+
+/* ---------- 끌기 ---------- */
+const svg = $('svg');
+let drag = null;
+function pt(e){ const mtx = svg.getScreenCTM(); if (!mtx) return {x:0,y:0}; const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(mtx.inverse()); return {x:q.x, y:q.y}; }
+svg.addEventListener('pointerdown', e => {
+  const gp = e.target.closest('[data-p]'), gf = e.target.closest('[data-f]');
+  if (!gp && !gf){ sel = null; renderAll(); return; }
+  const q = pt(e);
+  if (gp){
+    const p = S.pieces.find(x => x.id===gp.dataset.p); sel = {kind:'p', id:p.id};
+    const ox = p.placed ? p.x : p.tx, oy = p.placed ? p.y : geo.trayTop + p.ty;
+    const riders = p.placed ? S.pieces.filter(r => r!==p && r.placed && r.z >= p.z + p.h - 1 && inside(r, p)) : [];
+    drag = {kind:'p', obj:p, dx:q.x-ox, dy:q.y-oy, riders:riders.map(r => ({r, rx:r.x-p.x, ry:r.y-p.y})), moved:false, start:snap()};
+    if (!p.placed){ p.placed = true; p.x = ox; p.y = oy; p.fromTray = true; }
+  } else {
+    const f = S.fixed.find(x => x.id===gf.dataset.f); sel = {kind:'f', id:f.id};
+    drag = {kind:'f', obj:f, dx:q.x-f.x, dy:q.y-f.y, riders:[], moved:false, start:snap()};
+  }
+  svg.setPointerCapture(e.pointerId); renderSel();
+});
+svg.addEventListener('pointermove', e => {
+  if (!drag) return; const q = pt(e); const o = drag.obj;
+  let nx = q.x - drag.dx, ny = q.y - drag.dy;
+  const thr = 8 / geo.k; const {L, W} = S.space;
+  const xs = [0, L - o.lx], ys = [0, W - o.wy];
+  for (const r of S.pieces.concat(S.fixed)){ if (r===o || r.placed===false || drag.riders.some(d => d.r===r)) continue; xs.push(r.x + r.lx, r.x - o.lx, r.x); ys.push(r.y + r.wy, r.y - o.wy, r.y); }
+  const sx = xs.find(v => Math.abs(v - nx) < thr); if (sx != null) nx = sx;
+  const sy = ys.find(v => Math.abs(v - ny) < thr); if (sy != null) ny = sy;
+  o.x = Math.round(nx); o.y = Math.round(ny); drag.moved = true;
+  drag.riders.forEach(d => { d.r.x = o.x + d.rx; d.r.y = o.y + d.ry; });
+  if (drag.kind==='p') resolve();
+  renderPlan();
+});
+const endDrag = () => {
+  if (!drag) return; const o = drag.obj;
+  if (drag.moved){
+    hist.push(drag.start); if (hist.length > 40) hist.shift();
+    if (drag.kind==='p'){
+      const cx = o.x + o.lx/2, cy = o.y + o.wy/2;
+      if (!(cx > 0 && cx < S.space.L && cy > 0 && cy < S.space.W)){ o.placed = false; drag.riders.forEach(d => d.r.placed = false); }
+    }
+  } else if (o.fromTray){ o.placed = false; }
+  delete o.fromTray; drag = null; renderAll();
+};
+svg.addEventListener('pointerup', endDrag); svg.addEventListener('pointercancel', endDrag);
+svg.addEventListener('dblclick', e => { if (e.target.closest('[data-p]')) rotateSel(); });
+
+function rotateSel(){
+  if (!sel || sel.kind!=='p') return flash('회전할 짐을 먼저 선택하세요');
+  const p = S.pieces.find(q => q.id===sel.id); pushHist();
+  const cx = p.x + p.lx/2, cy = p.y + p.wy/2; [p.lx, p.wy] = [p.wy, p.lx];
+  if (p.placed){ p.x = Math.round(cx - p.lx/2); p.y = Math.round(cy - p.wy/2); }
+  renderAll();
+}
+function unplaceSel(){
+  if (!sel) return flash('뺄 짐을 먼저 선택하세요');
+  if (sel.kind==='f') return delFixed();
+  const p = S.pieces.find(q => q.id===sel.id); pushHist(); p.placed = false; renderAll();
+}
+function delFixed(){
+  if (!confirm('정말 삭제하시겠습니까?')) return;
+  pushHist(); S.fixed = S.fixed.filter(f => f.id!==sel.id); sel = null; renderAll();
+}
+document.addEventListener('keydown', e => {
+  if (e.key==='Escape'){ closeModal(); return; }
+  if (e.target.matches('input,textarea,select')) return;
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); return; }
+  if (!sel) return;
+  if (e.key==='r' || e.key==='R') rotateSel();
+  else if (e.key==='Delete'){ e.preventDefault(); unplaceSel(); }
+  else if (e.key.startsWith('Arrow')){
+    e.preventDefault(); const o = sel.kind==='p' ? S.pieces.find(q=>q.id===sel.id) : S.fixed.find(q=>q.id===sel.id);
+    if (!o || o.placed===false) return; const d = e.shiftKey ? 100 : 10; pushHist();
+    if (e.key==='ArrowLeft') o.x -= d; if (e.key==='ArrowRight') o.x += d; if (e.key==='ArrowUp') o.y -= d; if (e.key==='ArrowDown') o.y += d;
+    renderAll();
+  }
+});
+$('selBox').addEventListener('click', e => { const a = e.target.dataset.act; if (a==='rot') rotateSel(); if (a==='out') unplaceSel(); if (a==='fdel') delFixed(); });
+$('selBox').addEventListener('change', e => {
+  const key = e.target.dataset.fx; if (!key || !sel) return; const f = S.fixed.find(q => q.id===sel.id); pushHist();
+  f[key] = ['x','y','lx','wy'].includes(key) ? Math.max(key==='lx'||key==='wy'?50:-1e9, Number(e.target.value)||0) : e.target.value; renderAll();
+});
+
+/* ---------- 버튼 ---------- */
+$('bAuto').onclick = () => { pushHist(); buildPieces(); autoLayout(); dirtyItems = false; sel = null; renderTable(); renderAll(); const m = metrics(); flash(m.un ? `자동 배치 완료 — 미배치 ${m.un}개` : '자동 배치 완료 — 모두 배치됨'); };
+$('bRot').onclick = rotateSel; $('bUnplace').onclick = unplaceSel; $('bUndo').onclick = undo;
+$('bFixed').onclick = () => { pushHist(); const id = 'f' + Date.now().toString(36); S.fixed.push({id, name:'기둥', kind:'기둥', x:Math.round(S.space.L*0.5), y:Math.round(S.space.W*0.5), lx:600, wy:600}); sel = {kind:'f', id}; renderAll(); flash('고정요소를 끌어서 위치를 맞추고, 오른쪽에서 크기를 입력하세요'); };
+function spaceChanged(){ pushHist(); buildPieces(); autoLayout(); dirtyItems = false; renderTable(); renderAll(); }
+$('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset = e.target.value;
+  if (p) Object.assign(S.space, p); else { S.space.dW = 0; S.space.dH = 0; S.space.kg = 0; }
+  renderSpace(); spaceChanged(); };
+[['sL','L'],['sW','W'],['sH','H'],['sKg','kg'],['sDW','dW'],['sDH','dH']].forEach(([id,key]) => $(id).onchange = e => {
+  S.space[key] = Math.max(0, Number(e.target.value)||0);
+  if (key!=='kg' && PRESETS[S.space.preset]){ S.space.preset = '직접 입력 (현장·창고)'; renderSpace(); }
+  spaceChanged(); });
+$('tbody').addEventListener('change', e => {
+  const el = e.target; if (!el.dataset.k) return; const it = S.items[+el.dataset.i]; const key = el.dataset.k;
+  it[key] = NUMF.has(key) ? Math.max(0, Number(el.value)||0) : el.value;
+  dirtyItems = true; renderTable(); renderAll();
+});
+$('tbody').addEventListener('click', e => {
+  const d = e.target.dataset.del; if (d==null) return;
+  if (!confirm('정말 삭제하시겠습니까?')) return;
+  const di = +d; S.items.splice(di, 1);
+  S.pieces = S.pieces.filter(p => p.item !== di).map(p => p.item > di ? {...p, item:p.item-1, id:(p.item-1)+'-'+p.id.split('-')[1]} : p);
+  if (sel && sel.kind==='p' && !S.pieces.some(p => p.id===sel.id)) sel = null;
+  dirtyItems = true; renderTable(); renderAll();
+});
+$('bAddRow').onclick = () => { S.items.push(toItem(['신규 품목','','완제품',1000,1000,1000,1,1,10,1,'N','N','',''])); dirtyItems = true; sortKey = null; renderHead(); renderTable(); renderAll(); const ins = $('tbody').querySelectorAll('tr:last-child input'); if (ins[0]){ ins[0].focus(); ins[0].select(); } };
+$('bPasteToggle').onclick = () => { $('pasteBox').classList.toggle('on'); if ($('pasteBox').classList.contains('on')) $('pasteTxt').focus(); };
+function parsePaste(txt){
+  const rows = [];
+  for (const line of txt.split(/\r?\n/)){
+    if (!line.trim()) continue;
+    let c = line.split('\t').map(s => s.trim());
+    if (c.length >= 15 && /^\d+$/.test(c[0]) && isNaN(Number(c[1]))) c = c.slice(1);
+    if (c.length < 7) continue;
+    const nums = [3,4,5,6].map(i => Number(String(c[i]).replace(/,/g,'')));
+    if (nums.some(n => !(n > 0))) continue;
+    c = c.map((v,i) => NUMF.has(F[i]) ? String(v).replace(/,/g,'') : v);
+    rows.push(toItem(c));
+  }
+  return rows;
+}
+function doPaste(replace){
+  const rows = parsePaste($('pasteTxt').value);
+  if (!rows.length){ $('pasteMsg').textContent = '읽을 수 있는 행이 없습니다. 품명~비고 순서(가로·세로·높이·수량은 숫자)인지 확인하세요.'; return; }
+  S.items = replace ? rows : S.items.concat(rows);
+  $('pasteMsg').textContent = `${rows.length}행 반영`; $('pasteTxt').value = '';
+  pushHist(); buildPieces(); autoLayout(); dirtyItems = false; sortKey = null; renderHead(); renderTable(); renderAll();
+}
+$('bPasteReplace').onclick = () => doPaste(true); $('bPasteAppend').onclick = () => doPaste(false);
+$('planName').onchange = e => { S.name = e.target.value.trim(); };
+
+/* ---------- 팝업 · 알림 ---------- */
+let flashTimer = 0;
+function flash(msg){ const el = $('flash'); el.textContent = msg; el.classList.add('on'); clearTimeout(flashTimer); flashTimer = setTimeout(() => el.classList.remove('on'), 2600); }
+function modal(html){ $('modalBox').innerHTML = html; $('modal').classList.add('on'); if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('modalBox')); }
+function closeModal(){ $('modal').classList.remove('on'); }
+$('modal').addEventListener('click', e => { if (e.target.id==='modal' || e.target.dataset.close!=null) closeModal(); });
+$('bNew').onclick = () => modal(`<h3>새 건 시작</h3><p class="note" style="margin-bottom:10px">저장하지 않은 변경은 사라집니다.</p><div class="btns"><button class="btn pri" id="mBlank" data-perm="v">빈 목록으로 시작</button><button class="btn" id="mSample" data-perm="v">예시(태국 SMETH) 불러오기</button><button class="btn" data-close data-perm="v">취소</button></div>`);
+$('modalBox').addEventListener('click', e => {
+  if (e.target.id==='mBlank'){ S = blankState(); savedId = null; savedInfo = null; hist = []; sel = null; closeModal(); fullRender(); $('planName').focus(); }
+  if (e.target.id==='mSample'){ S = sampleState(); savedId = null; savedInfo = null; hist = []; sel = null; buildPieces(); autoLayout(); closeModal(); fullRender(); }
+  const lid = e.target.dataset.load; if (lid) loadPlan(lid);
+  const did = e.target.dataset.delplan; if (did) deletePlan(did);
+});
+
+/* ---------- 저장 · 불러오기 (Supabase space_plan) ---------- */
+const kst = iso => { if (!iso) return ''; const d = new Date(iso); const p = n => String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+function packPieces(){ return S.pieces.map(({id,item,lx,wy,h,cnt,x,y,placed}) => ({id,item,lx,wy,h,cnt,x,y,placed})); }
+async function savePlan(){
+  S.name = $('planName').value.trim();
+  if (!S.name){ flash('건명을 먼저 입력하세요'); $('planName').focus(); return; }
+  const now = new Date().toISOString();
+  const body = {name:S.name, space:S.space, items:S.items, pieces:packPieces(), fixed:S.fixed, updated_by:USER || null, updated_at:now};
+  let res;
+  if (savedId) res = await sb.from('space_plan').update(body).eq('id', savedId).select('id').single();
+  else res = await sb.from('space_plan').insert({...body, created_by:USER || null, created_at:now}).select('id').single();
+  if (res.error){ alert('저장하지 못했습니다.\n' + res.error.message); return; }
+  savedId = res.data.id; savedInfo = {by:USER, at:kst(now)}; renderMeta(); flash('저장했습니다');
+}
+let planRows = [];
+async function openLoad(){
+  modal(`<h3>불러오기</h3><p class="note">불러오는 중…</p>`);
+  const {data, error} = await sb.from('space_plan').select('id,name,space,items,updated_by,updated_at').order('updated_at', {ascending:false}).limit(300);
+  if (error){ modal(`<h3>불러오기</h3><p class="note">목록을 불러오지 못했습니다.</p><div class="btns"><button class="btn" data-close data-perm="v">닫기</button></div>`); return; }
+  planRows = data || [];
+  const li = planRows.map(r => `<li><div><b class="no-i18n">${esc(r.name)}</b><br><span><span class="no-i18n">${esc(r.space?.preset||'')}</span> · ${fmt((r.items||[]).length)}품목 · <span class="no-i18n">${esc(r.updated_by||'-')} · ${esc(kst(r.updated_at))}</span></span></div><div class="btns"><button class="btn pri" data-load="${esc(r.id)}" data-perm="v">열기</button><button class="btn" data-delplan="${esc(r.id)}" data-perm="d">삭제</button></div></li>`).join('');
+  modal(`<h3>불러오기</h3>${planRows.length ? `<ul class="plist">${li}</ul>` : '<p class="note" style="margin-bottom:10px">저장된 건이 없습니다.</p>'}<div class="btns"><button class="btn" data-close data-perm="v">닫기</button></div>`);
+}
+async function loadPlan(id){
+  const {data:r, error} = await sb.from('space_plan').select('*').eq('id', id).single();
+  if (error || !r){ flash('불러오지 못했습니다'); return; }
+  S = {name:r.name, space:{...SAMPLE.space, ...(r.space||{})}, items:(r.items||[]).map(o => ({...o})), pieces:(r.pieces||[]).map(o => ({...o, z:0})), fixed:(r.fixed||[]).map(o => ({...o}))};
+  savedId = r.id; savedInfo = {by:r.updated_by, at:kst(r.updated_at)}; hist = []; sel = null; dirtyItems = false; sortKey = null;
+  if (!S.pieces.length && S.items.length){ buildPieces(); autoLayout(); }
+  closeModal(); fullRender(); flash('불러왔습니다');
+}
+async function deletePlan(id){
+  if (!confirm('정말 삭제하시겠습니까?')) return;
+  const {error} = await sb.from('space_plan').delete().eq('id', id);
+  if (error){ alert('삭제하지 못했습니다.\n' + error.message); return; }
+  if (savedId===id){ savedId = null; savedInfo = null; renderMeta(); }
+  openLoad();
+}
+$('bSave').onclick = savePlan; $('bLoad').onclick = openLoad;
+
+/* ---------- 내보내기 ---------- */
+const safeName = s => (s || '배치도').replace(/[\\/:*?"<>|]/g, '_');
+function download(filename, blob){ const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); }
+$('bPng').onclick = () => {
+  renderPlan();
+  const clone = svg.cloneNode(true); const vb = svg.viewBox.baseVal;
+  const W = 2400, H = Math.round(W * vb.height / vb.width) + 130;
+  clone.setAttribute('width', W); clone.setAttribute('height', H - 130); clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  clone.querySelectorAll('text').forEach(el => el.setAttribute('font-family', "Noto Sans KR, sans-serif"));
+  const img = new Image();
+  img.onload = () => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d');
+    c.fillStyle = '#fff'; c.fillRect(0,0,W,H); c.fillStyle = '#1B3A6B'; c.font = '700 38px "Noto Sans KR",sans-serif';
+    c.fillText(`${S.name || tr('배치도')} — ${S.space.preset} ${fmt(S.space.L)}×${fmt(S.space.W)}×H${fmt(S.space.H)}mm`, 30, 54);
+    const m = metrics(); c.font = '500 26px "Noto Sans KR",sans-serif'; c.fillStyle = m.ok ? '#2E6B4F' : '#B3261E';
+    c.fillText(`${tr(m.ok?'배치 가능':'확인 필요')} · ${fmt(m.floor/m.area*100,1)}% / ${fmt(m.cbm/m.vol*100,1)}% · ${fmt(m.cbm,2)} CBM · ${fmt(m.wt)} kg`, 30, 98);
+    c.drawImage(img, 0, 130);
+    cv.toBlob(b => download(`${safeName(S.name)}.png`, b), 'image/png');
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
+};
+$('bCsv').onclick = () => {
+  const m = metrics(); const q = v => `"${String(v ?? '').replace(/"/g,'""')}"`;
+  const lines = [
+    ['건명', S.name], ['공간', S.space.preset, `${S.space.L}x${S.space.W}xH${S.space.H}mm`], ['판정', m.ok?'배치 가능':'확인 필요'],
+    ['바닥 사용(%)', (m.floor/m.area*100).toFixed(1)], ['부피 사용(%)', (m.cbm/m.vol*100).toFixed(1)], ['총CBM', m.cbm.toFixed(3)], ['총중량(kg)', m.wt],
+    ['배치 길이(mm)', m.usedLen], ['미배치(개)', m.un], [],
+    ['No','품명','SPEC','포장형태','가로','세로','높이','수량','내품수량','개당중량','적재단수','혼적','회전','취급주의','비고','총CBM','총중량','문통과','배치된 스택','미배치 스택']
+  ];
+  S.items.forEach((it,i) => { const ps = S.pieces.filter(p => p.item===i);
+    lines.push([i+1, ...F.map(key => it[key]), (it.L*it.W*it.H*it.qty/1e9).toFixed(3), it.kg*it.qty, doorOK(it)?'OK':'불가', ps.filter(p=>p.placed).length, ps.filter(p=>!p.placed).length]); });
+  download(`${safeName(S.name || '적재검토')}.csv`, new Blob(['﻿' + lines.map(r => r.map(q).join(',')).join('\r\n')], {type:'text/csv'}));
+};
+
+/* ---------- 시작: 최근 저장 건, 없으면 예시 ---------- */
+(async () => {
+  S = sampleState(); buildPieces(); autoLayout(); fullRender();
+  const ro = new ResizeObserver(() => renderPlan()); ro.observe($('fig'));
+  try {
+    const {data} = await sb.from('space_plan').select('id').order('updated_at', {ascending:false}).limit(1);
+    if (data && data.length) await loadPlan(data[0].id);
+  } catch(e) {}
+})();
+</script>
+</body>
+</html>
