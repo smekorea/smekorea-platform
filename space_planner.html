@@ -9,6 +9,8 @@
 <title>스페이스 플래너 | SMERP</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <style>
 /* ── SMERP 업무용 톤 (남색 1색 · 흰 배경 · 테두리 구분 · 그림자 없음) ── */
 :root{
@@ -120,7 +122,17 @@ tfoot td{font-weight:700;background:var(--bg-sub);padding:5px 4px;border-right:1
 .plist{list-style:none;margin-bottom:12px}
 .plist li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line-lt)}
 .plist li span{font-size:11.5px;color:var(--text-sub)}
+.v3wrap{margin-top:14px}
+.v3bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.seg{display:flex;flex-wrap:wrap;gap:0}
+.seg .btn{border-radius:0;margin-left:-1px}
+.seg .btn.on{background:var(--point-bg);color:var(--point);border-color:var(--point);font-weight:700;position:relative;z-index:1}
+#view3d{position:relative;width:100%;height:440px;background:#F3F5F8;border:1px solid var(--line-lt);touch-action:none;overflow:hidden}
+#view3d canvas{display:block}
+#view3d .v3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-sub);font-size:13px;text-align:center;padding:16px}
+#view3d .v3tip{position:absolute;left:8px;bottom:8px;background:rgba(255,255,255,.92);border:1px solid var(--line-lt);padding:3px 8px;font-size:11.5px;color:var(--text-sub);pointer-events:none}
 @media(max-width:1000px){.main{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){#view3d{height:320px}}
 @media(max-width:600px){.grid2{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi{border-bottom:1px solid var(--line-lt)}}
 </style>
 </head>
@@ -172,6 +184,20 @@ tfoot td{font-weight:700;background:var(--bg-sub);padding:5px 4px;border-right:1
       <div class="fig" id="fig"><svg id="svg" class="no-i18n" translate="no" aria-label="평면 배치도"></svg></div>
       <div class="trayCap" id="trayCap"></div>
       <div class="legend" id="legend"></div>
+      <div class="v3wrap">
+        <div class="v3bar">
+          <h2 style="font-size:14px">3D 보기</h2>
+          <div class="seg" id="v3views">
+            <button class="btn on" data-view="iso" data-perm="v">입체</button>
+            <button class="btn" data-view="top" data-perm="v">위</button>
+            <button class="btn" data-view="sideA" data-perm="v">측면(도면 위쪽)</button>
+            <button class="btn" data-view="sideB" data-perm="v">측면(도면 아래쪽)</button>
+            <button class="btn" data-view="door" data-perm="v">문쪽에서</button>
+            <button class="btn" data-view="back" data-perm="v">안쪽에서</button>
+          </div>
+        </div>
+        <div id="view3d"><div class="v3tip" id="v3tip">끌기: 회전 · 오른쪽 끌기: 이동 · 휠: 확대/축소 · 짐을 누르면 선택</div></div>
+      </div>
     </div>
     <aside class="side">
       <div class="box">
@@ -506,6 +532,7 @@ function renderPlan(){
   g.push(`<rect x="0" y="${trayTop - pad*0.6}" width="${L}" height="${trayH + pad*0.5}" fill="#C7CCD4" fill-opacity=".45"/>`);
   un.forEach(p => g.push(draw(p, p.tx, trayTop + p.ty)));
   svg.innerHTML = g.join('');
+  if (window.V3) V3.schedule();
   $('trayCap').textContent = un.length ? `미배치 ${un.length}개 — 회색 영역의 짐을 끌어서 공간 안에 놓으세요` : '미배치 없음 — 모든 짐이 배치됨 (공간 밖 회색 영역으로 끌면 미배치로 뺄 수 있음)';
 }
 
@@ -644,7 +671,7 @@ function renderMeta(){
   $('planMeta').textContent = savedInfo ? `저장됨 · ${savedInfo.by || '-'} · ${savedInfo.at}` : (S.name===SAMPLE.name ? '예시 데이터 (저장 전)' : '저장 전');
 }
 function renderAll(){ resolve(); const m = metrics(); renderKpis(m); renderPlan(); renderSel(); renderIssues(m); renderLegend(); renderMeta(); }
-function fullRender(){ renderSpace(); renderHead(); renderTable(); renderAll(); }
+function fullRender(){ renderSpace(); renderHead(); renderTable(); renderAll(); if (typeof v3Reset==='function') v3Reset(); }
 
 /* ---------- 되돌리기 ---------- */
 const snap = () => JSON.stringify({p:S.pieces, f:S.fixed});
@@ -738,7 +765,7 @@ $('selBox').addEventListener('change', e => {
 $('bAuto').onclick = () => { pushHist(); buildPieces(); autoLayout(); dirtyItems = false; sel = null; renderTable(); renderAll(); const m = metrics(); flash(m.un ? `자동 배치 완료 — 미배치 ${m.un}개` : '자동 배치 완료 — 모두 배치됨'); };
 $('bRot').onclick = rotateSel; $('bUnplace').onclick = unplaceSel; $('bUndo').onclick = undo;
 $('bFixed').onclick = () => { pushHist(); const id = 'f' + Date.now().toString(36); S.fixed.push({id, name:'기둥', kind:'기둥', x:Math.round(S.space.L*0.5), y:Math.round(S.space.W*0.5), lx:600, wy:600}); sel = {kind:'f', id}; renderAll(); flash('고정요소를 끌어서 위치를 맞추고, 오른쪽에서 크기를 입력하세요'); };
-function spaceChanged(){ pushHist(); buildPieces(); autoLayout(); dirtyItems = false; renderTable(); renderAll(); }
+function spaceChanged(){ pushHist(); buildPieces(); autoLayout(); dirtyItems = false; renderTable(); renderAll(); v3Reset(); }
 $('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset = e.target.value;
   if (p) Object.assign(S.space, p); else { S.space.dW = 0; S.space.dH = 0; S.space.kg = 0; }
   renderSpace(); spaceChanged(); };
@@ -845,8 +872,11 @@ function download(filename, blob){ const a = document.createElement('a'); a.href
 $('bPng').onclick = () => {
   renderPlan();
   const clone = svg.cloneNode(true); const vb = svg.viewBox.baseVal;
-  const W = 2400, H = Math.round(W * vb.height / vb.width) + 130;
-  clone.setAttribute('width', W); clone.setAttribute('height', H - 130); clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
+  const W = 2400, planH = Math.round(W * vb.height / vb.width);
+  const shot3d = window.V3 ? V3.snapshot() : null;
+  const h3d = shot3d ? Math.round(W * shot3d.height / shot3d.width) : 0;
+  const H = planH + 130 + (shot3d ? h3d + 20 : 0);
+  clone.setAttribute('width', W); clone.setAttribute('height', planH); clone.setAttribute('xmlns','http://www.w3.org/2000/svg');
   clone.querySelectorAll('text').forEach(el => el.setAttribute('font-family', "Noto Sans KR, sans-serif"));
   const img = new Image();
   img.onload = () => {
@@ -856,6 +886,7 @@ $('bPng').onclick = () => {
     const m = metrics(); c.font = '500 26px "Noto Sans KR",sans-serif'; c.fillStyle = m.ok ? '#2E6B4F' : '#B3261E';
     c.fillText(`${tr(m.ok?'배치 가능':'확인 필요')} · ${fmt(m.floor/m.area*100,1)}% / ${fmt(m.cbm/m.vol*100,1)}% · ${fmt(m.cbm,2)} CBM · ${fmt(m.wt)} kg`, 30, 98);
     c.drawImage(img, 0, 130);
+    if (shot3d) c.drawImage(shot3d, 0, 130 + planH + 20, W, h3d);
     cv.toBlob(b => download(`${safeName(S.name)}.png`, b), 'image/png');
   };
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(clone));
@@ -872,6 +903,168 @@ $('bCsv').onclick = () => {
     lines.push([i+1, ...F.map(key => it[key]), (it.L*it.W*it.H*it.qty/1e9).toFixed(3), it.kg*it.qty, doorOK(it)?'OK':'불가', ps.filter(p=>p.placed).length, ps.filter(p=>!p.placed).length]); });
   download(`${safeName(S.name || '적재검토')}.csv`, new Blob(['﻿' + lines.map(r => r.map(q).join(',')).join('\r\n')], {type:'text/csv'}));
 };
+
+/* ---------- 3D 보기 (three.js r128, 확인용 — 편집은 평면도에서) ---------- */
+window.V3 = (function(){
+  const box = $('view3d');
+  if (!window.THREE || !THREE.OrbitControls){
+    box.insertAdjacentHTML('beforeend', '<div class="v3msg">3D를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 새로고침하세요.</div>');
+    return null;
+  }
+  const MM = 0.001;
+  const renderer = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true});
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.setClearColor(0xF3F5F8);
+  box.insertBefore(renderer.domElement, box.firstChild);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.AmbientLight(0xffffff, 0.62));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.55); sun.position.set(0.6, 1, 0.35); scene.add(sun);
+  const sun2 = new THREE.DirectionalLight(0xffffff, 0.22); sun2.position.set(-0.5, 0.4, -0.8); scene.add(sun2);
+  const persp = new THREE.PerspectiveCamera(40, 1, 0.05, 500);
+  const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -100, 500);
+  let cam = persp, view = 'iso';
+  let controls = null;
+  const world = new THREE.Group(); scene.add(world);
+  const pickable = [];
+  let pending = false;
+
+  function makeControls(){
+    if (controls) controls.dispose();
+    controls = new THREE.OrbitControls(cam, renderer.domElement);
+    controls.enableDamping = false;
+    controls.screenSpacePanning = true;
+    controls.addEventListener('change', draw);
+  }
+  function size(){
+    const w = box.clientWidth || 800, h = box.clientHeight || 440;
+    renderer.setSize(w, h, false);
+    renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px';
+    persp.aspect = w / h; persp.updateProjectionMatrix();
+    fitOrtho(); draw();
+  }
+  function fitOrtho(){
+    const w = box.clientWidth || 800, h = box.clientHeight || 440, a = w / h;
+    const L = S.space.L*MM, W = S.space.W*MM, H = S.space.H*MM;
+    let sx, sy;
+    if (view==='top'){ sx = L; sy = W; }
+    else if (view==='door' || view==='back'){ sx = W; sy = H; }
+    else { sx = L; sy = H; }
+    let hh = Math.max(sy, sx / a) * 0.62;
+    ortho.left = -hh*a; ortho.right = hh*a; ortho.top = hh; ortho.bottom = -hh; ortho.updateProjectionMatrix();
+  }
+  function setView(v){
+    view = v;
+    const L = S.space.L*MM, W = S.space.W*MM, H = S.space.H*MM;
+    const c = new THREE.Vector3(L/2, H/2, W/2);
+    const far = Math.max(L, W, H) * 3;
+    cam = v==='iso' ? persp : ortho;
+    cam.up.set(0, 1, 0);
+    if (v==='iso'){ cam.position.set(L*1.12, H*2.3, W*2.9 + L*0.35); }
+    else if (v==='top'){ cam.position.set(L/2, far, W/2); cam.up.set(0, 0, -1); c.y = 0; }
+    else if (v==='sideA'){ cam.position.set(L/2, H/2, -far); }
+    else if (v==='sideB'){ cam.position.set(L/2, H/2, W + far); }
+    else if (v==='door'){ cam.position.set(L + far, H/2, W/2); }
+    else if (v==='back'){ cam.position.set(-far, H/2, W/2); }
+    fitOrtho(); makeControls(); controls.target.copy(c); controls.update();
+    document.querySelectorAll('#v3views .btn').forEach(b => b.classList.toggle('on', b.dataset.view===v));
+    build();
+  }
+  const matCache = {};
+  function mat(hex, opts){
+    const k = hex + JSON.stringify(opts||{});
+    if (!matCache[k]) matCache[k] = new THREE.MeshLambertMaterial(Object.assign({color:hex}, opts||{}));
+    return matCache[k];
+  }
+  const edgeMat = new THREE.LineBasicMaterial({color:0xffffff, transparent:true, opacity:0.75});
+  const edgeSel = new THREE.LineBasicMaterial({color:0xF2B705});
+  const edgeBad = new THREE.LineBasicMaterial({color:0xB3261E});
+  function addBox(x, y, z, sx, sy, sz, material, edge, pick){
+    const g = new THREE.BoxGeometry(sx, sy, sz);
+    const m = new THREE.Mesh(g, material); m.position.set(x + sx/2, y + sy/2, z + sz/2); world.add(m);
+    if (edge){ const e = new THREE.LineSegments(new THREE.EdgesGeometry(g), edge); e.position.copy(m.position); world.add(e); }
+    if (pick){ m.userData = pick; pickable.push(m); }
+    return m;
+  }
+  function line(points, color, dashed){
+    const g = new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+    const m = dashed ? new THREE.LineDashedMaterial({color, dashSize:0.15, gapSize:0.1}) : new THREE.LineBasicMaterial({color});
+    const l = new THREE.Line(g, m); if (dashed) l.computeLineDistances(); world.add(l);
+  }
+  const labelCache = {};
+  function labelSprite(text, color){
+    const k = text + color;
+    if (!labelCache[k]){
+      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const c = cv.getContext('2d');
+      c.fillStyle = 'rgba(255,255,255,0.9)'; c.fillRect(0, 18, 256, 60);
+      c.font = '700 44px "Noto Sans KR", sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = color; c.fillText(text, 128, 49);
+      labelCache[k] = new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv), depthTest:false});
+    }
+    const sp = new THREE.Sprite(labelCache[k]); sp.scale.set(1.1, 0.41, 1); sp.renderOrder = 10; return sp;
+  }
+  function build(){
+    pending = false;
+    while (world.children.length){ const o = world.children.pop(); if (o.geometry && !o.isSprite) o.geometry.dispose(); }
+    pickable.length = 0;
+    const L = S.space.L*MM, W = S.space.W*MM, H = S.space.H*MM;
+    // 바닥 · 1m 격자
+    addBox(0, -0.02, 0, L, 0.02, W, mat(0xDFE3E8), null, null);
+    for (let x = 1; x < L; x += 1) line([[x, 0.001, 0],[x, 0.001, W]], 0xC7CCD4);
+    // 공간 외곽(벽·천장선)
+    const eg = new THREE.EdgesGeometry(new THREE.BoxGeometry(L, H, W));
+    const outline = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({color:0x1B3A6B})); outline.position.set(L/2, H/2, W/2); world.add(outline);
+    // 뒤 벽(도면 위쪽 벽)·안쪽 벽 반투명
+    const wallMat = new THREE.MeshBasicMaterial({color:0x1B3A6B, transparent:true, opacity:0.05, side:THREE.DoubleSide, depthWrite:false});
+    const w1 = new THREE.Mesh(new THREE.PlaneGeometry(L, H), wallMat); w1.position.set(L/2, H/2, 0); world.add(w1);
+    const w2 = new THREE.Mesh(new THREE.PlaneGeometry(W, H), wallMat); w2.rotation.y = Math.PI/2; w2.position.set(0, H/2, W/2); world.add(w2);
+    // 문 높이선 (컨테이너일 때)
+    if (S.space.dW && S.space.dH){
+      const dW = S.space.dW*MM, dH = S.space.dH*MM, z0 = (W - dW)/2;
+      line([[L, 0, z0],[L, dH, z0],[L, dH, z0+dW],[L, 0, z0+dW]], 0xC8001E, true);
+    }
+    // 방향 글자
+    if (view!=='door' && view!=='back'){ const s1 = labelSprite(tr('안쪽'), '#565C64'); s1.position.set(-0.7, H*0.5, W/2); world.add(s1); }
+    if (S.space.dW && S.space.dH && view!=='door' && view!=='back'){ const s2 = labelSprite(tr('문'), '#C8001E'); s2.position.set(L + 0.7, H*0.5, W/2); world.add(s2); }
+    // 고정요소
+    for (const f of S.fixed){
+      const hgt = f.kind==='기둥' ? H : f.kind==='설비' ? H*0.6 : 0.012;
+      addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, mat(0x98A0AB, {transparent:true, opacity:f.kind==='기둥'||f.kind==='설비'?0.9:0.55}), edgeMat, {kind:'f', id:f.id});
+    }
+    // 짐 (스택은 단품 단위로 쌓아 그림)
+    for (const p of S.pieces){
+      if (!p.placed) continue;
+      const it = S.items[p.item]; if (!it) continue;
+      const isSel = sel && sel.kind==='p' && sel.id===p.id;
+      const col = p.bad ? 0xB3261E : parseInt(CAT[catOf(it)].c.slice(1), 16);
+      const m = isSel ? mat(col, {emissive:0x6b5200}) : mat(col);
+      const e = p.bad ? edgeBad : isSel ? edgeSel : edgeMat;
+      const uh = it.H*MM;
+      for (let i = 0; i < p.cnt; i++) addBox(p.x*MM, p.z*MM + uh*i, p.y*MM, p.lx*MM, uh, p.wy*MM, m, e, {kind:'p', id:p.id});
+    }
+    draw();
+  }
+  function draw(){ renderer.render(scene, cam); }
+  function schedule(){ if (pending) return; pending = true; requestAnimationFrame(build); }
+  // 짐 누르기 → 선택 (끌기와 구분)
+  const ray = new THREE.Raycaster(); let downAt = null;
+  renderer.domElement.addEventListener('pointerdown', e => { downAt = [e.clientX, e.clientY]; });
+  renderer.domElement.addEventListener('pointerup', e => {
+    if (!downAt || Math.hypot(e.clientX-downAt[0], e.clientY-downAt[1]) > 4) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}, cam);
+    const hit = ray.intersectObjects(pickable)[0];
+    sel = hit ? {kind:hit.object.userData.kind, id:hit.object.userData.id} : null;
+    renderAll();
+  });
+  $('v3views').addEventListener('click', e => { const v = e.target.dataset.view; if (v) setView(v); });
+  const ro3 = new ResizeObserver(size); ro3.observe(box);
+  makeControls();
+  return {
+    schedule, build,
+    reset(){ setView(view); },
+    snapshot(){ build(); return renderer.domElement; }
+  };
+})();
+function v3Reset(){ if (window.V3) V3.reset(); }
 
 /* ---------- 시작: 최근 저장 건, 없으면 예시 ---------- */
 (async () => {
