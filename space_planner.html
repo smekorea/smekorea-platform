@@ -107,6 +107,7 @@ button,input,select,textarea{font-family:'Noto Sans KR',sans-serif;color:inherit
 .v3tag.inner{background:#fff;color:#565C64;border:1px solid var(--line)}
 .v3tag.door{background:#fff;color:#C8001E;border:1px solid #C8001E}
 .v3tag.tray{background:#fff;color:#565C64;border:1px solid var(--line)}
+.v3tag.tile{background:rgba(255,255,255,.85);color:#566173;border:1px solid #C4CCD7;font-size:10.5px;padding:0 4px}
 .v3tag.aisle{background:#FFF6D6;color:#8A6116;border:1px dashed #B5832B}
 .callout{position:absolute;pointer-events:auto;background:#fff;border:1px solid var(--point);border-top:3px solid var(--sel-line);box-shadow:0 2px 6px rgba(0,0,0,.12);font-size:11.5px;min-width:210px;max-width:260px}
 .callout .ch{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 8px;background:var(--sel);font-weight:700;font-size:12px}
@@ -294,6 +295,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <label class="f">최대중량 (kg)<input id="sKg" type="number" placeholder="없음"></label>
           <label class="f">문 폭 (mm)<input id="sDW" type="number" placeholder="없음"></label>
           <label class="f">문 높이 (mm)<input id="sDH" type="number" placeholder="없음"></label>
+          <label class="f">바닥 타일 (mm)<input id="sTile" type="number" placeholder="없음"></label>
         </div>
         <p class="note" style="margin-top:6px">컨테이너 치수는 일반 표준값입니다. 선사·장비별로 다르니 확인 후 수정하세요.</p>
         <div class="setsec" id="palSet">
@@ -815,10 +817,17 @@ function renderPlan(){
   const g = [], svgAisle = [];
   g.push(`<defs><pattern id="hatch" width="${fs(8)}" height="${fs(8)}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs(8)}" height="${fs(8)}" fill="#d6dae0"/><line x1="0" y1="0" x2="0" y2="${fs(8)}" stroke="#98A0AB" stroke-width="${fs(3)}"/></pattern></defs>`);
   g.push(`<rect x="0" y="0" width="${L}" height="${W}" fill="#ffffff" stroke="#1B3A6B" stroke-width="${fs(2.5)}"/>`);
-  const step = L > 30000 ? 5000 : 1000;
+  const tile = S.space.tile >= 100 ? S.space.tile : 0;   // 바닥 타일 격자 (예: 600×600 전도성 타일)
+  if (tile){
+    for (let x = tile; x < L; x += tile) g.push(`<line x1="${x}" y1="0" x2="${x}" y2="${W}" stroke="${Math.round(x/tile)%5 ? '#EEF1F4' : '#D3D9E1'}" stroke-width="${fs(1)}"/>`);
+    for (let y = tile; y < W; y += tile) g.push(`<line x1="0" y1="${y}" x2="${L}" y2="${y}" stroke="${Math.round(y/tile)%5 ? '#EEF1F4' : '#D3D9E1'}" stroke-width="${fs(1)}"/>`);
+    for (let n = 5; n*tile < L; n += 5) g.push(`<text x="${n*tile}" y="${-fs(4)}" font-size="${fs(9.5)}" text-anchor="middle" fill="#8B95A5">${n}</text>`);
+    for (let n = 5; n*tile < W; n += 5) g.push(`<text x="${-fs(4)}" y="${n*tile}" font-size="${fs(9.5)}" text-anchor="end" dominant-baseline="middle" fill="#8B95A5">${n}</text>`);
+  }
+  const step = tile ? Infinity : L > 30000 ? 5000 : 1000;
   for (let x = step; x < L; x += step) g.push(`<line x1="${x}" y1="0" x2="${x}" y2="${W}" stroke="#DFE3E8" stroke-width="${fs(1)}"/>`);
   for (let y = step; y < W; y += step) g.push(`<line x1="0" y1="${y}" x2="${L}" y2="${y}" stroke="#DFE3E8" stroke-width="${fs(1)}"/>`);
-  const tickEvery = step*k < 26 ? step*2 : step;
+  const tickEvery = !isFinite(step) ? (L > 30000 ? 5000 : 1000) : step*k < 26 ? step*2 : step;
   for (let x = 0; x <= L + 1; x += tickEvery) g.push(`<text x="${x}" y="${W + fs(14)}" font-size="${fs(10.5)}" text-anchor="middle" fill="#565C64">${x/1000}m</text>`);
   if (S.space.dW && S.space.dH){
     g.push(`<text x="${-fs(4)}" y="${W/2}" font-size="${fs(10.5)}" text-anchor="end" dominant-baseline="middle" fill="#565C64">${esc(tr('안쪽'))}</text>`);
@@ -1016,7 +1025,7 @@ function renderDetail(){
     $('detailHint').textContent = '고정요소';
     box.innerHTML = `<div class="grid2">
       <label class="f" style="grid-column:1/-1">이름<input data-fx="name" value="${esc(f.name)}"></label>
-      <label class="f">종류<select data-fx="kind">${['기둥','통로','금지구역','설비','기타'].map(x=>`<option${x===f.kind?' selected':''}>${x}</option>`).join('')}</select></label>
+      <label class="f">종류<select data-fx="kind">${['기둥','방','통로','금지구역','설비','기타'].map(x=>`<option${x===f.kind?' selected':''}>${x}</option>`).join('')}</select></label>
       <label class="f">x (mm)<input data-fx="x" type="number" value="${Math.round(f.x)}"></label>
       <label class="f">가로 (mm)<input data-fx="lx" type="number" value="${Math.round(f.lx)}"></label>
       <label class="f">y (mm)<input data-fx="y" type="number" value="${Math.round(f.y)}"></label>
@@ -1121,7 +1130,7 @@ function renderLegend(){
 function renderSpace(){
   const sp = S.space;
   $('sPreset').innerHTML = Object.keys(PRESETS).map(k => `<option value="${esc(k)}"${k===sp.preset?' selected':''}>${esc(k)}</option>`).join('');
-  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||'';
+  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||'';
   $('spaceSum').textContent = `${sp.preset} · ${fmt(sp.L)}×${fmt(sp.W)}×H${fmt(sp.H)}`;
   document.querySelectorAll('#modeSeg .btn').forEach(b => b.classList.toggle('on', b.dataset.mode===sp.mode));
   $('palSet').style.display = sp.mode==='pallet' ? '' : 'none';
@@ -1268,9 +1277,9 @@ function spaceChanged(){ pushHist(); buildPieces(); autoLayout(); dirtyItems = f
 $('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset = e.target.value;
   if (p) Object.assign(S.space, p); else { S.space.dW = 0; S.space.dH = 0; S.space.kg = 0; }
   spaceChanged(); };
-[['sL','L'],['sW','W'],['sH','H'],['sKg','kg'],['sDW','dW'],['sDH','dH']].forEach(([id,key]) => $(id).onchange = e => {
+[['sL','L'],['sW','W'],['sH','H'],['sKg','kg'],['sDW','dW'],['sDH','dH'],['sTile','tile']].forEach(([id,key]) => $(id).onchange = e => {
   S.space[key] = Math.max(0, Number(e.target.value)||0);
-  if (key!=='kg' && PRESETS[S.space.preset]) S.space.preset = '직접 입력 (현장·창고)';
+  if (key!=='kg' && key!=='tile' && PRESETS[S.space.preset]) S.space.preset = '직접 입력 (현장·창고)';
   spaceChanged(); });
 $('tbody').addEventListener('change', e => { const el = e.target; if (!el.dataset.k) return; updateItem(+el.dataset.i, el.dataset.k, el.value); });
 $('tbody').addEventListener('click', e => { const d = e.target.dataset.del; if (d!=null) deleteItem(+d); });
@@ -1553,9 +1562,16 @@ window.V3 = (function(){
     const L = S.space.L*MM, W = S.space.W*MM, H = S.space.H*MM;
     trayDepth = trayLayout();
     // 바닥: 진한 회색 + 1m 격자
-    addBox(0, -0.04, 0, L, 0.04, W, mat(0xA9B3C1), null, null);
-    for (let x = 1; x < L - 0.01; x += 1) line([[x, 0.002, 0],[x, 0.002, W]], 0x8B95A5);
-    for (let z = 1; z < W - 0.01; z += 1) line([[0, 0.002, z],[L, 0.002, z]], 0x8B95A5);
+    const tile = S.space.tile >= 100 ? S.space.tile*MM : 0;   // 바닥 타일 격자 (5칸마다 진하게, 칸 번호 표시)
+    addBox(0, -0.04, 0, L, 0.04, W, mat(tile ? 0xC4CCD7 : 0xA9B3C1), null, null);
+    const gs = tile || 1;
+    for (let x = gs, n = 1; x < L - 0.01; x += gs, n++) line([[x, 0.002, 0],[x, 0.002, W]], tile && n%5 ? 0xAFB8C5 : 0x8B95A5);
+    for (let z = gs, n = 1; z < W - 0.01; z += gs, n++) line([[0, 0.002, z],[L, 0.002, z]], tile && n%5 ? 0xAFB8C5 : 0x8B95A5);
+    if (tile){
+      const every = L/tile > 40 ? 10 : 5;
+      for (let n = every; n*tile < L - 0.01; n += every) marks.push({pos:new THREE.Vector3(n*tile, 0.01, -0.25), text:String(n), cls:'v3tag tile'});
+      for (let n = every; n*tile < W - 0.01; n += every) marks.push({pos:new THREE.Vector3(-0.25, 0.01, n*tile), text:String(n), cls:'v3tag tile'});
+    }
     // 천장: 옅은 파랑 면 + 점선 테두리
     plane(L, W, L/2, H, W/2, new THREE.MeshBasicMaterial({color:0x9CC3EB, transparent:true, opacity:0.13, side:THREE.DoubleSide, depthWrite:false}));
     line([[0,H,0],[L,H,0],[L,H,W],[0,H,W],[0,H,0]], 0x2C6BB0, true);
@@ -1573,9 +1589,9 @@ window.V3 = (function(){
     }
     // 고정요소
     for (const f of S.fixed){
-      const hgt = f.kind==='기둥' ? H : f.kind==='설비' ? H*0.6 : 0.012;
+      const hgt = f.kind==='기둥' || f.kind==='방' ? H : f.kind==='설비' ? H*0.6 : 0.012;
       const s = sel && sel.kind==='f' && sel.id===f.id;
-      addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, mat(f.kind==='통로' ? 0xC9D6E6 : 0x98A0AB, {transparent:true, opacity:hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
+      addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, mat(f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
       if (f.pin){ const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), mat(0xC8001E)); s1.position.set((f.x+f.lx/2)*MM, hgt + 0.3, (f.y+f.wy/2)*MM); world.add(s1); line([[(f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM],[(f.x+f.lx/2)*MM, hgt+0.28, (f.y+f.wy/2)*MM]], 0x1E2225); }
       anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
     }
