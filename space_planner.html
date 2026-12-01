@@ -9,6 +9,7 @@
 <title>스페이스 플래너 | SMERP</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <style>
@@ -110,7 +111,7 @@ button,input,select,textarea{font-family:'Noto Sans KR',sans-serif;color:inherit
 .v3tag.tile{background:rgba(255,255,255,.85);color:#566173;border:1px solid #C4CCD7;font-size:10.5px;padding:0 4px}
 .v3tag.aisle{background:#FFF6D6;color:#8A6116;border:1px dashed #B5832B}
 .callout{position:absolute;pointer-events:auto;background:#fff;border:1px solid var(--point);border-top:3px solid var(--sel-line);box-shadow:0 2px 6px rgba(0,0,0,.12);font-size:11.5px;min-width:210px;max-width:260px}
-.callout .ch{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 8px;background:var(--sel);font-weight:700;font-size:12px}
+.callout .ch{cursor:move;user-select:none;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:4px 8px;background:var(--sel);font-weight:700;font-size:12px}
 .callout .ch button{border:0;background:none;cursor:pointer;font-size:15px;line-height:1;color:var(--text-sub);padding:0 2px}
 .callout table{border-collapse:collapse;width:auto;min-width:100%}
 .callout td{padding:2px 8px;border-top:1px solid var(--line-lt);color:#111827;white-space:nowrap;text-align:left}
@@ -122,6 +123,7 @@ button,input,select,textarea{font-family:'Noto Sans KR',sans-serif;color:inherit
 .v3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-sub);font-size:13px;text-align:center;padding:16px}
 .fig{position:relative;width:100%;background:var(--bg-sub);border:1px solid var(--line-lt);touch-action:none;user-select:none}
 .fig svg{display:block;width:100%;height:auto}
+.badge-base{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--point);padding:0 6px;margin-right:4px}
 .trayCap{font-size:12px;color:var(--text-sub);font-weight:500;margin:6px 0 2px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:var(--text-sub);margin-top:6px}
 .legend i{display:inline-block;width:11px;height:11px;margin-right:4px;vertical-align:-1px}
@@ -245,11 +247,15 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
             <button class="btn on" data-tab="v3" data-perm="v">3D</button>
             <button class="btn" data-tab="plan" data-perm="v">평면</button>
           </div>
-          <button class="btn pri" id="bAuto" data-perm="v">자동 배치</button>
+          <button class="btn pri" id="bFill" data-perm="v" title="놓은 짐은 그대로 두고, 대기열의 짐만 빈자리에 넣습니다">빈자리 채우기</button>
+          <button class="btn" id="bFillSel" data-perm="v" title="선택한 품목의 대기열 짐만 빈자리에 넣습니다">선택 품목 채우기</button>
+          <button class="btn" id="bAuto" data-perm="v" title="고정한 짐을 뺀 나머지를 모두 다시 자동 배치합니다">전체 자동 배치</button>
+          <button class="btn" id="bTrayAll" data-perm="v" title="고정한 짐을 뺀 나머지를 모두 대기열로 뺍니다">모두 대기열로</button>
           <button class="btn" id="bRot" data-perm="v">회전 (R)</button>
           <button class="btn" id="bUnplace" data-perm="v">빼기</button>
           <button class="btn" id="bUndo" data-perm="v">되돌리기</button>
           <button class="btn" id="bFixed" data-perm="v">+ 고정요소</button>
+          <button class="btn" id="bAisle" data-perm="v">+ 통로</button>
           <button class="btn" id="bPin" data-perm="v">고정 (P)</button>
         </div>
         <div class="seg" id="v3views">
@@ -300,6 +306,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <label class="f">바닥 타일 (mm)<input id="sTile" type="number" placeholder="없음"></label>
           <label class="f">건물 묶음<input id="sGroup" placeholder="예: 창고동"></label>
           <label class="f">층<input id="sFloor" type="number" min="1" placeholder="없음"></label>
+          <label class="f" style="flex-direction:row;align-items:center;gap:6px;grid-column:1/-1"><input id="sBase" type="checkbox" style="width:auto"> 도면 베이스로 사용 (새 건에서 골라 시작)</label>
         </div>
         <p class="note" style="margin-top:6px">컨테이너 치수는 일반 표준값입니다. 선사·장비별로 다르니 확인 후 수정하세요.</p>
         <div class="setsec" id="palSet">
@@ -316,6 +323,8 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
             <label class="f">벽 여유<input data-pal="wall" type="number"></label>
             <label class="f">파렛트 간격<input data-pal="gap" type="number"></label>
           </div>
+          <div class="btns" style="margin-top:6px"><button class="btn sm" id="bAisleAuto" data-perm="v">통로 자동 제안</button><button class="btn sm" id="bAisleClr" data-perm="v">통로 모두 지우기</button></div>
+          <p class="note" style="margin-top:4px">통로는 [+ 통로]로 직접 그리거나 자동 제안을 받은 뒤 끌어서·크기를 입력해 고칩니다.</p>
         </div>
         <div class="setsec" id="siteSet">
           <h4>현장 설비 설정</h4>
@@ -334,6 +343,9 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <div class="btns">
             <button class="btn sm" id="bAddRow" data-perm="v">+ 행 추가</button>
             <button class="btn sm" id="bPaste" data-perm="v">엑셀 붙여넣기</button>
+            <button class="btn sm" id="bXlsUp" data-perm="v">엑셀 파일 올리기</button>
+            <button class="btn sm" id="bXlsTpl" data-perm="v">양식 받기</button>
+            <input type="file" id="xlsFile" accept=".xlsx,.xls,.csv" style="display:none">
           </div>
         </div>
         <div class="listwrap"><table id="ltbl"><thead><tr id="lthead"></tr></thead><tbody id="ltbody"></tbody></table></div>
@@ -475,6 +487,9 @@ function catOf(it){
   if (/해체|묶음/.test(it.pack)) return 'flat';
   return 'unit';
 }
+// 품목·고정요소 색상: 직접 고른 색이 있으면 그 색, 없으면 분류 기본색
+function lumOf(hex){ const n = parseInt(String(hex).slice(1), 16); const r = (n>>16&255)/255, g = (n>>8&255)/255, b = (n&255)/255; return 0.299*r + 0.587*g + 0.114*b; }
+function colorOf(it){ const c = CAT[catOf(it)]; return it && /^#[0-9a-f]{6}$/i.test(it.color || '') ? {c:it.color, tx:lumOf(it.color) > 0.6 ? '#111' : '#fff'} : c; }
 const noTop = it => /상단적재금지|유리/.test(it.care || '');
 function stackOf(it){ const H = S.space.H || 1e9; return Math.max(1, Math.min(it.stack||1, Math.floor(H / Math.max(1,it.H)) || 1)); }
 function doorOK(it){
@@ -523,7 +538,20 @@ function palInfo(it){
   return {perLayer, nx, ny, rotB, layers, perPal, pallets, rest, ok, palH, fullH: ok ? palH(perPal) : 0, fullKg: perPal * it.kg};
 }
 // 창고 파렛트 격자: 벽 여유 → [파렛트열 · 간격 · 파렛트열] → 통로 → 반복
+// 파렛트 자리: 벽 여유 안쪽 바닥 전체를 격자로 나누고, 통로·기둥·방·문 앞(BLK)과 겹치는 자리는 뺌
 function palletGrid(){
+  const {L, W} = S.space, P = S.space.pal;
+  const x0 = P.wall, x1 = L - P.wall, y1 = W - P.wall;
+  const aisles = S.fixed.filter(f => f.kind==='통로'), rows = [];
+  for (let y = P.wall; y + P.pw <= y1 + 0.5; y += P.pw + P.gap) rows.push(y);
+  const slots = [];
+  for (let x = x0; x + P.pl <= x1 + 0.5; x += P.pl + P.gap) for (const ry of rows) slots.push({x, y:ry, lx:P.pl, wy:P.pw});
+  slots.sort((a, b) => a.x - b.x || a.y - b.y);
+  const free = slots.filter(sl => !BLK().some(f => ov(sl, f)));
+  return {slots:free, aisles};
+}
+// [통로 자동 제안]: 파렛트 2줄(등 맞댐)마다 통로 1줄 — 만든 통로는 고정요소라 위치·폭을 고칠 수 있음
+function suggestAisles(){
   const {L, W} = S.space, P = S.space.pal;
   const x0 = P.wall, x1 = L - P.wall, y1 = W - P.wall;
   const rows = [], aisles = [];
@@ -538,11 +566,7 @@ function palletGrid(){
     aisles.push({x:x0, y:ya, lx:x1 - x0, wy:P.aisle});
     y = ya + P.aisle;
   }
-  const slots = [];
-  for (let x = x0; x + P.pl <= x1 + 0.5; x += P.pl + P.gap) for (const ry of rows) slots.push({x, y:ry, lx:P.pl, wy:P.pw});
-  slots.sort((a, b) => a.x - b.x || a.y - b.y);
-  const free = slots.filter(sl => !BLK().some(f => ov(sl, f)));
-  return {slots:free, aisles};
+  return aisles;
 }
 function rectDist(a, b){
   const dx = Math.max(0, b.x - (a.x + a.lx), a.x - (b.x + b.lx)), dy = Math.max(0, b.y - (a.y + a.wy), a.y - (b.y + b.wy));
@@ -550,7 +574,17 @@ function rectDist(a, b){
 }
 
 /* ---------- 짐(스택) 생성 · 자동 배치 ---------- */
-function buildPieces(){
+// 창고 파렛트·현장 설비는 수동 우선: 목록이 바뀌어도 이미 놓은 짐은 그대로, 새 짐은 대기열로
+const MANUAL = () => MODE() !== 'container';
+function syncManual(){ if (!MANUAL() || !dirtyItems) return; buildPieces(true); dirtyItems = false; }
+let FILL = null;   // 빈자리 채우기 대상 (null = 전체)
+function fillLayout(filter){
+  const kept = S.pieces.filter(p => p.placed);
+  FILL = filter || null;
+  if (MODE()==='pallet') layoutPallet(kept); else if (MODE()==='site') layoutSite(kept); else layoutContainer(kept);
+  FILL = null; resolve();
+}
+function buildPieces(keepAll){
   const ps = [];
   const P = S.space.pal, Hs = S.space.H || 1e9;
   S.items.forEach((it, i) => {
@@ -576,11 +610,11 @@ function buildPieces(){
       ps.push({id:i+'-'+k, item:i, lx:it.L, wy:it.W, h:it.H*cnt, cnt, x:0, y:0, z:0, placed:false});
     }
   });
-  const prev = new Map((S.pieces || []).filter(q => q.pin && q.placed).map(q => [q.id, q]));
+  const prev = new Map((S.pieces || []).filter(q => q.placed && (q.pin || keepAll)).map(q => [q.id, q]));
   for (const q of ps){
     const o = prev.get(q.id);
     if (o && o.item === q.item && ((o.lx === q.lx && o.wy === q.wy) || (o.lx === q.wy && o.wy === q.lx)))
-      Object.assign(q, {x:o.x, y:o.y, lx:o.lx, wy:o.wy, placed:true, pin:true});
+      Object.assign(q, {x:o.x, y:o.y, z:o.z || 0, lx:o.lx, wy:o.wy, placed:true, pin:!!o.pin});
   }
   S.pieces = ps;
 }
@@ -611,7 +645,7 @@ function autoLayout(){
 function layoutContainer(pinned){
   const {L, W} = S.space;
   const it = p => S.items[p.item];
-  const order = S.pieces.filter(p => !p.placed).sort((a,b) => {
+  const order = S.pieces.filter(p => !p.placed && (!FILL || FILL(p))).sort((a,b) => {
     const ma = it(a).mix==='Y', mb = it(b).mix==='Y';
     if (ma !== mb) return ma ? 1 : -1;
     const ha = catOf(it(a))==='heavy', hb = catOf(it(b))==='heavy';
@@ -657,9 +691,9 @@ function layoutPallet(pinned){
   const g = palletGrid();
   const placed = pinned.slice();
   const slots = g.slots.filter(sl => !placed.some(q => ov(sl, q)));
-  const order = S.pieces.filter(p => !p.placed).sort((a, b) => a.item - b.item || a.id.localeCompare(b.id, 'en', {numeric:true}));
+  const order = S.pieces.filter(p => !p.placed && (!FILL || FILL(p))).sort((a, b) => a.item - b.item || a.id.localeCompare(b.id, 'en', {numeric:true}));
   let si = 0;
-  const blocked = c => BLK().some(f => ov(c, f)) || g.aisles.some(a => ov(c, a)) || placed.some(q => ov(c, q));
+  const blocked = c => BLK().some(f => ov(c, f)) || placed.some(q => ov(c, q));
   for (const p of order){
     if (p.pals){ if (si < slots.length){ const sl = slots[si++]; Object.assign(p, {x:sl.x, y:sl.y, z:0, placed:true}); placed.push(p); } continue; }
     // 파렛트에 못 올리는 품목: 통로·고정요소를 피해 빈 바닥에 놓음
@@ -676,7 +710,7 @@ function layoutPallet(pinned){
 function layoutSite(pinned){
   const {L, W} = S.space, G = S.space.site.gap, Wc = S.space.site.wall;
   const placed = pinned.slice();
-  const order = S.pieces.filter(p => !p.placed).sort((a, b) => b.lx*b.wy - a.lx*a.wy);
+  const order = S.pieces.filter(p => !p.placed && (!FILL || FILL(p))).sort((a, b) => b.lx*b.wy - a.lx*a.wy);
   const okAt = c => c.x >= Wc - 0.5 && c.y >= Wc - 0.5 && c.x + c.lx <= L - Wc + 0.5 && c.y + c.wy <= W - Wc + 0.5 &&
     !BLK().some(f => ov(c, f)) && placed.every(q => rectDist(c, q) >= G - 0.5);
   for (const p of order){
@@ -716,7 +750,6 @@ function resolve(){
       else if (p.z + p.h > H + 0.5) p.bad = '천장 높이 초과';
     }
     if (!p.bad && p.z === 0 && p.h > H + 0.5) p.bad = '천장 높이 초과';
-    if (g && !p.bad && g.aisles.some(a => ov(p, a))) p.bad = '통로 침범';
     done.push(p);
   }
   if (mode === 'site'){
@@ -730,7 +763,7 @@ function resolve(){
   }
   for (const p of ps){
     if (p.x < -0.5 || p.y < -0.5 || p.x+p.lx > S.space.L+0.5 || p.y+p.wy > S.space.W+0.5) p.bad = '공간 밖';
-    else if (BLK().some(f => ov(p,f))) p.bad = '고정요소와 겹침';
+    else if (BLK().some(f => ov(p,f))) p.bad = BLK().find(f => ov(p,f)).kind==='통로' ? '통로 침범' : '고정요소와 겹침';
   }
   S.pieces.filter(p => !p.placed).forEach(p => { p.z = 0; p.bad = ''; });
 }
@@ -819,7 +852,7 @@ function renderPlan(){
   const svg = $('svg'); const {L, W} = S.space;
   const pxW0 = svg.clientWidth || $('fig').clientWidth || 900;
   const pad = Math.max(Math.max(L, W) * 0.03, 34 * L * 1.08 / pxW0);
-  const un = S.pieces.filter(p => !p.placed);
+  const un = S.pieces.filter(p => !p.placed).sort((a, b) => a.item - b.item || a.id.localeCompare(b.id, 'en', {numeric:true}));
   const gap = Math.max(120, L*0.012); let tx0 = 0, ty0 = 0, rowH = 0;
   for (const p of un){ if (tx0 > 0 && tx0 + p.lx > L){ tx0 = 0; ty0 += rowH + gap; rowH = 0; } p.tx = tx0; p.ty = ty0; tx0 += p.lx + gap; rowH = Math.max(rowH, p.wy); }
   const trayTop = W + Math.max(pad*2.2, 48 * (L + pad*2) / pxW0);
@@ -849,21 +882,25 @@ function renderPlan(){
   }
   for (const f of S.fixed){
     const s = sel && sel.kind==='f' && sel.id===f.id;
+    if (f.kind==='통로'){
+      const wd = Math.min(f.lx, f.wy), vert = f.wy > f.lx;
+      g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${f.color || '#F7E7A6'}" fill-opacity=".55" stroke="${s?'#F2B705':'#B5832B'}" stroke-dasharray="${fs(6)} ${fs(4)}" stroke-width="${fs(s?3:1)}"/><text x="${f.x + f.lx/2}" y="${f.y + f.wy/2}" font-size="${fs(11)}" text-anchor="middle" dominant-baseline="middle" fill="#8A6116" font-weight="700"${vert ? ` transform="rotate(-90 ${f.x + f.lx/2} ${f.y + f.wy/2})"` : ''}>${esc(f.name && f.name!=='통로' ? f.name : tr('통로'))} ${fmt(wd)}</text></g>`);
+      continue;
+    }
     if (OPEN_KINDS.includes(f.kind)){
       const isWin = f.kind==='창문', col = isWin ? '#2C6BB0' : '#B5832B';
       const bz = f.kind==='문' ? BLK().find(q => q.id===f.id) : null;
       g.push(`<g data-f="${esc(f.id)}" style="cursor:move">` + (bz ? `<rect x="${bz.x}" y="${bz.y}" width="${bz.lx}" height="${bz.wy}" fill="#F7E7A6" fill-opacity=".35" stroke="${col}" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>` : '') +
-        `<rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${isWin ? '#9CC3EB' : '#E9C46A'}" stroke="${s?'#F2B705':col}" stroke-width="${fs(s?4:2)}"/>` +
+        `<rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${f.color || (isWin ? '#9CC3EB' : '#E9C46A')}" stroke="${s?'#F2B705':col}" stroke-width="${fs(s?4:2)}"/>` +
         `<text x="${f.x + f.lx/2}" y="${f.y + f.wy/2}" font-size="${fs(9.5)}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${fs(3)}">${esc(f.name||f.kind)}</text></g>`);
       continue;
     }
-    g.push(`<g data-f=""${esc(f.id)}" style="cursor:move"><rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="url(#hatch)" stroke="${s?'#F2B705':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>`+(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
+    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${f.color || 'url(#hatch)'}" stroke="${s?'#F2B705':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>`+(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
       label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
   }
   if (MODE()==='pallet'){
     const g = palletGrid();
-    for (const a of g.aisles) svgAisle.push(`<rect x="${a.x}" y="${a.y}" width="${a.lx}" height="${a.wy}" fill="#F7E7A6" fill-opacity=".55" stroke="#B5832B" stroke-dasharray="${fs(6)} ${fs(4)}" stroke-width="${fs(1)}"/><text x="${a.x + a.lx/2}" y="${a.y + a.wy/2}" font-size="${fs(11)}" text-anchor="middle" dominant-baseline="middle" fill="#8A6116" font-weight="700">${esc(tr('통로'))} ${fmt(a.wy)}</text>`);
-    for (const sl of g.slots) if (!S.pieces.some(p => p.placed && ov(sl, p))) svgAisle.push(`<rect x="${sl.x}" y="${sl.y}" width="${sl.lx}" height="${sl.wy}" fill="none" stroke="#98A0AB" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>`);
+    if (S.pieces.length) for (const sl of g.slots) if (!S.pieces.some(p => p.placed && ov(sl, p))) svgAisle.push(`<rect x="${sl.x}" y="${sl.y}" width="${sl.lx}" height="${sl.wy}" fill="none" stroke="#98A0AB" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>`);
   }
   if (MODE()==='site'){
     const G2 = S.space.site.gap / 2;
@@ -871,7 +908,7 @@ function renderPlan(){
   }
   g.push(...svgAisle);
   const draw = (p, x, y) => {
-    const it = S.items[p.item]; const c = CAT[catOf(it)];
+    const it = S.items[p.item]; const c = colorOf(it);
     const s = isSelPiece(p), si = !s && isSelItem(p.item);
     const stroke = p.bad ? '#B3261E' : (s || si) ? '#F2B705' : '#ffffff';
     const sw = p.bad || s ? fs(4) : si ? fs(2.5) : fs(1.2);
@@ -887,7 +924,7 @@ function renderPlan(){
   g.push(`<rect x="0" y="${trayTop - pad*0.6}" width="${L}" height="${trayH + pad*0.5}" fill="#C7CCD4" fill-opacity=".45"/>`);
   un.forEach(p => g.push(draw(p, p.tx, trayTop + p.ty)));
   svg.innerHTML = g.join('');
-  $('trayCap').textContent = un.length ? `미배치 ${un.length}개 — 회색 영역의 짐을 끌어서 공간 안에 놓으세요` : '미배치 없음 — 모든 짐이 배치됨 (공간 밖 회색 영역으로 끌면 미배치로 뺄 수 있음)';
+  $('trayCap').textContent = un.length ? `대기열 ${un.length}개 (목록 순서) — 끌어서 공간 안에 놓거나 [빈자리 채우기]를 누르세요` : '대기열 없음 — 모든 짐이 배치됨 (공간 밖 회색 영역으로 끌면 대기열로 뺄 수 있음)';
 }
 
 
@@ -922,7 +959,7 @@ function renderTable(){
     const r = (typeof va==='number' && typeof vb==='number') ? va - vb : String(va).localeCompare(String(vb), 'ko'); return sortAsc ? r : -r; });
   const isCont = !!(S.space.dW && S.space.dH);
   $('tbody').innerHTML = order.map(i => {
-    const it = S.items[i]; const c = CAT[catOf(it)];
+    const it = S.items[i]; const c = colorOf(it);
     const cell = (k) => `<td class="no-i18n"><input class="${NUMF.has(k)?'num':''}" data-i="${i}" data-k="${k}" value="${esc(it[k])}" ${NUMF.has(k)?'type="number"':''}></td>`;
     return `<tr><td><span class="no" style="background:${c.c};color:${c.tx}">${i+1}</span></td>` +
       cell('name') + cell('spec') +
@@ -1017,7 +1054,7 @@ function renderList(){
     const r = (typeof va==='number' && typeof vb==='number') ? va - vb : String(va).localeCompare(String(vb), 'ko'); return lSortAsc ? r : -r; });
   const si = selItem();
   $('ltbody').innerHTML = order.map(i => {
-    const it = S.items[i]; const c = CAT[catOf(it)]; const pc = placeOf(i);
+    const it = S.items[i]; const c = colorOf(it); const pc = placeOf(i);
     const full = pc.all && pc.on===pc.all;
     return `<tr data-li="${i}" class="${si===i?'on':''}"><td><span class="no" style="background:${c.c};color:${c.tx}">${i+1}</span></td>` +
       `<td class="l no-i18n" title="${esc(it.name)}">${esc(it.name)}</td>` +
@@ -1053,6 +1090,7 @@ function renderDetail(){
       <label class="f">y (mm)<input data-fx="y" type="number" value="${Math.round(f.y)}"></label>
       <label class="f">세로 (mm)<input data-fx="wy" type="number" value="${Math.round(f.wy)}"></label>
       ${OPEN_KINDS.includes(f.kind) ? `<label class="f">창턱 높이 (mm)<input data-fx="sill" type="number" value="${Math.round(f.sill||0)}"></label><label class="f">창·문 높이 (mm)<input data-fx="oh" type="number" value="${Math.round(f.oh||(f.kind==='창문'?1000:2100))}"></label>` : ''}</div>
+      <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
       ${f.kind==='문' ? '<p class="note" style="margin-top:6px">문 안쪽 1m는 비워 두는 구역으로 점검합니다.</p>' : ''}
       <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
     return;
@@ -1075,6 +1113,7 @@ function renderDetail(){
     <label class="f">회전<select data-ik="rot">${opt(it.rot,['Y','N'])}</select></label>
     ${inp('care','취급주의','" style="grid-column:1/-1')}
     ${inp('note','비고','" style="grid-column:1/-1')}
+    <label class="f" style="grid-column:1/-1">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-ik="color" value="${esc(colorOf(it).c)}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="cdef" data-perm="v">기본색</button><span class="note">${it.color ? tr('직접 고른 색') : tr('분류 기본색') + ' · ' + esc(tr(CAT[catOf(it)].n))}</span></span></label>
   </div>`;
   if (MODE()==='pallet'){
     const pi = palInfo(it), P = S.space.pal;
@@ -1100,6 +1139,8 @@ $('detailBox').addEventListener('click', e => {
   const a = e.target.dataset.act;
   if (a==='rot') rotateSel(); if (a==='out') unplaceSel(); if (a==='fdel') delFixed(); if (a==='pin') togglePin();
   if (a==='idel'){ const i = selItem(); if (i != null) deleteItem(i); }
+  if (a==='cdef'){ const i = selItem(); if (i != null){ pushHist(); delete S.items[i].color; renderTable(); renderAll(); } }
+  if (a==='fcdef' && sel && sel.kind==='f'){ const f = S.fixed.find(q => q.id===sel.id); if (f){ pushHist(); delete f.color; renderAll(); } }
 });
 $('detailBox').addEventListener('change', e => {
   const fx = e.target.dataset.fx, ik = e.target.dataset.ik;
@@ -1115,13 +1156,14 @@ function updateItem(i, key, val){
   const it = S.items[i];
   it[key] = NUMF.has(key) ? Math.max(0, Number(val)||0) : String(val);
   if (['L','W','H','qty','stack'].includes(key)) dirtyItems = true;
+  syncManual();
   renderTable(); renderAll();
 }
 function deleteItem(di){
   if (!confirm('정말 삭제하시겠습니까?')) return;
   S.items.splice(di, 1);
   S.pieces = S.pieces.filter(p => p.item !== di).map(p => p.item > di ? {...p, item:p.item-1, id:(p.item-1)+'-'+p.id.split('-')[1]} : p);
-  sel = null; dirtyItems = true; renderTable(); renderAll();
+  sel = null; dirtyItems = true; syncManual(); renderTable(); renderAll();
 }
 
 /* ---------- 확인 필요 (지표 아래 한 줄) ---------- */
@@ -1156,7 +1198,7 @@ function renderLegend(){
 function renderSpace(){
   const sp = S.space;
   $('sPreset').innerHTML = Object.keys(PRESETS).map(k => `<option value="${esc(k)}"${k===sp.preset?' selected':''}>${esc(k)}</option>`).join('');
-  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||''; $('sGroup').value = sp.group||''; $('sFloor').value = sp.floor||'';
+  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||''; $('sGroup').value = sp.group||''; $('sFloor').value = sp.floor||''; $('sBase').checked = !!sp.isBase;
   $('spaceSum').textContent = `${sp.preset} · ${fmt(sp.L)}×${fmt(sp.W)}×H${fmt(sp.H)}`;
   document.querySelectorAll('#modeSeg .btn').forEach(b => b.classList.toggle('on', b.dataset.mode===sp.mode));
   $('palSet').style.display = sp.mode==='pallet' ? '' : 'none';
@@ -1166,7 +1208,8 @@ function renderSpace(){
 }
 function renderMeta(){
   $('planName').value = S.name || '';
-  $('planMeta').textContent = savedInfo ? `저장됨 · ${savedInfo.by || '-'} · ${savedInfo.at}` : ([SAMPLE.name, SAMPLE_PAL.name, SAMPLE_SITE.name].includes(S.name) ? '예시 데이터 (저장 전)' : '저장 전');
+  const tag = S.space.isBase ? tr('도면 베이스') + ' · ' : S.space.baseName ? tr('베이스') + ': ' + S.space.baseName + ' · ' : '';
+  $('planMeta').textContent = tag + (savedInfo ? `저장됨 · ${savedInfo.by || '-'} · ${savedInfo.at}` : ([SAMPLE.name, SAMPLE_PAL.name, SAMPLE_SITE.name].includes(S.name) ? '예시 데이터 (저장 전)' : '저장 전'));
 }
 function renderAll(){
   resolve(); const m = metrics();
@@ -1284,6 +1327,35 @@ $('tabs').addEventListener('click', e => {
   syncSide();
 });
 $('bAuto').onclick = () => { pushHist(); buildPieces(); autoLayout(); dirtyItems = false; sel = null; renderTable(); renderAll(); const m = metrics(); flash(m.un ? `자동 배치 완료 — 미배치 ${m.un}개` : '자동 배치 완료 — 모두 배치됨'); };
+$('bAisle').onclick = () => {
+  pushHist(); const P = S.space.pal, id = 'a' + Date.now().toString(36), wd = P.aisle || 3000;
+  S.fixed.push({id, name:'통로', kind:'통로', x:Math.round(P.wall || 0), y:Math.round(S.space.W/2 - wd/2), lx:Math.round(S.space.L - 2*(P.wall || 0)), wy:wd});
+  sel = {kind:'f', id}; renderAll(); flash('통로를 끌어서 위치를 맞추고, 오른쪽에서 가로·세로(폭)를 입력하세요');
+};
+$('bAisleAuto').onclick = () => {
+  const old = S.fixed.filter(f => f.kind==='통로' && f.auto).length;
+  if (old && !confirm('이전에 자동 제안한 통로를 지우고 다시 만들까요?')) return;
+  pushHist(); S.fixed = S.fixed.filter(f => !(f.kind==='통로' && f.auto));
+  suggestAisles().forEach((a, k) => S.fixed.push({id:'aa' + k + Date.now().toString(36), name:'통로', kind:'통로', auto:true, ...a}));
+  renderAll(); flash('통로를 제안했습니다 — 실제와 다르면 끌어서 옮기거나 폭을 고치세요');
+};
+$('bAisleClr').onclick = () => {
+  if (!S.fixed.some(f => f.kind==='통로')) return flash('지울 통로가 없습니다');
+  if (!confirm('정말 삭제하시겠습니까?')) return;
+  pushHist(); S.fixed = S.fixed.filter(f => f.kind!=='통로'); sel = null; renderAll();
+};
+$('bFill').onclick = () => {
+  syncManual(); const n0 = S.pieces.filter(p => !p.placed).length; if (!n0) return flash('대기열에 짐이 없습니다');
+  pushHist(); fillLayout(); renderTable(); renderAll(); const n1 = S.pieces.filter(p => !p.placed).length;
+  flash(`${n0 - n1}개를 빈자리에 넣었습니다` + (n1 ? ` — 자리가 없어 ${n1}개는 대기열에 남음` : ''));
+};
+$('bFillSel').onclick = () => {
+  const i = selItem(); if (i == null) return flash('리스트나 3D에서 품목을 먼저 고르세요');
+  syncManual(); const n0 = S.pieces.filter(p => !p.placed && p.item===i).length; if (!n0) return flash('선택 품목은 대기열에 남은 짐이 없습니다');
+  pushHist(); fillLayout(p => p.item===i); renderTable(); renderAll(); const n1 = S.pieces.filter(p => !p.placed && p.item===i).length;
+  flash(`${n0 - n1}개를 빈자리에 넣었습니다` + (n1 ? ` — 자리가 없어 ${n1}개는 대기열에 남음` : ''));
+};
+$('bTrayAll').onclick = () => { pushHist(); S.pieces.forEach(p => { if (!p.pin) p.placed = false; }); sel = null; renderAll(); flash('고정한 짐을 뺀 나머지를 모두 대기열로 뺐습니다'); };
 $('bRot').onclick = rotateSel; $('bUnplace').onclick = unplaceSel; $('bUndo').onclick = undo; $('bPin').onclick = () => togglePin();
 $('bFixed').onclick = () => { pushHist(); const id = 'f' + Date.now().toString(36); S.fixed.push({id, name:'기둥', kind:'기둥', x:Math.round(S.space.L*0.5), y:Math.round(S.space.W*0.5), lx:600, wy:600}); sel = {kind:'f', id}; renderAll(); flash('고정요소를 끌어서 위치를 맞추고, 오른쪽에서 크기를 입력하세요'); };
 $('modeSeg').addEventListener('click', e => {
@@ -1293,13 +1365,13 @@ $('modeSeg').addEventListener('click', e => {
   if (m !== 'container' && PRESETS[S.space.preset]) Object.assign(S.space, WH_SPACE);
   if (m === 'container' && !PRESETS[S.space.preset]) Object.assign(S.space, {preset:'40FT HC'}, PRESETS['40FT HC']);
   S.space.mode = m; S.pieces.forEach(p => { p.pin = false; });
-  buildPieces(); autoLayout(); dirtyItems = false; sel = null;
-  fullRender(); flash(`${tr(MODES[m])} — 자동 배치 완료`);
+  buildPieces(); if (!MANUAL()) autoLayout(); dirtyItems = false; sel = null;
+  fullRender(); flash(MANUAL() ? `${tr(MODES[m])} — 짐을 대기열에 나열했습니다` : `${tr(MODES[m])} — 자동 배치 완료`);
 });
 document.querySelectorAll('[data-pal]').forEach(el => el.addEventListener('change', () => { S.space.pal[el.dataset.pal] = Math.max(0, Number(el.value)||0); spaceChanged(); }));
 document.querySelectorAll('[data-site]').forEach(el => el.addEventListener('change', () => { S.space.site[el.dataset.site] = Math.max(0, Number(el.value)||0); renderAll(); }));
 $('palPreset').addEventListener('change', e => { const v = e.target.value; if (!v) return; const [a, b] = v.split('x').map(Number); S.space.pal.pl = a; S.space.pal.pw = b; e.target.value = ''; spaceChanged(); });
-function spaceChanged(){ pushHist(); buildPieces(); autoLayout(); dirtyItems = false; renderSpace(); renderTable(); renderAll(); if (window.V3) V3.reset(); }
+function spaceChanged(){ pushHist(); if (MANUAL()) buildPieces(true); else { buildPieces(); autoLayout(); } dirtyItems = false; renderSpace(); renderTable(); renderAll(); if (window.V3) V3.reset(); }
 $('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset = e.target.value;
   if (p) Object.assign(S.space, p); else { S.space.dW = 0; S.space.dH = 0; S.space.kg = 0; }
   spaceChanged(); };
@@ -1307,6 +1379,7 @@ $('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset
   S.space[key] = Math.max(0, Number(e.target.value)||0);
   if (key!=='kg' && key!=='tile' && PRESETS[S.space.preset]) S.space.preset = '직접 입력 (현장·창고)';
   spaceChanged(); });
+$('sBase').onchange = e => { if (e.target.checked) S.space.isBase = true; else delete S.space.isBase; renderMeta(); };
 $('sGroup').onchange = e => { S.space.group = e.target.value.trim(); renderFloors(); };
 $('sFloor').onchange = e => { S.space.floor = Math.max(0, Number(e.target.value)||0); renderFloors(); };
 // 같은 건물 묶음의 층 버튼 (저장된 건 기준)
@@ -1329,8 +1402,24 @@ $('tbody').addEventListener('change', e => { const el = e.target; if (!el.datase
 $('tbody').addEventListener('click', e => { const d = e.target.dataset.del; if (d!=null) deleteItem(+d); });
 $('bAddRow').onclick = () => {
   S.items.push(toItem(['신규 품목','','완제품',1000,1000,1000,1,1,10,1,'N','N','','']));
-  dirtyItems = true; sel = {kind:'i', item:S.items.length-1}; scrollToSel = true; renderTable(); renderAll();
+  dirtyItems = true; syncManual(); sel = {kind:'i', item:S.items.length-1}; scrollToSel = true; renderTable(); renderAll();
   const ni = $('detailBox').querySelector('input[data-ik="name"]'); if (ni){ ni.focus(); ni.select(); }
+};
+// 엑셀 양식 (품명~비고 14칸) · 파일 올리기 → 붙여넣기 창으로 넘겨 교체/추가 선택
+const TPL_HEAD = ['품명','SPEC','포장형태','가로(mm)','세로(mm)','높이(mm)','수량','내품수량','개당중량(kg)','적재단수','혼적(Y/N)','회전(Y/N)','취급주의','비고'];
+$('bXlsTpl').onclick = () => {
+  if (!window.XLSX){ flash('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요'); return; }
+  const ex = MODE()==='site' ? ['칩마운터 NPM-W2','파나소닉','완제품',1280,2465,1444,1,1,2470,1,'N','Y','',''] : ['예시 박스','SPEC','박스',400,300,250,120,10,8,1,'Y','Y','',''];
+  const ws = XLSX.utils.aoa_to_sheet([TPL_HEAD, ex]); ws['!cols'] = TPL_HEAD.map((h, i) => ({wch: i < 2 ? 22 : 11}));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'LIST');
+  XLSX.writeFile(wb, `스페이스플래너_${MODE()==='site' ? '설비' : '물품'}목록_양식.xlsx`);
+};
+$('bXlsUp').onclick = () => { if (!window.XLSX){ flash('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요'); return; } $('xlsFile').value = ''; $('xlsFile').click(); };
+$('xlsFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const wb = XLSX.read(await f.arrayBuffer(), {type:'array'});
+  const tsv = XLSX.utils.sheet_to_csv(wb.Sheets[wb.SheetNames[0]], {FS:'\t', blankrows:false});
+  $('bPaste').onclick(); setTimeout(() => { const ta = $('pasteTxt'); if (ta){ ta.value = tsv; $('pasteMsg').textContent = `${f.name} — ${parsePaste(tsv).length}${tr('행을 읽었습니다. 교체 또는 추가를 고르세요.')}`; } }, 60);
 };
 $('bPaste').onclick = () => {
   modal(`<h3>엑셀 붙여넣기</h3><p class="note" style="margin-bottom:6px">엑셀 표준 양식의 품명~비고(14칸) 범위를 복사해 붙여넣으세요. No 칸과 머리글 줄이 함께 있어도 됩니다.</p>
@@ -1356,8 +1445,9 @@ function doPaste(replace){
   const rows = parsePaste($('pasteTxt').value);
   if (!rows.length){ $('pasteMsg').textContent = '읽을 수 있는 행이 없습니다. 품명~비고 순서(가로·세로·높이·수량은 숫자)인지 확인하세요.'; return; }
   S.items = replace ? rows : S.items.concat(rows);
-  pushHist(); buildPieces(); autoLayout(); dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
-  closeModal(); renderHead(); renderTable(); renderListHead(); renderAll(); flash(`${rows.length}행 반영`);
+  pushHist(); if (MANUAL()) buildPieces(!replace); else { buildPieces(); autoLayout(); } dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
+  closeModal(); renderHead(); renderTable(); renderListHead(); renderAll();
+  flash(MANUAL() ? `${rows.length}행 반영 — 도면 아래 대기열에 나열했습니다. 끌어서 넣거나 [빈자리 채우기]를 누르세요` : `${rows.length}행 반영`);
 }
 $('planName').onchange = e => { S.name = e.target.value.trim(); };
 
@@ -1367,10 +1457,27 @@ function flash(msg){ const el = $('flash'); el.textContent = msg; el.classList.a
 function modal(html){ $('modalBox').innerHTML = html; $('modal').classList.add('on'); if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('modalBox')); }
 function closeModal(){ $('modal').classList.remove('on'); }
 $('modal').addEventListener('click', e => { if (e.target.id==='modal' || e.target.dataset.close!=null) closeModal(); });
-$('bNew').onclick = () => modal(`<h3>새 건 시작</h3><p class="note" style="margin-bottom:10px">저장하지 않은 변경은 사라집니다.</p><div class="btns"><button class="btn pri" id="mBlank" data-perm="v">빈 목록으로 시작</button><button class="btn" id="mSample" data-perm="v">예시(태국 SMETH) 불러오기</button><button class="btn" id="mSamplePal" data-perm="v">예시(창고 파렛트)</button><button class="btn" id="mSampleSite" data-perm="v">예시(현장 설비)</button><button class="btn" data-close data-perm="v">취소</button></div>`);
+$('bNew').onclick = async () => {
+  modal(`<h3>새 건 시작</h3><p class="note">불러오는 중…</p>`);
+  const {data} = await sb.from('space_plan').select('id,name,space').eq('space->>isBase', 'true');
+  const bases = (data || []).sort((a, b) => String(a.space.group||'').localeCompare(String(b.space.group||''), 'ko') || (a.space.floor||0) - (b.space.floor||0) || a.name.localeCompare(b.name, 'ko'));
+  const bl = bases.length ? `<h4 style="margin:4px 0 6px;font-size:13px">${esc(tr('도면 베이스에서 시작'))}</h4><p class="note" style="margin-bottom:6px">${esc(tr('베이스는 그대로 두고 복사본 위에서 검토합니다. 물품·설비 목록을 올리면 도면 아래 대기열에 나열됩니다.'))}</p><ul class="plist">${bases.map(r => `<li><div><b class="no-i18n">${esc(r.name)}</b><br><span>${esc(tr(MODES[r.space.mode] || MODES.container))} · <span class="no-i18n">${fmt(r.space.L)}×${fmt(r.space.W)} · H${fmt(r.space.H)}</span></span></div><div class="btns"><button class="btn pri" data-frombase="${esc(r.id)}" data-perm="v">이 베이스로 시작</button></div></li>`).join('')}</ul><h4 style="margin:12px 0 6px;font-size:13px">${esc(tr('빈 건·예시'))}</h4>` : '';
+  modal(`<h3>새 건 시작</h3><p class="note" style="margin-bottom:10px">저장하지 않은 변경은 사라집니다.</p>${bl}<div class="btns"><button class="btn pri" id="mBlank" data-perm="v">빈 목록으로 시작</button><button class="btn" id="mSample" data-perm="v">예시(태국 SMETH) 불러오기</button><button class="btn" id="mSamplePal" data-perm="v">예시(창고 파렛트)</button><button class="btn" id="mSampleSite" data-perm="v">예시(현장 설비)</button><button class="btn" data-close data-perm="v">취소</button></div>`);
+};
+async function startFromBase(id){
+  const {data:r, error} = await sb.from('space_plan').select('*').eq('id', id).single();
+  if (error || !r){ flash('베이스를 불러오지 못했습니다'); return; }
+  const sp = normSpace({...SAMPLE.space, ...(r.space||{})});
+  delete sp.isBase; delete sp.group; delete sp.floor; sp.baseId = r.id; sp.baseName = r.name;
+  S = {name:'', space:sp, items:[], pieces:[], fixed:(r.fixed||[]).map(o => ({...o}))};
+  savedId = null; savedInfo = null; hist = []; sel = null; dirtyItems = false; sortKey = null;
+  closeModal(); fullRender(); $('planName').focus();
+  flash('베이스를 복사했습니다 — 건명을 넣고 물품·설비 목록을 올리세요');
+}
 $('modalBox').addEventListener('click', e => {
+  const fb = e.target.dataset.frombase; if (fb) startFromBase(fb);
   if (e.target.id==='mBlank'){ S = blankState(); savedId = null; savedInfo = null; hist = []; sel = null; closeModal(); fullRender(); $('planName').focus(); }
-  if (e.target.id==='mSamplePal' || e.target.id==='mSampleSite'){ S = sampleState(e.target.id==='mSamplePal' ? 'pallet' : 'site'); savedId = null; savedInfo = null; hist = []; sel = null; buildPieces(); autoLayout(); closeModal(); fullRender(); }
+  if (e.target.id==='mSamplePal' || e.target.id==='mSampleSite'){ S = sampleState(e.target.id==='mSamplePal' ? 'pallet' : 'site'); if (MODE()==='pallet') suggestAisles().forEach((q, k) => S.fixed.push({id:'aa'+k, name:'통로', kind:'통로', auto:true, ...q})); savedId = null; savedInfo = null; hist = []; sel = null; buildPieces(); autoLayout(); closeModal(); fullRender(); }
   if (e.target.id==='mSample'){ S = sampleState(); savedId = null; savedInfo = null; hist = []; sel = null; buildPieces(); autoLayout(); closeModal(); fullRender(); }
   if (e.target.id==='bPasteReplace') doPaste(true);
   if (e.target.id==='bPasteAppend') doPaste(false);
@@ -1384,6 +1491,7 @@ function packPieces(){ return S.pieces.map(({id,item,lx,wy,h,cnt,x,y,placed,pals
 async function savePlan(){
   S.name = $('planName').value.trim();
   if (!S.name){ flash('건명을 먼저 입력하세요'); $('planName').focus(); return; }
+  if (S.space.isBase && savedId && !confirm('도면 베이스를 수정합니다. 이 베이스로 새로 만드는 건에 반영됩니다. 저장할까요?')) return;
   const now = new Date().toISOString();
   const body = {name:S.name, space:S.space, items:S.items, pieces:packPieces(), fixed:S.fixed, updated_by:USER || null, updated_at:now};
   let res;
@@ -1398,7 +1506,7 @@ async function openLoad(){
   const {data, error} = await sb.from('space_plan').select('id,name,space,items,updated_by,updated_at').order('updated_at', {ascending:false}).limit(300);
   if (error){ modal(`<h3>불러오기</h3><p class="note">목록을 불러오지 못했습니다.</p><div class="btns"><button class="btn" data-close data-perm="v">닫기</button></div>`); return; }
   planRows = data || [];
-  const li = planRows.map(r => `<li><div><b class="no-i18n">${esc(r.name)}</b><br><span>${esc(tr(MODES[r.space?.mode] || MODES.container))} · <span class="no-i18n">${esc(r.space?.preset||'')}</span> · ${fmt((r.items||[]).length)}품목 · <span class="no-i18n">${esc(r.updated_by||'-')} · ${esc(kst(r.updated_at))}</span></span></div><div class="btns"><button class="btn pri" data-load="${esc(r.id)}" data-perm="v">열기</button><button class="btn" data-delplan="${esc(r.id)}" data-perm="d">삭제</button></div></li>`).join('');
+  const li = planRows.map(r => `<li><div>${r.space?.isBase ? `<span class="badge-base">${esc(tr('베이스'))}</span>` : ''}<b class="no-i18n">${esc(r.name)}</b><br><span>${esc(tr(MODES[r.space?.mode] || MODES.container))} · <span class="no-i18n">${esc(r.space?.preset||'')}</span> · ${fmt((r.items||[]).length)}품목 · <span class="no-i18n">${esc(r.updated_by||'-')} · ${esc(kst(r.updated_at))}</span></span></div><div class="btns"><button class="btn pri" data-load="${esc(r.id)}" data-perm="v">열기</button><button class="btn" data-delplan="${esc(r.id)}" data-perm="d">삭제</button></div></li>`).join('');
   modal(`<h3>불러오기</h3>${planRows.length ? `<ul class="plist">${li}</ul>` : '<p class="note" style="margin-bottom:10px">저장된 건이 없습니다.</p>'}<div class="btns"><button class="btn" data-close data-perm="v">닫기</button></div>`);
 }
 async function loadPlan(id){
@@ -1406,7 +1514,7 @@ async function loadPlan(id){
   if (error || !r){ flash('불러오지 못했습니다'); return; }
   S = {name:r.name, space:normSpace({...SAMPLE.space, ...(r.space||{})}), items:(r.items||[]).map(o => ({...o})), pieces:(r.pieces||[]).map(o => ({...o, z:0})), fixed:(r.fixed||[]).map(o => ({...o}))};
   savedId = r.id; savedInfo = {by:r.updated_by, at:kst(r.updated_at)}; hist = []; sel = null; dirtyItems = false; sortKey = null;
-  if (!S.pieces.length && S.items.length){ buildPieces(); autoLayout(); }
+  if (!S.pieces.length && S.items.length){ buildPieces(); if (!MANUAL()) autoLayout(); }
   closeModal(); fullRender(); flash('불러왔습니다');
 }
 async function deletePlan(id){
@@ -1481,7 +1589,8 @@ window.V3 = (function(){
   let cam = persp, view = 'iso', labMode = 'no', showDims = true, controls = null;
   const world = new THREE.Group(); scene.add(world);
   const pickable = [], anchors = [], marks = [];
-  let pending = false, trayDepth = 0;
+  let pending = false, trayDepth = 0, coDrag = null, coPos = null;
+  try { coPos = JSON.parse(localStorage.getItem('spaceplan_callout_pos') || 'null'); } catch(e) {}
 
   // ── 방향 표시(오른쪽 아래) ──
   const gscene = new THREE.Scene();
@@ -1592,7 +1701,7 @@ window.V3 = (function(){
   function trayLayout(){
     const L = S.space.L, W = S.space.W, gap = 150;
     let x = 0, y = W + 900, rowH = 0, maxY = 0;
-    for (const p of S.pieces.filter(q => !q.placed)){
+    for (const p of S.pieces.filter(q => !q.placed).sort((a, b) => a.item - b.item || a.id.localeCompare(b.id, 'en', {numeric:true}))){
       if (x > 0 && x + p.lx > L){ x = 0; y += rowH + gap; rowH = 0; }
       p.t3x = x; p.t3y = y; x += p.lx + gap; rowH = Math.max(rowH, p.wy); maxY = Math.max(maxY, y + p.wy);
     }
@@ -1633,17 +1742,25 @@ window.V3 = (function(){
     }
     // 고정요소
     for (const f of S.fixed){
+      if (f.kind==='통로'){
+        const s = sel && sel.kind==='f' && sel.id===f.id;
+        addBox(f.x*MM, 0, f.y*MM, f.lx*MM, 0.006, f.wy*MM, new THREE.MeshBasicMaterial({color:f.color ? parseInt(f.color.slice(1), 16) : 0xF2D16B, transparent:true, opacity:0.45, depthWrite:false}), s ? edgeSel : null, {kind:'f', id:f.id});
+        const ax = f.x*MM, ay = f.y*MM, bx = (f.x+f.lx)*MM, by = (f.y+f.wy)*MM;
+        line([[ax,0.008,ay],[bx,0.008,ay],[bx,0.008,by],[ax,0.008,by],[ax,0.008,ay]], 0xB5832B, true);
+        marks.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, 0.01, (f.y + f.wy/2)*MM), text:`${f.name && f.name!=='통로' ? f.name : tr('통로')} ${fmt(Math.min(f.lx, f.wy))}`, cls:'v3tag aisle'});
+        continue;
+      }
       if (OPEN_KINDS.includes(f.kind)){
         const s = sel && sel.kind==='f' && sel.id===f.id, isWin = f.kind==='창문';
         const sill = (Number(f.sill) || 0)*MM, oh = Math.min(H - sill, (Number(f.oh) || (isWin ? 1000 : 2100))*MM);
-        addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(isWin ? 0x5B9BD5 : 0xC9A24A, {transparent:true, opacity:isWin ? 0.55 : 0.8}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
+        addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : isWin ? 0x5B9BD5 : 0xC9A24A, {transparent:true, opacity:isWin ? 0.55 : 0.8}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
         if (!isWin){ const bz = BLK().find(q => q.id===f.id); plane(bz.lx*MM, bz.wy*MM, (bz.x + bz.lx/2)*MM, 0.005, (bz.y + bz.wy/2)*MM, new THREE.MeshBasicMaterial({color:0xF2D16B, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide})); }
         anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, sill + oh, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
         continue;
       }
       const hgt = f.kind==='기둥' || f.kind==='방' ? H : f.kind==='설비' ? H*0.6 : 0.012;
       const s = sel && sel.kind==='f' && sel.id===f.id;
-      addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, mat(f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
+      addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
       if (f.pin){ const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), mat(0xC8001E)); s1.position.set((f.x+f.lx/2)*MM, hgt + 0.3, (f.y+f.wy/2)*MM); world.add(s1); line([[(f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM],[(f.x+f.lx/2)*MM, hgt+0.28, (f.y+f.wy/2)*MM]], 0x1E2225); }
       anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
     }
@@ -1652,7 +1769,7 @@ window.V3 = (function(){
     const drawPiece = (p, x, y, z, tray) => {
       const it = S.items[p.item]; if (!it) return;
       const ps = isSelPiece(p), pi = !ps && si===p.item;
-      const col = p.bad ? 0xB3261E : parseInt(CAT[catOf(it)].c.slice(1), 16);
+      const col = p.bad ? 0xB3261E : parseInt(colorOf(it).c.slice(1), 16);
       const m = p.bad ? mat(col) : ps ? mat(0xF2B705) : pi ? mat(0xF7D774) : tray ? mat(col, {transparent:true, opacity:0.8}) : mat(col);
       const e = p.bad ? edgeBad : (ps || pi) ? edgeSelDk : edgeN;
       const uh = it.H*MM;
@@ -1676,14 +1793,7 @@ window.V3 = (function(){
     // 창고 파렛트: 통로 · 빈 자리 / 현장 설비: 필요 간격
     if (MODE()==='pallet'){
       const g = palletGrid();
-      const aMat = new THREE.MeshBasicMaterial({color:0xF2D16B, transparent:true, opacity:0.4, depthWrite:false, side:THREE.DoubleSide});
-      for (const a of g.aisles){
-        plane(a.lx*MM, a.wy*MM, (a.x + a.lx/2)*MM, 0.004, (a.y + a.wy/2)*MM, aMat);
-        const ax = a.x*MM, ay = a.y*MM, bx = (a.x+a.lx)*MM, by = (a.y+a.wy)*MM;
-        line([[ax,0.006,ay],[bx,0.006,ay],[bx,0.006,by],[ax,0.006,by],[ax,0.006,ay]], 0xB5832B, true);
-        marks.push({pos:new THREE.Vector3((a.x + a.lx*0.5)*MM, 0.01, (a.y + a.wy/2)*MM), text:`${tr('통로')} ${fmt(a.wy)}`, cls:'v3tag aisle'});
-      }
-      for (const sl of g.slots) if (!S.pieces.some(p => p.placed && rectOv(sl, p))){
+      if (S.pieces.length) for (const sl of g.slots) if (!S.pieces.some(p => p.placed && rectOv(sl, p))){
         const ax = sl.x*MM, ay = sl.y*MM, bx = (sl.x+sl.lx)*MM, by = (sl.y+sl.wy)*MM;
         line([[ax,0.006,ay],[bx,0.006,ay],[bx,0.006,by],[ax,0.006,by],[ax,0.006,ay]], 0x6B7585, true);
       }
@@ -1701,7 +1811,7 @@ window.V3 = (function(){
     if (un.length){
       plane(L, trayDepth, L/2, -0.01, W + 0.5 + trayDepth/2, new THREE.MeshBasicMaterial({color:0xD5DAE1, side:THREE.DoubleSide}));
       un.forEach(p => drawPiece(p, p.t3x, p.t3y, 0, true));
-      marks.push({pos:new THREE.Vector3(0.6, 0, W + 0.65), text:`미배치 ${un.length}개`, cls:'v3tag tray'});
+      marks.push({pos:new THREE.Vector3(0.6, 0, W + 0.65), text:`대기열 ${un.length}개`, cls:'v3tag tray'});
     }
     // 치수
     if (showDims){
@@ -1808,15 +1918,32 @@ window.V3 = (function(){
         ['상단높이', `${fmt(p.z + p.h)} / ${fmt(S.space.H)}`],
         ['상태', (p.bad ? `<b style="color:#B3261E">${esc(p.bad)}</b>` : (p.placed ? '정상' : '미배치')) + (p.pin ? ' · 고정' : '')]
       ];
-      co.innerHTML = `<div class="ch"><span class="no-i18n">${p.item+1}. ${esc(it.name)}</span><button type="button" data-cclose aria-label="닫기">×</button></div><table><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
+      co.innerHTML = `<div class="ch" title="${esc(tr('끌어서 옮기기 · 두 번 누르면 원래 위치'))}"><span class="no-i18n">${p.item+1}. ${esc(it.name)}</span><button type="button" data-cclose aria-label="닫기">×</button></div><table><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
     }
     const cw = co.offsetWidth || 230, ch = co.offsetHeight || 240;
+    if (coDrag) return;
+    if (coPos){ co.style.left = Math.max(0, Math.min(box.clientWidth - 40, coPos.x)) + 'px'; co.style.top = Math.max(0, Math.min(box.clientHeight - 30, coPos.y)) + 'px'; return; }
     let lx = s.x + 18, ly = s.y - ch - 10;
     if (lx + cw > box.clientWidth - 6) lx = s.x - cw - 18;
     if (ly < 6) ly = Math.min(box.clientHeight - ch - 6, s.y + 14);
     co.style.left = Math.max(6, lx) + 'px'; co.style.top = Math.max(6, ly) + 'px';
   }
   box.addEventListener('click', e => { if (e.target.closest('[data-cclose]')){ sel = null; renderAll(); } });
+  // 설명표: 머리줄을 끌어 옮김 (위치 기억) · 머리줄을 두 번 누르면 자동 위치로
+  box.addEventListener('pointerdown', e => {
+    const h = e.target.closest('#v3callout .ch'); if (!h || e.target.closest('[data-cclose]')) return;
+    e.stopPropagation(); e.preventDefault();
+    const co = $('v3callout'), r = box.getBoundingClientRect();
+    coDrag = {dx:e.clientX - r.left - co.offsetLeft, dy:e.clientY - r.top - co.offsetTop}; h.setPointerCapture(e.pointerId);
+  }, true);
+  box.addEventListener('pointermove', e => {
+    if (!coDrag) return; const co = $('v3callout'); if (!co) return; const r = box.getBoundingClientRect();
+    co.style.left = Math.max(0, Math.min(box.clientWidth - 40, e.clientX - r.left - coDrag.dx)) + 'px';
+    co.style.top = Math.max(0, Math.min(box.clientHeight - 30, e.clientY - r.top - coDrag.dy)) + 'px';
+  }, true);
+  const coEnd = () => { if (!coDrag) return; const co = $('v3callout'); coDrag = null; if (co){ coPos = {x:co.offsetLeft, y:co.offsetTop}; try { localStorage.setItem('spaceplan_callout_pos', JSON.stringify(coPos)); } catch(e) {} } };
+  box.addEventListener('pointerup', coEnd, true); box.addEventListener('pointercancel', coEnd, true);
+  box.addEventListener('dblclick', e => { if (e.target.closest('#v3callout .ch')){ e.stopPropagation(); coPos = null; try { localStorage.removeItem('spaceplan_callout_pos'); } catch(er) {} draw(); } }, true);
   function schedule(){ if (pending) return; pending = true; requestAnimationFrame(build); }
 
   // ── 짐 선택 · 끌기 ──
