@@ -97,6 +97,8 @@ button,input,select,textarea{font-family:'Noto Sans KR',sans-serif;color:inherit
 .v3lab.sel{background:var(--sel);border-color:var(--sel-line);font-weight:700}
 .v3lab.num{padding:0;width:15px;height:15px;line-height:13px;border-radius:50%;text-align:center;font-size:9px;font-weight:700;letter-spacing:-.3px}
 .v3lab.num.w3{width:18px;height:18px;line-height:16px}
+.v3lab.hid{background:rgba(86,97,115,.85);border-color:#566173;color:#fff}
+.v3lab.hid.sel{background:var(--sel);border:1px dashed #8A6116;color:#111827}
 .v3dim{position:absolute;transform:translate(-50%,-50%);background:#1B3A6B;color:#fff;padding:1px 7px;font-size:11.5px;font-weight:700;white-space:nowrap;border-radius:2px}
 .v3dim.door{background:#C8001E}
 .v3tag{position:absolute;transform:translate(-50%,-50%);font-size:11.5px;font-weight:700;white-space:nowrap;padding:1px 6px;border-radius:2px}
@@ -1687,6 +1689,19 @@ window.V3 = (function(){
     // 짐 글자
     if (labMode !== 'none'){
       const list = anchors.map(a => ({a, s:project(a.pos), d:a.pos.distanceTo(cam.position)})).filter(o => o.s);
+      // 다른 짐 뒤에 가려진 번호 판별 (카메라 → 번호 위치 사이에 다른 짐이 있으면 가려짐)
+      const camDir = new THREE.Vector3(); cam.getWorldDirection(camDir);
+      const hidRay = new THREE.Raycaster();
+      const isHidden = a => {
+        if (!a.p) return false;
+        const tgt = a.pos.clone(); tgt.y += 0.01;
+        let origin, dir, dist;
+        if (cam.isOrthographicCamera){ origin = tgt.clone().sub(camDir.clone().multiplyScalar(500)); dir = camDir.clone(); dist = 500; }
+        else { origin = cam.position.clone(); dir = tgt.clone().sub(origin); dist = dir.length(); dir.normalize(); }
+        hidRay.set(origin, dir); hidRay.far = dist - 0.02;
+        const hits = hidRay.intersectObjects(pickable);
+        return hits.some(h => !(h.object.userData && h.object.userData.kind==='p' && h.object.userData.id===a.p.id));
+      };
       list.sort((x, y) => (y.a.sel - x.a.sel) || ((y.a.hi?1:0) - (x.a.hi?1:0)) || (x.d - y.d));
       for (const {a, s} of list){
         const full = labMode==='name' ? (a.fixed ? a.name : `${a.no}. ${a.name}${a.cnt > 1 ? ' ×' + a.cnt : ''}`) : (a.fixed ? '' : a.no);
@@ -1698,7 +1713,7 @@ window.V3 = (function(){
         if (hit(r) && !a.sel){ text = short; if (!text) continue; r = {x:s.x - wOf(text)/2, y:s.y - 19, w:wOf(text), h:18}; if (hit(r)) continue; }
         rects.push(r);
         const isNum = /^\d+$/.test(text);
-        const d = el('v3lab no-i18n' + (isNum ? ' num' + (text.length > 2 ? ' w3' : '') : '') + (a.sel || a.hi ? ' sel' : '')); d.textContent = text; d.style.left = s.x + 'px'; d.style.top = (s.y - 2) + 'px';
+        const d = el('v3lab no-i18n' + (isNum ? ' num' + (text.length > 2 ? ' w3' : '') : '') + (a.sel || a.hi ? ' sel' : '') + (isHidden(a) ? ' hid' : '')); d.textContent = text; d.style.left = s.x + 'px'; d.style.top = (s.y - 2) + 'px';
       }
     }
     for (let i = poolUsed; i < pool.length; i++) pool[i].style.display = 'none';
