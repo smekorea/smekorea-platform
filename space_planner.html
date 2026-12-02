@@ -364,6 +364,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
               <button class="btn sm" data-lab="detail" data-perm="v">세부내용</button>
             </div>
             <button class="btn sm on" id="bDims" data-perm="v">치수</button>
+            <button class="btn sm" id="bEqBox" data-perm="v" title="설비를 상세 모양 대신 외형 크기 사각형으로만 표시">설비 외형만</button>
           </div>
           <div class="v3tip" id="v3tip">끌기: 회전 · 오른쪽 끌기: 이동 · 휠: 확대/축소 · 짐을 끌면 바닥을 따라 이동(입체·위 시점)</div>
         </div>
@@ -2352,7 +2353,8 @@ window.V3 = (function(){
   const sun2 = new THREE.DirectionalLight(0xffffff, 0.2); sun2.position.set(-0.6, 0.5, -0.8); scene.add(sun2);
   const persp = new THREE.PerspectiveCamera(38, 1, 0.05, 500);
   const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -200, 500);
-  let cam = persp, view = 'iso', labMode = 'no', showDims = true, controls = null;
+  let cam = persp, view = 'iso', labMode = 'no', showDims = true, controls = null, eqBox = false;
+  try { eqBox = localStorage.getItem('spaceplan_eqbox')==='1'; } catch(e) {}
   const world = new THREE.Group(); scene.add(world);
   const pickable = [], anchors = [], marks = [];
   let pending = false, trayDepth = 0, coDrag = null, coPos = null;
@@ -2553,7 +2555,9 @@ window.V3 = (function(){
       const uh = it.H*MM;
       if (!tray && p.z===0) plane(p.lx*MM + 0.06, p.wy*MM + 0.06, (x + p.lx/2)*MM, 0.003, (y + p.wy/2)*MM, shadowMat);
       const eq = MODE()==='site' && !p.pals ? equipOf(it) : null;
-      if (eq){
+      if (eq && eqBox){   // 설비 외형만: 배치 크기(본체+콘베어) 사각형, 설비 커버 색
+        addBox(x*MM, z*MM, y*MM, p.lx*MM, uh, p.wy*MM, mat(hx(it.color || eq.color), tray ? {transparent:true, opacity:0.8} : undefined), e, {kind:'p', id:p.id});
+      } else if (eq){
         const rot = Math.abs(p.lx - it.L) > 1 && Math.abs(p.lx - it.W) <= 1;   // 90° 돌려 놓음
         const Lr = rot ? p.wy : p.lx, Wr = rot ? p.lx : p.wy;
         const eg = equipGroup({...eq, color:it.color || eq.color}, Lr, Wr, it.H, itemConv(it), {fade:tray ? 0.8 : 0});
@@ -2575,7 +2579,7 @@ window.V3 = (function(){
         line([[cx, top, cz],[cx, top + 0.28, cz]], 0x1E2225);
         const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), mat(0xC8001E)); s1.position.set(cx, top + 0.3, cz); world.add(s1);
       }
-      anchors.push({pos:new THREE.Vector3((x + p.lx/2)*MM, (z + p.h)*MM, (y + p.wy/2)*MM), no:String(p.item+1), name:it.name, cnt:p.cnt, sel:ps, hi:pi, p});
+      anchors.push({pos:new THREE.Vector3((x + p.lx/2)*MM, (z + p.h)*MM, (y + p.wy/2)*MM), no:String(p.item+1), name:(MODE()==='site' && it.spec && !p.pals && equipOf(it)) ? `${it.name} · ${it.spec}` : it.name, cnt:p.cnt, sel:ps, hi:pi, p});
     };
     // 창고 파렛트: 통로 · 빈 자리 / 현장 설비: 필요 간격
     if (MODE()==='pallet'){
@@ -2694,7 +2698,19 @@ window.V3 = (function(){
     const key = [p.id, p.x, p.y, p.z, p.lx, p.bad, JSON.stringify(it)].join('|');
     if (co.dataset.key !== key){
       co.dataset.key = key;
-      const rows = [
+      const eqc = MODE()==='site' && !p.pals ? equipOf(it) : null, cvi = itemConv(it);
+      const rows = eqc ? [
+        ['설비명', `<span class="no-i18n">${esc(eqc.name)}</span>`],
+        ['메이커', `<span class="no-i18n">${esc(eqc.maker || '-')}</span>`],
+        ['모델', `<span class="no-i18n">${esc(eqc.model || '-')}</span>`],
+        ...(it.note ? [['라인·순서', `<span class="no-i18n">${esc(it.note)}</span>`]] : []),
+        ['크기', `${fmt(eqc.L)}×${fmt(eqc.W)}×H${fmt(eqc.H)}`],
+        ...(cvi.cin || cvi.cout ? [['투입/배출 콘베어', `${fmt(cvi.cin)} / ${fmt(cvi.cout)}`], ['배치 길이', fmt(it.L)]] : []),
+        ['작업 여유', fmt(eqc.clear || 0)],
+        ['위치', p.placed ? `x ${fmt(p.x)} · y ${fmt(p.y)}` : '미배치'],
+        ['상태', (p.bad ? `<b style="color:#B3261E">${esc(p.bad)}</b>` : (p.placed ? '정상' : '미배치')) + (p.pin ? ' · 고정' : '')],
+        ...(eqc.note ? [['비고', `<span class="no-i18n">${esc(eqc.note)}</span>`]] : [])
+      ] : [
         ['SPEC', `<span class="no-i18n">${esc(it.spec || '-')}</span>`],
         ['크기', `${fmt(it.L)}×${fmt(it.W)}×H${fmt(it.H)}`],
         ...(p.pals ? [['파렛트', `${p.cnt}개 (${p.pals.map(q => q.b).join('+')}박스)`]] : [['적재', `${p.cnt}단 (H${fmt(p.h)})`]]),
@@ -2791,6 +2807,8 @@ window.V3 = (function(){
   $('v3label').addEventListener('click', e => { const m = e.target.dataset.lab; if (!m) return; labMode = m;
     document.querySelectorAll('#v3label .btn').forEach(b => b.classList.toggle('on', b.dataset.lab===m)); draw(); });
   $('bDims').onclick = () => { showDims = !showDims; $('bDims').classList.toggle('on', showDims); build(); };
+  $('bEqBox').classList.toggle('on', eqBox);
+  $('bEqBox').onclick = () => { eqBox = !eqBox; $('bEqBox').classList.toggle('on', eqBox); try { localStorage.setItem('spaceplan_eqbox', eqBox ? '1' : '0'); } catch(e) {} build(); };
   const ro3 = new ResizeObserver(size); ro3.observe(box);
   makeControls();
 
