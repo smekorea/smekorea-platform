@@ -481,6 +481,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <label class="f">높이 (mm)<input data-eq="H" type="number"></label>
           <label class="f">무게 (kg)<input data-eq="kg" type="number"></label>
           <label class="f">작업 여유 (mm)<input data-eq="clear" type="number"></label>
+          <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input data-eq="tower" type="checkbox" style="width:auto"> 경광등 (설비 위 400)</label>
           <label class="f">주 색상<input data-eq="color" type="color" style="height:30px;padding:0"></label>
           <label class="f">보조 색상<input data-eq="color2" type="color" style="height:30px;padding:0"></label>
           <label class="f" style="grid-column:1/-1">비고<input data-eq="note"></label>
@@ -682,7 +683,6 @@ function equipOf(it){
 function equipParts(e, L, W, H){
   const c1 = hx(e.color), c2 = hx(e.color2 || '#E8E6DF'), DK = 0x2A2E34, BL = 0x2F6FD0, P = [];
   const add = (x, y, z, sx, sy, sz, c, op) => P.push([x, y, z, Math.max(1, sx), Math.max(1, sy), Math.max(1, sz), c, op || 1]);
-  const tower = (x, y, z) => { [0x2E7D32, 0xF2B705, 0xC8001E].forEach((c, i) => add(x, y, z + i*45, 40, 40, 45, c)); };
   switch (e.shape){
     case '마운터': {
       const cd = W*0.2, bd = W - 2*cd;
@@ -692,7 +692,6 @@ function equipParts(e, L, W, H){
       add(L*0.14, cd + 60, H, L*0.72, bd - 120, 6, DK);
       for (const y0 of [0, W - cd]){ add(L*0.1, y0, H*0.05, L*0.8, cd, H*0.55, c1); add(L*0.1, y0, H*0.6, L*0.8, cd, 20, DK); }
       add(L*0.84, cd - 70, H*0.72, L*0.14, 60, H*0.16, BL);
-      tower(L*0.6, W/2 - 20, H);
       break;
     }
     case '컨베이어': {
@@ -707,7 +706,6 @@ function equipParts(e, L, W, H){
       add(0, W*0.05, H*0.85, L, W*0.9, H*0.06, DK);
       add(-1, W*0.4, H*0.38, 2, W*0.2, 60, DK); add(L - 1, W*0.4, H*0.38, 2, W*0.2, 60, DK);
       add(L*0.05, -40, H*0.6, L*0.12, 40, H*0.18, BL);
-      tower(L*0.9, W*0.5, H*0.91);
       break;
     }
     case '프린터': case '검사기': {
@@ -716,7 +714,6 @@ function equipParts(e, L, W, H){
       add(L*0.15, -8, H*(k + 0.04), L*0.7, 10, H*(0.92 - k)*0.75, DK);
       add(L*0.15, W*0.15, H*0.92, L*0.7, W*0.7, H*0.08, e.shape==='검사기' ? DK : c2);
       add(L*0.8, -60, H*0.7, L*0.18, 50, H*0.15, BL);
-      tower(L*0.1, W*0.5, H*0.92);
       break;
     }
     case '랙': {
@@ -732,6 +729,13 @@ function equipParts(e, L, W, H){
       break;
     }
     default: add(0, 0, 0, L, W, H, c1);
+  }
+  // 경광등(공통, 2026-12-02): 설비 윗면 뒤쪽 오른쪽, 설비 높이 위로 400 — 기둥 220 + 함체 40 + 녹·황·적 각 40 + 덮개 20
+  if (e.tower !== false){
+    const tx = Math.max(0, L - 130), ty = Math.max(0, W - 130), WH = 0xE6E8EA;
+    add(tx + 15, ty + 15, H, 30, 30, 220, WH); add(tx, ty, H + 220, 60, 60, 40, WH);
+    [0x2E9E4F, 0xF2B705, 0xD0021B].forEach((c, i) => add(tx, ty, H + 260 + i*40, 60, 60, 40, c));
+    add(tx, ty, H + 380, 60, 60, 20, WH);
   }
   return P;
 }
@@ -2987,12 +2991,12 @@ $('eqBody').addEventListener('click', e => { const tr0 = e.target.closest('[data
 document.querySelector('[data-eq="shape"]').innerHTML = SHAPES.map(x => `<option>${x}</option>`).join('');
 function eqEdit(e){
   eqCur = e ? {...e} : null; if (!eqCur) return;
-  document.querySelectorAll('[data-eq]').forEach(el => { const k = el.dataset.eq; el.value = eqCur[k] ?? (el.type==='color' ? '#5B6B82' : ''); });
+  document.querySelectorAll('[data-eq]').forEach(el => { const k = el.dataset.eq; if (el.type==='checkbox'){ el.checked = eqCur[k] !== false; return; } el.value = eqCur[k] ?? (el.type==='color' ? '#5B6B82' : ''); });
   $('eqTitle').textContent = eqCur.id ? tr('설비 사양') : tr('새 설비');
   $('eqMeta').textContent = eqCur.id ? `${eqCur.updated_by || '-'} · ${kst(eqCur.updated_at)}` : tr('저장 전');
   renderEquip(); eqPrev();
 }
-$('eqForm').addEventListener('input', e => { const k = e.target.dataset.eq; if (!k || !eqCur) return; eqCur[k] = ['L','W','H','kg','clear'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value; eqPrev(); });
+$('eqForm').addEventListener('input', e => { const k = e.target.dataset.eq; if (!k || !eqCur) return; if (e.target.type==='checkbox'){ eqCur[k] = e.target.checked; eqPrev(); return; } eqCur[k] = ['L','W','H','kg','clear'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value; eqPrev(); });
 $('eqForm').addEventListener('change', e => { const k = e.target.dataset.eq; if (k==='shape' && eqCur){ eqCur.shape = e.target.value; eqPrev(); } });
 $('eqNew').onclick = () => eqEdit({name:'', maker:'', model:'', shape:'상자', L:1000, W:1000, H:1500, kg:0, clear:500, color:'#5B6B82', color2:'#E8E6DF', note:''});
 $('eqCopy').onclick = () => { if (!eqCur) return; const c = {...eqCur}; delete c.id; c.model = (c.model || '') + ' (복사)'; eqEdit(c); flash('복사했습니다 — 모델을 고친 뒤 저장하세요'); };
@@ -3002,7 +3006,7 @@ $('eqSave').onclick = async () => {
   if (EQUIP.some(q => q.id!==eqCur.id && normNm(q.name)===normNm(eqCur.name) && normNm(q.model)===normNm(eqCur.model))){ flash('같은 설비명·모델이 이미 있습니다'); return; }
   if (!(eqCur.L > 0 && eqCur.W > 0 && eqCur.H > 0)){ flash('가로·깊이·높이를 넣으세요'); return; }
   const now = new Date().toISOString();
-  const body = {name:eqCur.name, maker:eqCur.maker || null, model:eqCur.model || null, l:Math.round(eqCur.L), w:Math.round(eqCur.W), h:Math.round(eqCur.H), kg:eqCur.kg || 0, clear:Math.round(eqCur.clear || 0), shape:eqCur.shape || '상자', color:eqCur.color, color2:eqCur.color2, note:eqCur.note || null, updated_by:USER || null, updated_at:now};
+  const body = {name:eqCur.name, maker:eqCur.maker || null, model:eqCur.model || null, l:Math.round(eqCur.L), w:Math.round(eqCur.W), h:Math.round(eqCur.H), kg:eqCur.kg || 0, clear:Math.round(eqCur.clear || 0), shape:eqCur.shape || '상자', tower:eqCur.tower !== false, color:eqCur.color, color2:eqCur.color2, note:eqCur.note || null, updated_by:USER || null, updated_at:now};
   const res = eqCur.id ? await sb.from('space_equip').update(body).eq('id', eqCur.id).select('*').single() : await sb.from('space_equip').insert({...body, created_by:USER || null, created_at:now, sort:EQUIP.length + 1}).select('*').single();
   if (res.error){ alert('저장하지 못했습니다.\n' + res.error.message); return; }
   await loadEquip(); eqEdit(EQUIP.find(q => q.id===res.data.id) || res.data); flash('저장했습니다');
