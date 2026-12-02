@@ -135,6 +135,11 @@ body:not(.app-line) #linePane{display:none!important}
 .vbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:space-between;margin-bottom:6px}
 .hint{font-size:11.5px;color:var(--text-sub)}
 .pane{display:none}
+/* 도면 전체화면(다시 누르면 원래대로) */
+#drawCol.fs{position:fixed;inset:0;z-index:55;background:#fff;padding:10px 12px;overflow:auto}
+#drawCol.fs #view3d{height:calc(100vh - 110px)}
+#drawCol.fs .fig{max-height:none}
+body.drawfs{overflow:hidden}
 .pane.on{display:block}
 #view3d{position:relative;width:100%;height:clamp(560px,calc(100vh - 250px),860px);background:#F3F5F8;border:1px solid var(--line-lt);touch-action:none;overflow:hidden;user-select:none}
 #view3d canvas{display:block;position:absolute;left:0;top:0}
@@ -325,7 +330,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
   <details class="alert" id="alertBox"><summary id="alertSum"></summary><ul id="issues"></ul></details>
 
   <div class="main">
-    <div>
+    <div id="drawCol">
       <div class="vbar" id="vbar">
         <div class="btns">
           <div class="seg" id="tabs">
@@ -341,6 +346,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <button class="btn" id="bUndo" data-perm="v">되돌리기</button>
           <button class="btn" id="bAdd" data-perm="v">+ 추가</button>
           <button class="btn" id="bPin" data-perm="v">고정 (P)</button>
+          <button class="btn" id="bGrpSel" data-perm="v" title="고른 설비와 같은 라인(묶음)의 설비를 모두 선택 — Shift+클릭으로 한 대씩 더하거나 뺄 수 있음, Esc로 해제">라인 전체 선택</button>
         </div>
         <div class="seg" id="v3views">
           <button class="btn sm on" data-view="iso" data-perm="v">입체</button>
@@ -365,6 +371,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
             </div>
             <button class="btn sm on" id="bDims" data-perm="v">치수</button>
             <button class="btn sm" id="bEqBox" data-perm="v" title="설비를 상세 모양 대신 외형 크기 사각형으로만 표시">설비 외형만</button>
+            <button class="btn sm" id="bFull" data-perm="v" title="도면을 화면 전체로 — 다시 누르거나 Esc로 원래대로">전체화면</button>
           </div>
           <div class="v3tip" id="v3tip">끌기: 회전 · 오른쪽 끌기: 이동 · 휠: 확대/축소 · 짐을 끌면 바닥을 따라 이동(입체·위 시점)</div>
         </div>
@@ -1213,7 +1220,7 @@ function buildPieces(keepAll){
   for (const q of ps){
     const o = prev.get(q.id);
     if (o && o.item === q.item && ((o.lx === q.lx && o.wy === q.wy) || (o.lx === q.wy && o.wy === q.lx)))
-      Object.assign(q, {x:o.x, y:o.y, z:o.z || 0, lx:o.lx, wy:o.wy, placed:true, pin:!!o.pin});
+      Object.assign(q, {x:o.x, y:o.y, z:o.z || 0, lx:o.lx, wy:o.wy, placed:true, pin:!!o.pin, ...(o.grp ? {grp:o.grp} : {}), ...(o.r ? {r:o.r} : {})});
   }
   S.pieces = ps;
 }
@@ -1308,7 +1315,7 @@ function layoutPallet(pinned){
 }
 // 설비 간 필요 간격 = max(공통 간격, 두 설비 각각의 작업 여유)
 const clrOf = p => { const e = equipOf(S.items[p.item]); return e ? (Number(e.clear) || 0) : 0; };
-const gapPair = (a, b) => Math.max(S.space.site.gap, clrOf(a), clrOf(b));
+const gapPair = (a, b) => (a.grp && a.grp===b.grp) ? 0 : Math.max(S.space.site.gap, clrOf(a), clrOf(b));
 function layoutSite(pinned){
   const {L, W} = S.space, G = S.space.site.gap, Wc = S.space.site.wall;
   const placed = pinned.slice();
@@ -1633,10 +1640,13 @@ function selItem(){
   if (sel.kind==='p'){ const p = selPiece(); return p ? p.item : null; }
   return null;
 }
-const isSelPiece = p => !!(sel && sel.kind==='p' && sel.id===p.id);
+let multi = new Set();   // 여러 대 선택(Shift+클릭 · 라인 전체 선택)
+const isSelPiece = p => !!(sel && sel.kind==='p' && sel.id===p.id) || multi.has(p.id);
+const grpPieces = () => multi.size ? S.pieces.filter(q => multi.has(q.id)) : (selPiece() ? [selPiece()] : []);
+function toggleMulti(id){ const cur = selPiece(); if (cur && !multi.size) multi.add(cur.id); if (multi.has(id)) multi.delete(id); else multi.add(id); sel = {kind:'p', id}; renderAll(); }
 const isSelItem = i => selItem() === i;
-function selectPiece(id, fromView){ sel = {kind:'p', id}; scrollToSel = !!fromView; renderAll(); }
-function selectItem(i){ sel = {kind:'i', item:i}; renderAll(); }
+function selectPiece(id, fromView){ if (!multi.has(id)) multi.clear(); sel = {kind:'p', id}; scrollToSel = !!fromView; renderAll(); }
+function selectItem(i, add){ if (add){ S.pieces.filter(q => q.item===i).forEach(q => multi.add(q.id)); const p0 = S.pieces.find(q => q.item===i); if (p0){ sel = {kind:'p', id:p0.id}; renderAll(); return; } } else multi.clear(); sel = {kind:'i', item:i}; renderAll(); }
 
 /* ---------- 플래너 리스트 (오른쪽) ---------- */
 const LCOLS = [
@@ -1664,11 +1674,11 @@ function renderList(){
   let order = S.items.map((_, i) => i);
   if (lSortKey) order.sort((a,b) => { const va = lSortVal(a, lSortKey), vb = lSortVal(b, lSortKey);
     const r = (typeof va==='number' && typeof vb==='number') ? va - vb : String(va).localeCompare(String(vb), 'ko'); return lSortAsc ? r : -r; });
-  const si = selItem();
+  const si = selItem(), mItems = new Set(S.pieces.filter(q => multi.has(q.id)).map(q => q.item));
   $('ltbody').innerHTML = order.map(i => {
     const it = S.items[i]; const c = colorOf(it); const pc = placeOf(i);
     const full = pc.all && pc.on===pc.all;
-    return `<tr data-li="${i}" class="${si===i?'on':''}"><td><span class="no" style="background:${c.c};color:${c.tx}">${i+1}</span></td>` +
+    return `<tr data-li="${i}" class="${si===i || mItems.has(i) ? 'on' : ''}"><td><span class="no" style="background:${c.c};color:${c.tx}">${i+1}</span></td>` +
       `<td class="l no-i18n" title="${esc(it.name)}">${esc(it.name)}</td>` +
       (MODE()==='pallet' ? (() => { const pi = palInfo(it); return `<td class="n">${fmt(it.qty)}</td><td class="n${pi.ok?'':' bad'}">${pi.ok ? fmt(pi.perPal) : '불가'}</td><td class="n">${pi.ok ? fmt(pi.pallets) : '-'}</td>`; })()
         : `<td class="n">${fmt(it.L)}×${fmt(it.W)}×${fmt(it.H)}</td><td class="n">${fmt(it.qty)}</td>`) +
@@ -1686,7 +1696,7 @@ $('lthead').addEventListener('click', e => {
   if (lSortKey === key) lSortAsc = !lSortAsc; else { lSortKey = key; lSortAsc = true; }
   renderListHead(); renderList();
 });
-$('ltbody').addEventListener('click', e => { const row = e.target.closest('tr[data-li]'); if (row) selectItem(+row.dataset.li); });
+$('ltbody').addEventListener('click', e => { const row = e.target.closest('tr[data-li]'); if (row) selectItem(+row.dataset.li, e.shiftKey); });
 
 /* ---------- 선택 품목 (오른쪽 아래) ---------- */
 function renderDetail(){
@@ -1869,6 +1879,8 @@ function snapXY(o, nx, ny, thr, riders){
   return [Math.round(nx), Math.round(ny)];
 }
 const ridersOf = p => p.placed ? S.pieces.filter(r => r!==p && r.placed && r.z >= p.z + p.h - 1 && inside(r, p)).map(r => ({r, rx:r.x-p.x, ry:r.y-p.y})) : [];
+// 선택 묶음(여러 대)은 같이 움직임 — 놓인 것만
+const groupRiders = p => (multi.size > 1 && multi.has(p.id) && p.placed) ? S.pieces.filter(r => r!==p && multi.has(r.id) && r.placed).map(r => ({r, rx:r.x-p.x, ry:r.y-p.y})) : [];
 function finishDrag(d){
   const o = d.obj;
   if (d.kind==='h'){ if (d.moved){ hist.push(d.start); if (hist.length > 40) hist.shift(); } return; }
@@ -1892,10 +1904,13 @@ svg.addEventListener('pointerdown', e => {
   if (!gp && !gf){ sel = null; renderAll(); return; }
   const q = pt(e);
   if (gp){
-    const p = S.pieces.find(x => x.id===gp.dataset.p); sel = {kind:'p', id:p.id}; scrollToSel = true;
-    if (p.pin){ renderAll(); return; }
+    const p = S.pieces.find(x => x.id===gp.dataset.p);
+    if (e.shiftKey){ toggleMulti(p.id); return; }
+    if (!multi.has(p.id)) multi.clear();
+    sel = {kind:'p', id:p.id}; scrollToSel = true;
+    if (p.pin || (multi.size > 1 && grpPieces().some(q => q.pin))){ renderAll(); return; }
     const ox = p.placed ? p.x : p.tx, oy = p.placed ? p.y : geo.trayTop + p.ty;
-    drag = {kind:'p', obj:p, dx:q.x-ox, dy:q.y-oy, riders:ridersOf(p), moved:false, start:snap()};
+    drag = {kind:'p', obj:p, dx:q.x-ox, dy:q.y-oy, riders:ridersOf(p).concat(groupRiders(p)), moved:false, start:snap()};
     if (!p.placed){ p.placed = true; p.x = ox; p.y = oy; p.fromTray = true; }
   } else {
     const f = S.fixed.find(x => x.id===gf.dataset.f); sel = {kind:'f', id:f.id};
@@ -1926,24 +1941,36 @@ svg.addEventListener('dblclick', e => { if (e.target.closest('[data-p]')) rotate
 
 function selObj(){ return sel && sel.kind==='p' ? selPiece() : sel && sel.kind==='f' ? S.fixed.find(q => q.id===sel.id) : null; }
 function togglePin(){
+  if (multi.size > 1){ const gs = grpPieces().filter(q => q.placed); if (!gs.length) return flash('미배치 짐은 고정할 수 없습니다'); pushHist(); const on = !gs[0].pin; gs.forEach(q => { q.pin = on; }); flash(on ? `${gs.length}${tr('대를 고정했습니다')}` : '고정을 풀었습니다'); renderAll(); return; }
   const o = selObj(); if (!o) return flash('고정할 짐을 먼저 선택하세요');
   if (sel.kind==='p' && !o.placed) return flash('미배치 짐은 고정할 수 없습니다');
   pushHist(); o.pin = !o.pin; flash(o.pin ? '고정했습니다 — 자동 배치를 다시 해도 이 위치를 유지합니다' : '고정을 풀었습니다'); renderAll();
 }
 const pinnedMsg = () => flash('고정된 짐입니다 — [고정 해제] 후 옮기세요');
 function rotateSel(){
-  const p = selPiece(); if (!p) return flash('회전할 짐을 먼저 선택하세요');
-  if (p.pin) return pinnedMsg();
+  const gs = grpPieces(); if (!gs.length) return flash('회전할 짐을 먼저 선택하세요');
+  if (gs.some(q => q.pin)) return pinnedMsg();
   pushHist();
-  const cx = p.x + p.lx/2, cy = p.y + p.wy/2; [p.lx, p.wy] = [p.wy, p.lx];
-  if (p.placed){ p.x = Math.round(cx - p.lx/2); p.y = Math.round(cy - p.wy/2); }
+  const pl = gs.filter(q => q.placed);
+  const gx = pl.length ? (Math.min(...pl.map(q => q.x)) + Math.max(...pl.map(q => q.x + q.lx)))/2 : 0, gy = pl.length ? (Math.min(...pl.map(q => q.y)) + Math.max(...pl.map(q => q.y + q.wy)))/2 : 0;
+  for (const p of gs){   // 시계 방향 90° (묶음은 묶음 가운데를 기준으로 함께 돎)
+    const cx = p.x + p.lx/2, cy = p.y + p.wy/2; [p.lx, p.wy] = [p.wy, p.lx]; p.r = ((p.r || 0) + 1) % 4;
+    if (!p.placed) continue;
+    const nx = gs.length > 1 ? gx - (cy - gy) : cx, ny = gs.length > 1 ? gy + (cx - gx) : cy;
+    p.x = Math.round(nx - p.lx/2); p.y = Math.round(ny - p.wy/2);
+  }
+  if (gs.length > 1 && pl.length){   // 묶음이 돌아서 공간 밖으로 나가면 안으로 밀어 넣음
+    const {L, W} = S.space, x0 = Math.min(...pl.map(q => q.x)), x1 = Math.max(...pl.map(q => q.x + q.lx)), y0 = Math.min(...pl.map(q => q.y)), y1 = Math.max(...pl.map(q => q.y + q.wy));
+    const dx = x0 < 0 ? -x0 : x1 > L ? Math.max(-x0, L - x1) : 0, dy = y0 < 0 ? -y0 : y1 > W ? Math.max(-y0, W - y1) : 0;
+    if (dx || dy) pl.forEach(q => { q.x += dx; q.y += dy; });
+  }
   renderAll();
 }
 function unplaceSel(){
   if (sel && sel.kind==='f') return delFixed();
-  const p = selPiece(); if (!p) return flash('뺄 짐을 먼저 선택하세요');
-  if (p.pin) return pinnedMsg();
-  pushHist(); p.placed = false; renderAll();
+  const gs = grpPieces(); if (!gs.length) return flash('뺄 짐을 먼저 선택하세요');
+  if (gs.some(q => q.pin)) return pinnedMsg();
+  pushHist(); gs.forEach(q => { q.placed = false; }); renderAll();
 }
 function delFixed(){
   const f0 = S.fixed.find(f => f.id===sel.id); if (isRO(f0)) return roMsg();
@@ -1951,7 +1978,7 @@ function delFixed(){
   pushHist(); S.fixed = S.fixed.filter(f => f.id!==sel.id); sel = null; renderAll();
 }
 document.addEventListener('keydown', e => {
-  if (e.key==='Escape'){ closeModal(); return; }
+  if (e.key==='Escape'){ closeModal(); if ($('drawCol').classList.contains('fs')){ setDrawFs(false); return; } if (multi.size){ multi.clear(); renderAll(); } return; }
   if (e.target.matches('input,textarea,select')) return;
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); return; }
   if (!sel) return;
@@ -1961,7 +1988,8 @@ document.addEventListener('keydown', e => {
   else if (e.key.startsWith('Arrow')){
     const o = sel.kind==='p' ? selPiece() : sel.kind==='f' ? S.fixed.find(q=>q.id===sel.id) : null;
     if (!o || o.placed===false) return; e.preventDefault(); if (o.pin) return pinnedMsg(); if (sel.kind==='f' && isRO(o)) return roMsg(); const d = e.shiftKey ? 100 : 10; pushHist();
-    if (e.key==='ArrowLeft') o.x -= d; if (e.key==='ArrowRight') o.x += d; if (e.key==='ArrowUp') o.y -= d; if (e.key==='ArrowDown') o.y += d;
+    const mv = sel.kind==='p' && multi.size > 1 ? grpPieces().filter(q => q.placed && !q.pin) : [o];
+    for (const q of mv){ if (e.key==='ArrowLeft') q.x -= d; if (e.key==='ArrowRight') q.x += d; if (e.key==='ArrowUp') q.y -= d; if (e.key==='ArrowDown') q.y += d; }
     if (sel.kind==='f') wallSnap(o);
     renderAll();
   }
@@ -2058,6 +2086,19 @@ $('bFillSel').onclick = () => {
   flash(`${n0 - n1}개를 빈자리에 넣었습니다` + (n1 ? ` — 자리가 없어 ${n1}개는 대기열에 남음` : ''));
 };
 $('bTrayAll').onclick = () => { pushHist(); S.pieces.forEach(p => { if (!p.pin) p.placed = false; }); sel = null; renderAll(); flash('고정한 짐을 뺀 나머지를 모두 대기열로 뺐습니다'); };
+$('bGrpSel').onclick = () => {
+  const p = selPiece(); if (!p) return flash('라인의 설비 하나를 먼저 고르세요');
+  const ln = it => { const m = /^(.*) #\d+/.exec((it && it.note) || ''); return m ? m[1] : null; };
+  const key = ln(S.items[p.item]);
+  const gs = p.grp ? S.pieces.filter(q => q.grp===p.grp) : key ? S.pieces.filter(q => ln(S.items[q.item])===key) : [p];
+  multi = new Set(gs.map(q => q.id)); renderAll(); flash(`${gs.length}${tr('대를 선택했습니다 — 끌면 함께 움직이고 [회전]은 묶음째 돕니다')}`);
+};
+function setDrawFs(on){
+  $('drawCol').classList.toggle('fs', on); document.body.classList.toggle('drawfs', on);
+  $('bFull').classList.toggle('on', on); $('bFull').textContent = tr(on ? '원래대로' : '전체화면');
+  if (tab==='plan') renderPlan(); if (window.V3) V3.schedule();
+}
+$('bFull').onclick = () => setDrawFs(!$('drawCol').classList.contains('fs'));
 $('bRot').onclick = rotateSel; $('bUnplace').onclick = unplaceSel; $('bUndo').onclick = undo; $('bPin').onclick = () => togglePin();
 
 $('modeSeg').addEventListener('click', e => {
@@ -2138,7 +2179,7 @@ $('bEqAdd').onclick = async () => {
   const lnames = lineNames();
   modal(`<h3>설비·라인 불러오기</h3>
     <h4 style="margin:2px 0 6px;font-size:13px">라인 통째로 (공정 순서대로)</h4>
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><select id="eqaLine" class="no-i18n">${lnames.map(n => `<option>${esc(n)}</option>`).join('')}</select><button class="btn pri" id="bEqaLine" data-perm="v">라인 불러오기</button><span class="note" id="eqaLineMsg"></span></div>
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><select id="eqaLine" class="no-i18n">${lnames.map(n => `<option>${esc(n)}</option>`).join('')}</select><button class="btn pri" id="bEqaLine" data-perm="v">라인 불러오기</button><label style="display:flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="eqaRow" checked style="width:auto"> 한 줄로 이어서 놓기</label><span class="note" id="eqaLineMsg"></span></div>
     <h4 style="margin:2px 0 6px;font-size:13px">설비 한 대씩</h4><p class="note" style="margin-bottom:8px">설비명을 고르면 그 설비의 모델 및 규격만 나옵니다. 추가하면 도면 아래 대기열에 나열됩니다.</p>
     <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;max-width:560px">
       <span>설비명</span><select id="eqaName" class="no-i18n">${names.map(n => `<option>${esc(n)}</option>`).join('')}</select>
@@ -2163,15 +2204,33 @@ function eqaAdd(){
   renderHead(); renderTable(); renderListHead(); renderAll();
   $('eqaMsg').textContent = `${e.name} ${e.model || ''} ${q}${tr('대 추가')}`; flash(`${e.name} ${e.model || ''} ${q}${tr('대를 대기열에 추가했습니다')}`);
 }
+// 라인을 공정 순서대로 콘베어끼리 맞붙여 한 줄로 놓음(기판 중심선 맞춤), 묶음 번호(grp)를 붙이고 선택
+function placeRow(ps, lr){
+  if (!ps.length) return false;
+  const seq = ps.slice().sort((a, b) => a.item - b.item); if (lr) seq.reverse();
+  const T = seq.reduce((a, q) => a + q.lx, 0), Wm = Math.max(...seq.map(q => q.wy)), {L, W} = S.space, m = (S.space.site && S.space.site.wall) || 300, G = (S.space.site && S.space.site.gap) || 500;
+  const placed = S.pieces.filter(q => q.placed && !ps.includes(q)), blk = BLK();
+  const free = c => !placed.some(q => rectDist(c, q) < G - 0.5 || ov(c, q)) && !blk.some(f => ov(c, f));
+  for (let y = m; y + Wm <= W - m; y += 250) for (let x = m; x + T <= L - m; x += 250){
+    if (!free({x, y, lx:T, wy:Wm})) continue;
+    const gid = 'g' + Date.now().toString(36); let cx = x;
+    for (const q of seq){ q.x = cx; q.y = Math.round(y + (Wm - q.wy)/2); q.placed = true; q.grp = gid; cx += q.lx; }
+    multi = new Set(seq.map(q => q.id)); sel = {kind:'p', id:seq[0].id};
+    return true;
+  }
+  return false;
+}
 function eqaLine(){
   const ln = $('eqaLine').value, rows = LINES.filter(r => r.line===ln).sort((a, b) => a.seq - b.seq);
-  const miss = [];
+  const miss = [], i0 = S.items.length, asRow = $('eqaRow') && $('eqaRow').checked, lr = rows.some(r => r.flow==='LR');
   rows.forEach(r => { const e = EQUIP.find(q => q.id===r.equip_id); if (!e){ miss.push(`${r.name} ${r.model || ''}`); return; }
     const cv = equipConv(e, r); if (r.flow==='LR') cv.flip = true; if (r.opt && r.opt.rearTray) cv.rearTray = true; S.items.push(Object.assign(toItem([e.name, e.model || '', '완제품', e.L + cv.cin + cv.cout, e.W, e.H, 1, 1, e.kg || 0, 1, 'N', 'Y', '', `${ln} #${r.seq}${r.note ? ' · ' + r.note : ''}`]), cv)); });
   pushHist(); if (MANUAL()) buildPieces(true); else { buildPieces(); autoLayout(); } dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
+  const placedRow = asRow ? placeRow(S.pieces.filter(q => q.item >= i0), lr) : false;
   renderHead(); renderTable(); renderListHead(); renderAll();
   $('eqaLineMsg').textContent = `${ln} ${rows.length - miss.length}${tr('대 추가')}`;
-  flash(`${ln} ${rows.length - miss.length}${tr('대를 대기열에 추가했습니다')}`);
+  if (asRow) flash(placedRow ? `${ln} — ${tr('한 줄로 놓았습니다. 끌면 라인째 움직입니다')}` : tr('한 줄로 놓을 빈 곳이 없어 대기열에 두었습니다'));
+  else flash(`${ln} ${rows.length - miss.length}${tr('대를 대기열에 추가했습니다')}`);
   if (miss.length) alert('설비 사양에 없는 설비는 빼고 올렸습니다:\n' + miss.join(', '));
 }
 let pasteMiss = [];
@@ -2250,7 +2309,7 @@ $('modalBox').addEventListener('click', e => {
 
 /* ---------- 저장 · 불러오기 (Supabase space_plan) ---------- */
 const kst = iso => { if (!iso) return ''; const d = new Date(iso); const p = n => String(n).padStart(2,'0'); return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
-function packPieces(){ return S.pieces.map(({id,item,lx,wy,h,cnt,x,y,placed,pals,pin}) => ({id,item,lx,wy,h,cnt,x,y,placed, ...(pals?{pals}:{}), ...(pin?{pin:true}:{})})); }
+function packPieces(){ return S.pieces.map(({id,item,lx,wy,h,cnt,x,y,placed,pals,pin,grp,r}) => ({id,item,lx,wy,h,cnt,x,y,placed, ...(pals?{pals}:{}), ...(pin?{pin:true}:{}), ...(grp?{grp}:{}), ...(r?{r}:{})})); }
 async function savePlan(){
   S.name = $('planName').value.trim();
   if (!S.name){ flash('건명을 먼저 입력하세요'); $('planName').focus(); return; }
@@ -2558,10 +2617,12 @@ window.V3 = (function(){
       if (eq && eqBox){   // 설비 외형만: 배치 크기(본체+콘베어) 사각형, 설비 커버 색
         addBox(x*MM, z*MM, y*MM, p.lx*MM, uh, p.wy*MM, mat(hx(it.color || eq.color), tray ? {transparent:true, opacity:0.8} : undefined), e, {kind:'p', id:p.id});
       } else if (eq){
-        const rot = Math.abs(p.lx - it.L) > 1 && Math.abs(p.lx - it.W) <= 1;   // 90° 돌려 놓음
-        const Lr = rot ? p.wy : p.lx, Wr = rot ? p.lx : p.wy;
+        // 회전: p.r(시계 방향 90° 횟수). 예전 저장 건은 가로·세로가 바뀌었으면 90°로 봄
+        const k = p.r != null ? ((p.r % 4) + 4) % 4 : (Math.abs(p.lx - it.L) > 1 && Math.abs(p.lx - it.W) <= 1 ? 3 : 0);
+        const Lr = k % 2 ? p.wy : p.lx, Wr = k % 2 ? p.lx : p.wy, th = -k*Math.PI/2, cs = Math.round(Math.cos(th)), sn = Math.round(Math.sin(th));
         const eg = equipGroup({...eq, color:it.color || eq.color}, Lr, Wr, it.H, itemConv(it), {fade:tray ? 0.8 : 0});
-        if (rot){ eg.rotation.y = Math.PI/2; eg.position.set(x*MM, z*MM, (y + Lr)*MM); } else eg.position.set(x*MM, z*MM, y*MM);
+        const cxs = [[0, 0], [Lr, 0], [0, Wr], [Lr, Wr]].map(([a, b]) => [a*cs + b*sn, -a*sn + b*cs]);
+        eg.rotation.y = th; eg.position.set((x - Math.min(...cxs.map(c => c[0])))*MM, z*MM, (y - Math.min(...cxs.map(c => c[1])))*MM);
         eg.traverse(o => { if (o.isMesh){ o.userData = {kind:'p', id:p.id}; pickable.push(o); } });
         world.add(eg);
         if (ps || pi || p.bad){ const w = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(p.lx*MM + 0.04, it.H*MM + 0.04, p.wy*MM + 0.04)), p.bad ? edgeBad : edgeSel); w.position.set((x + p.lx/2)*MM, z*MM + it.H*MM/2, (y + p.wy/2)*MM); world.add(w); }
@@ -2762,13 +2823,16 @@ window.V3 = (function(){
     down = {x:e.clientX, y:e.clientY, hit:h ? h.object.userData : null};
     if (!h || !canDrag()) return;
     const u = h.object.userData, fp = floorPt(e); if (!fp) return;
+    if (u.kind==='p' && e.shiftKey){ down = null; toggleMulti(u.id); return; }
+    if (u.kind==='p' && !multi.has(u.id)) multi.clear();
     const tgt = u.kind==='p' ? S.pieces.find(q => q.id===u.id) : S.fixed.find(q => q.id===u.id);
+    if (u.kind==='p' && multi.size > 1 && grpPieces().some(q => q.pin)) return;
     if (tgt && (tgt.pin || (u.kind==='f' && isRO(tgt)))){ if (u.kind==='f' && isRO(tgt)) roMsg(); return; }
     controls.enabled = false;
     if (u.kind==='p'){
       const p = S.pieces.find(q => q.id===u.id); if (!p) return;
       const ox = p.placed ? p.x : p.t3x, oy = p.placed ? p.y : p.t3y;
-      d3 = {kind:'p', obj:p, dx:fp.x-ox, dy:fp.y-oy, riders:ridersOf(p), moved:false, start:snap(), ox, oy};
+      d3 = {kind:'p', obj:p, dx:fp.x-ox, dy:fp.y-oy, riders:ridersOf(p).concat(groupRiders(p)), moved:false, start:snap(), ox, oy};
     } else {
       const f = S.fixed.find(q => q.id===u.id); if (!f) return;
       d3 = {kind:'f', obj:f, dx:fp.x-f.x, dy:fp.y-f.y, riders:[], moved:false, start:snap()};
