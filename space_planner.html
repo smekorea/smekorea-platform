@@ -2472,8 +2472,11 @@ function bldDraw(fit){
   const box = (x, y, z, sx, sy, sz, c, op, edge) => { const geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:op >= 1})); m.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M); g.add(m);
     if (edge != null){ const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:edge, transparent:true, opacity:.55})); e.position.copy(m.position); g.add(e); } };
   const {out, bl} = bldStack(); let maxX = 0, maxY = 0, maxZ = 0;
-  const top = {};
-  out.forEach(({f, z, bi}) => { const t = top[f.bldg]; if (!t || f.floor > t.f.floor) top[f.bldg] = {f, z, bi}; });
+  const top = {}, nTop = {};
+  out.forEach(({f, z, bi}) => { const t = top[f.bldg]; if (!t || f.floor > t.f.floor) top[f.bldg] = {f, z, bi}; if (!(f.space && f.space.rooftop)) nTop[f.bldg] = Math.max(nTop[f.bldg] || 0, f.floor); });
+  // 위층이 더 작으면(옥탑·셋백) 이 층 위에도 지붕 슬래브
+  const upper = f => out.find(o => o.f.bldg===f.bldg && o.f.floor===f.floor + 1);
+  const covered = f => { const u = upper(f); if (!u) return false; const a = u.f.space || {}, b = f.space || {}; return (a.L || 0) * (a.W || 0) >= (b.L || 0) * (b.W || 0); };
   for (const {f, z, bi} of out){
     if (bldHide.has(f.id)) continue;
     const sp = f.space || {}, ox = Number(sp.ox) || 0, oy = Number(sp.oy) || 0, L = sp.L || 0, Wd = sp.W || 0, H = sp.H || 4000;
@@ -2489,10 +2492,11 @@ function bldDraw(fit){
       else if (o.kind==='셔터') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 3000, o.color ? hx(o.color) : 0x9AA1AA, 0.95, null);
       else if (o.kind==='고정물') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 1800, o.color ? hx(o.color) : 0xC0966B, 0.9, null);
     }
-    bldR.labels.push({p:new THREE.Vector3((ox + L)*M + 0.8, (zz + H/2)*M, (oy + Wd/2)*M), t:`${f.bldg} ${f.floor}F · ${f.use || ''}`, id:f.id});
+    bldR.labels.push({p:new THREE.Vector3((ox + L)*M + 0.8, (zz + H/2)*M, (oy + Wd/2)*M), t:sp.rooftop ? `${f.bldg} ${tr('옥탑')}` : `${f.bldg} ${f.floor}F · ${f.use || ''}`, id:f.id});
     maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H);
     // 지붕: 맨 위층 위
     const t = top[f.bldg];
+    if (!(t && t.f.id===f.id) && !covered(f)) box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
     if (t && t.f.id===f.id){
       box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
       const ridge = Number(sp.ridge) || 0;
@@ -2502,7 +2506,7 @@ function bldDraw(fit){
         gm.rotation.y = Math.PI/2; gm.position.set(ox*M, (zz + H + 200)*M, (oy + Wd)*M); g.add(gm);
         const ge = new THREE.LineSegments(new THREE.EdgesGeometry(gg), new THREE.LineBasicMaterial({color:0x565C64, transparent:true, opacity:.5})); ge.rotation.copy(gm.rotation); ge.position.copy(gm.position); g.add(ge);
       }
-      bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, (zz + H + (ridge || 0) + 1500)*M, (oy + Wd/2)*M), t:`${f.bldg} (${t.f.floor}${tr('층')})`, b:true});
+      bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, (zz + H + (ridge || 0) + 1500)*M, (oy + Wd/2)*M), t:`${f.bldg} (${nTop[f.bldg] || t.f.floor}${tr('층')})`, b:true});
     }
   }
   const gp = new THREE.Mesh(new THREE.PlaneGeometry(maxX*M + 40, maxY*M + 40), new THREE.MeshLambertMaterial({color:0xDDE2E8})); gp.rotation.x = -Math.PI/2; gp.position.set(maxX*M/2, -0.01, maxY*M/2); g.add(gp);
