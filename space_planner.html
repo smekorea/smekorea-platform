@@ -2441,6 +2441,7 @@ $('modalBox').addEventListener('click', async e => {
 
 /* 건물 전체 보기: 동별 위치(space.ox·oy)와 층 높이를 쌓아 3D로 */
 let bldR = null, bldHide = new Set();
+// 동별 색 구분 없이 같은 색 (2026-12-02 상무님 요청)
 const BCOL = ['#2C6BB0', '#2E8B57', '#7C5AA6', '#B5832B', '#B3261E', '#3A8F8F'];
 function bldInit(){
   if (bldR || !window.THREE) return;
@@ -2474,6 +2475,20 @@ function bldDraw(fit){
   const M = 0.001, gap = Number($('bldGap').value) || 0, showIn = $('bldIn').checked, SLAB = 180;
   const box = (x, y, z, sx, sy, sz, c, op, edge) => { const geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:op >= 1})); m.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M); g.add(m);
     if (edge != null){ const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:edge, transparent:true, opacity:.55})); e.position.copy(m.position); g.add(e); } };
+  // 창문: 어두운 창틀 + 밝은 유리 + 창살(위 큰 유리 / 아래 여닫이 칸 2개, 커튼월은 격자)
+  const win = (x, y, z, sx, sy, sz, gc, panels) => {
+    const along = sx >= sy, len = along ? sx : sy, dep = along ? sy : sx, FR = 70, fc = 0x5A6068;
+    const part = (a, b, w, zz0, h, c, op) => along ? box(x + a, y + (dep - b)/2, zz0, w, b, h, c, op, null) : box(x + (dep - b)/2, y + a, zz0, b, w, h, c, op, null);
+    part(FR, Math.max(20, dep*0.25), len - FR*2, z + FR, sz - FR*2, gc, 0.42);                       // 유리
+    part(0, dep + 40, len, z, FR, fc, 1); part(0, dep + 40, len, z + sz - FR, FR, fc, 1);             // 아래·위 틀
+    part(0, dep + 40, FR, z, sz, fc, 1); part(len - FR, dep + 40, FR, z, sz, fc, 1);                  // 좌·우 틀
+    if (panels > 0){ for (let i = 1; i < panels; i++) part(len*i/panels - 30, dep + 40, 60, z, sz, fc, 1); return; }   // 폴딩도어: 세로 칸만
+    const tall = sz > 2200, tz = z + sz * (tall ? 0.5 : 0.3);                                         // 일반 창: 아래 30% 여닫이 칸
+    part(0, dep + 40, len, tz, 50, fc, 1);                                                            // 가로 창살
+    const nLow = tall ? Math.max(2, Math.round(len / 800)) : Math.max(2, Math.round(len / 1100)), nUp = tall ? nLow : Math.max(1, Math.round(len / 2400));
+    for (let i = 1; i < nLow; i++) part(len*i/nLow - 25, dep + 40, 50, z, tz - z, fc, 1);
+    for (let i = 1; i < nUp; i++) part(len*i/nUp - 25, dep + 40, 50, tz, z + sz - tz, fc, 1);
+  };
   const {out, bl} = bldStack(); let maxX = 0, maxY = 0, maxZ = 0;
   const top = {}, nTop = {};
   out.forEach(({f, z, bi}) => { const t = top[f.bldg]; if (!t || f.floor > t.f.floor) top[f.bldg] = {f, z, bi}; if (!(f.space && f.space.rooftop)) nTop[f.bldg] = Math.max(nTop[f.bldg] || 0, f.floor); });
@@ -2483,14 +2498,15 @@ function bldDraw(fit){
   for (const {f, z, bi} of out){
     if (bldHide.has(f.id)) continue;
     const sp = f.space || {}, ox = Number(sp.ox) || 0, oy = Number(sp.oy) || 0, L = sp.L || 0, Wd = sp.W || 0, H = sp.H || 4000;
-    const zz = z + (f.floor - 1) * gap, c = hx(BCOL[bi % BCOL.length]);
+    const zz = z + (f.floor - 1) * gap, c = hx(BCOL[0]);
     box(ox, oy, zz, L, Wd, SLAB, 0xD3D9E1, 1, 0x8B95A5);
     box(ox, oy, zz + SLAB, L, Wd, H - SLAB, c, 0.10, c);
     if (showIn) for (const o of (f.fixed || [])){
       const oh = Number(o.oh) || 0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, 0x6B7585, 1, null);
       else if (o.kind==='방' || o.kind==='벽') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.kind==='벽' ? 0x8B95A5 : 0xB8C0CC, 0.55, 0x565C64);
-      else if (o.kind==='창문') box(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0x4A90D9, 0.85, null);
+      else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC);
+      else if (o.kind==='문' && Number(o.panels) > 0) win(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 2400, 0xDDF0FC, Number(o.panels));
       else if (o.kind==='문') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 2100, o.color ? hx(o.color) : 0xC9A24A, 0.95, null);
       else if (o.kind==='셔터') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 3000, o.color ? hx(o.color) : 0x9AA1AA, 0.95, null);
       else if (o.kind==='고정물') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 1800, o.color ? hx(o.color) : 0xC0966B, 0.9, null);
