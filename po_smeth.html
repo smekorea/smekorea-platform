@@ -218,7 +218,7 @@
     </div>
     <div class="row2">
       <div class="field"><label><span data-i18n="운송구분">운송구분</span> <span class="req">*</span></label>
-        <select id="m-mode"><option value="" data-i18n="선택">선택</option><option value="VSSL" data-i18n="🚢 VSSL (15일)">🚢 VSSL (15일)</option><option value="AIR" data-i18n="✈ AIR (3일)">✈ AIR (3일)</option></select></div>
+        <select id="m-mode"><option value="" data-i18n="선택">선택</option><option value="VSL" data-i18n="🚢 VSL (15일)">🚢 VSL (15일)</option><option value="AIR" data-i18n="✈ AIR (3일)">✈ AIR (3일)</option></select></div>
       <div class="field"><label data-i18n="비고">비고</label><input type="text" id="m-remark" placeholder="특이사항" data-i18n-ph="특이사항"></div>
     </div>
     <hr>
@@ -447,7 +447,7 @@ const I18N_GS_T = {
 "표준양식":{zh:"标准格式",en:"Standard Template"},
 "표준양식 다운로드":{zh:"下载标准格式",en:"Download Template"},
 "행":{zh:"行",en:" rows"},
-"🚢 VSSL (15일)":{zh:"🚢 VSSL（15天）",en:"🚢 VSSL (15 days)"},
+"🚢 VSL (15일)":{zh:"🚢 VSL（15天）",en:"🚢 VSL (15 days)"},
 "수량변경, PO취소 등":{zh:"数量变更、PO取消等",en:"e.g. qty change, PO cancellation"},
 "특이사항":{zh:"特殊事项",en:"Special notes"},
 "건":{zh:"件",en:""},
@@ -462,6 +462,10 @@ const I18N_GS_T = {
 "조회 결과가 없습니다":{zh:"查询结果为空",en:"No results found"},
 "Maker L/T(일)":{zh:"Maker L/T(天)",en:"Maker L/T(days)"},
 "⚠ Excel 파일만 지원됩니다":{zh:"⚠ 仅支持 Excel 文件",en:"⚠ Only Excel files are supported"},
+"⚠ 법인이 다른 PO 파일입니다":{zh:"⚠ 这是其他法人的 PO 文件",en:"⚠ This PO file belongs to another entity"},
+"파일 법인":{zh:"文件法人",en:"File entity"},
+"현재 화면":{zh:"当前画面",en:"Current screen"},
+"PO 허브에서 해당 법인 화면으로 이동해 올려주세요.":{zh:"请在 PO 中心进入对应法人画面后上传。",en:"Please upload it from that entity's screen in the PO hub."},
 "⚠ 표준양식이 아닙니다":{zh:"⚠ 不是标准格式",en:"⚠ Not the standard template"},
 "⚠ 파일 읽기 실패: ":{zh:"⚠ 文件读取失败: ",en:"⚠ Failed to read file: "},
 "조회 중...":{zh:"查询中...",en:"Searching..."},
@@ -603,11 +607,31 @@ async function parseFile(){
   reader.onload=async e=>{
     try{
       const wb=XLSX.read(e.target.result,{type:'array',cellDates:true});
-      const ws=wb.Sheets[wb.SheetNames.find(n=>n.includes('PO입력'))||wb.SheetNames[0]];
+      const _sn=wb.SheetNames.find(n=>n.includes('PO입력'))||wb.SheetNames[0];
+      const ws=wb.Sheets[_sn];
       const raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});
       let hdr=-1;
       for(let i=0;i<10;i++){if(raw[i]?.some(c=>String(c).includes('구분')||String(c).includes('법인구분'))){hdr=i;break;}}
       if(hdr<0){showToast(t('⚠ 표준양식이 아닙니다'),'error');return;}
+      // (V20261202-34) 법인 불일치 차단 — 파일명·시트명·법인구분 열 중 하나라도 다른 법인이면 업로드 중단
+      {
+        const _ENT_OK={GSMEIN:['GSMEIN'],SMETH:['SMETH','SMEGLOBAL'],SMEGLOBAL:['SMETH','SMEGLOBAL'],SMECN:['SMECN']};
+        const _LBL={GSMEIN:'GSMEIN',SMETH:'SMETH',SMEGLOBAL:'SMETH',SMECN:'SMECN'};
+        const _ok=_ENT_OK[ENTITY]||[ENTITY];
+        const _who=s=>{const u=String(s||'').trim().toUpperCase();return ['GSMEIN','SMETH','SMEGLOBAL','SMECN'].find(k=>u.startsWith(k))||'';};
+        let _bad='';
+        const _fe=_who(curFile.name); if(_fe&&!_ok.includes(_fe))_bad=_fe;
+        const _se=_who(_sn); if(!_bad&&_se&&!_ok.includes(_se))_bad=_se;
+        if(!_bad){
+          const _hr=(raw[hdr]||[]).map(x=>String(x||'').toLowerCase().replace(/[\s*.\/]/g,''));
+          let _ec=-1;for(const k of ['법인구분','법인','entity']){_ec=_hr.indexOf(k);if(_ec>=0)break;}
+          if(_ec>=0){for(const r of raw.slice(hdr+3)){const v=_who(r[_ec]);if(v&&!_ok.includes(v)){_bad=v;break;}}}
+        }
+        if(_bad){
+          alert(t('⚠ 법인이 다른 PO 파일입니다')+'\n\n'+t('파일 법인')+': '+_LBL[_bad]+'\n'+t('현재 화면')+': '+(_LBL[ENTITY]||ENTITY)+' PO\n\n'+t('PO 허브에서 해당 법인 화면으로 이동해 올려주세요.'));
+          clearFile();return;
+        }
+      }
       const m=curFile.name.match(/_PO_(\d{8})/);
       const fnDate=m?`${m[1].slice(0,4)}-${m[1].slice(4,6)}-${m[1].slice(6,8)}`:'';
       const _norm=x=>String(x||'').toLowerCase().replace(/[\s*.\/]/g,'');
@@ -628,7 +652,7 @@ async function parseFile(){
           date:fmtD(_gv(r,ci.date))||fnDate,pono:String(_gv(r,ci.pono)||'').trim(),lgpn:String(_gv(r,ci.lgpn)||'').trim(),
           mkpn:String(_gv(r,ci.mkpn)||'').trim(),erp:String(_gv(r,ci.erp)||'').trim(),desc:String(_gv(r,ci.desc)||'').trim(),
           spec:String(_gv(r,ci.spec)||'').trim(),maker:String(_gv(r,ci.maker)||'').trim(),qty:Math.round(Number(_gv(r,ci.qty))||0),
-          etd:fmtD(_gv(r,ci.etd)),eta:fmtD(_gv(r,ci.eta)),mode:String(_gv(r,ci.mode)||'').trim().toUpperCase(),
+          etd:fmtD(_gv(r,ci.etd)),eta:fmtD(_gv(r,ci.eta)),mode:String(_gv(r,ci.mode)||'').trim().toUpperCase().replace(/^VSSL$/,'VSL'),
           reason:'',remark:String(_gv(r,ci.remark)||'').trim()};
       });
       if(_modFound){showToast(t('⚠ 엑셀 업로드는 신규만 가능합니다. 수정·취소는 [PO 조회]에서 처리하세요'),'error');clearFile();return;}
@@ -652,7 +676,7 @@ function validate(r){
   if(!r.maker)e.push('Maker');
   if(!r.qty)e.push(t('수량'));
   if(!r.etd)e.push('ETD');
-  if(!['VSL','AIR'].includes(r.mode))e.push(t('운송'));
+  if(!['VSL','VSSL','AIR'].includes(r.mode))e.push(t('운송'));
   return e;
 }
 function renderPreview(){
@@ -661,7 +685,7 @@ function renderPreview(){
   document.getElementById('previewBody').innerHTML=curData.map(r=>{
     const errs=validate(r);if(errs.length)errTotal++;
     const tc=r.type==='수정'?'b-mod':r.type==='취소'?'b-can':'b-new';
-    const mb=r.type==='취소'?'—':r.mode==='AIR'?`<span class="badge b-air">AIR</span>`:`<span class="badge b-vssl">VSSL</span>`;
+    const mb=r.type==='취소'?'—':r.mode==='AIR'?`<span class="badge b-air">AIR</span>`:`<span class="badge b-vssl">VSL</span>`;
     const sb=errs.length?`<span class="badge b-err">⚠${errs.join(',')}</span>`:`<span class="badge b-ok">✓OK</span>`;
     const ltInfo=classifyLeadTime(r.maker,r.etd,today);
     let ltBadge='—';
