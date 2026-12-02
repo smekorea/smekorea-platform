@@ -1468,10 +1468,60 @@ function guessWall(f){ const {L, W} = S.space; if (f.y <= 1) return '북'; if (f
 // 수정 금지: 배치 검토에서는 건물 기준에서 온 요소, 건물 기준에서는 잠긴 층
 const isRO = f => !!f && (APP==='review' ? !!(S.space.baseId && !f.local) : APP==='floor' ? !!(curFloor && curFloor.locked) : false);
 const roMsg = () => flash(APP==='review' ? '건물 기준에서 온 요소입니다 — [건물 기준] 탭에서 고치세요' : '잠긴 층입니다 — [잠금]을 풀고 고치세요');
-// 배치 점검용 고정요소: 창문은 바닥을 막지 않음, 문은 안쪽 1m를 비워 둠
+// ---------- 방 = 파티션(2026-12-03): 위가 뚫린 판넬 벽 + 개방형 출입구 ----------
+// f.roof 천장 있음(예전처럼 상자) / f.pt 판넬 두께(기본 50) / f.oh 벽 높이(0=천장까지) / f.ents=[{side:'북'|'남'|'서'|'동'(내부 좌표), pos:면 시작 끝에서 거리, w:폭, clr:앞 비움}]
+const isPartition = f => f && f.kind==='방' && !f.roof;
+function roomSegs(f, L, W){   // 판넬 조각(평면 사각형) — 건물 바깥벽에 붙은 면은 건물 벽을 씀
+  const t = Math.max(20, Number(f.pt) || 50), E = 2, out = [];
+  const sides = [['북', f.x, f.y, f.lx, true, f.y <= E], ['남', f.x, f.y + f.wy - t, f.lx, true, f.y + f.wy >= W - E], ['서', f.x, f.y, f.wy, false, f.x <= E], ['동', f.x + f.lx - t, f.y, f.wy, false, f.x + f.lx >= L - E]];
+  for (const [sd, x0, y0, len, hz, ext] of sides){
+    if (ext) continue;
+    const ops = (f.ents || []).filter(e => e.side===sd).map(e => [Math.max(0, Number(e.pos) || 0), Math.min(len, (Number(e.pos) || 0) + (Number(e.w) || 800))]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+    let a = 0; const segs = [];
+    for (const [o0, o1] of ops){ if (o0 > a) segs.push([a, o0]); a = Math.max(a, o1); }
+    if (a < len) segs.push([a, len]);
+    for (const [s0, s1] of segs) if (s1 - s0 > 1) out.push(hz ? {x:x0 + s0, y:y0, lx:s1 - s0, wy:t} : {x:x0, y:y0 + s0, lx:t, wy:s1 - s0});
+  }
+  return out;
+}
+function roomEntZones(f){   // 출입구 앞 비움(방 바깥쪽)
+  return (f.ents || []).map(e => { const D = Number(e.clr) || 800, p = Number(e.pos) || 0, w = Number(e.w) || 800;
+    return e.side==='서' ? {x:f.x - D, y:f.y + p, lx:D, wy:w} : e.side==='동' ? {x:f.x + f.lx, y:f.y + p, lx:D, wy:w} : e.side==='북' ? {x:f.x + p, y:f.y - D, lx:w, wy:D} : {x:f.x + p, y:f.y + f.wy, lx:w, wy:D}; });
+}
+const ROOM_SIDES = ['북', '남', '서', '동'], sideScr = sd => ({북:'위', 남:'아래', 서:'왼쪽', 동:'오른쪽'})[sd];
+function roomDetail(f){
+  let h = `<label class="f">판넬 두께 (mm)<input data-fx="pt" type="number" value="${Math.round(Number(f.pt) || 50)}"></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:6px;margin-top:18px"><input type="checkbox" data-froof="1" style="width:auto"${f.roof ? ' checked' : ''}> 천장 있음 (위가 막힌 방)</label>`;
+  if (f.roof) return h;
+  h += `<div style="grid-column:1/-1;margin-top:4px;padding-top:6px;border-top:1px dashed var(--line-lt)"><b style="font-size:12px;color:var(--point)">출입구 (문 없이 뚫린 곳)</b> <span class="note">면의 시작 끝(위·아래 면은 왼쪽 끝, 왼쪽·오른쪽 면은 위쪽 끝)에서 거리</span>`;
+  (f.ents || []).forEach((e, i) => { h += `<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr auto;gap:4px;align-items:end;margin-top:4px">
+    <label class="f">면<select data-fent="${i}:side">${ROOM_SIDES.map(sd => `<option value="${sd}"${sd===e.side ? ' selected' : ''}>${dirTxt(sd)} (평면 ${sideScr(sd)})</option>`).join('')}</select></label>
+    <label class="f">위치<input data-fent="${i}:pos" type="number" value="${Math.round(Number(e.pos) || 0)}"></label>
+    <label class="f">폭<input data-fent="${i}:w" type="number" value="${Math.round(Number(e.w) || 800)}"></label>
+    <label class="f">앞 비움<input data-fent="${i}:clr" type="number" value="${Math.round(Number(e.clr) || 800)}"></label>
+    <button class="btn sm" data-fentdel="${i}" data-perm="v" title="출입구 삭제">×</button></div>`; });
+  return h + `<div class="btns" style="margin-top:6px"><button class="btn sm" data-act="fentadd" data-perm="v">+ 출입구</button></div></div>`;
+}
+// 평면: 출입구 자리는 테두리를 지우고(흰 선) 안쪽 화살표, 앞 비움은 옅은 노랑 점선
+function roomPlan(f, fs){
+  if (!isPartition(f) || !(f.ents || []).length) return '';
+  let o = '';
+  for (const e of f.ents){
+    const p = Number(e.pos) || 0, w = Number(e.w) || 800, ns = e.side==='북' || e.side==='남';
+    const x1 = ns ? f.x + p : (e.side==='서' ? f.x : f.x + f.lx), y1 = ns ? (e.side==='북' ? f.y : f.y + f.wy) : f.y + p, x2 = ns ? x1 + w : x1, y2 = ns ? y1 : y1 + w;
+    const mx = (x1 + x2)/2, my = (y1 + y2)/2, d = Math.min(w*0.6, 600), ix = e.side==='서' ? d : e.side==='동' ? -d : 0, iy = e.side==='북' ? d : e.side==='남' ? -d : 0;
+    o += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#FFFFFF" stroke-width="${fs(7)}"/><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#2E7D4F" stroke-width="${fs(1.2)}" stroke-dasharray="${fs(3)} ${fs(3)}"/>`;
+    o += `<line x1="${mx - ix*0.2}" y1="${my - iy*0.2}" x2="${mx + ix}" y2="${my + iy}" stroke="#2E7D4F" stroke-width="${fs(2)}" marker-end="url(#elArrG)"/>`;
+  }
+  for (const z of roomEntZones(f)) o += `<rect x="${z.x}" y="${z.y}" width="${z.lx}" height="${z.wy}" fill="rgba(242,209,107,.25)" stroke="#E0A800" stroke-dasharray="${fs(3)} ${fs(3)}" stroke-width="${fs(0.8)}"/>`;
+  return `<defs><marker id="elArrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2E7D4F"/></marker></defs>` + o;
+}
+function roomFaceDefault(f){ const {L, W} = S.space, dx = (L/2 - (f.x + f.lx/2)) / L, dy = (W/2 - (f.y + f.wy/2)) / W; return Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? '서' : '동') : (dy < 0 ? '북' : '남'); }
+// 배치 점검용 고정요소: 창문은 바닥을 막지 않음, 문은 안쪽 1m를 비워 둠, 출입구가 있는 파티션 방은 판넬과 출입구 앞만(안에는 랙 등을 놓을 수 있음), 출입구 없는 방은 통째로
 function BLK(){
   const {L, W} = S.space;
-  return S.fixed.filter(f => f.kind!=='창문').map(f => {
+  return S.fixed.filter(f => f.kind!=='창문').flatMap(f => {
+    if (isPartition(f) && (f.ents || []).length) return [...roomSegs(f, L, W).map(q => ({...f, ...q})), ...roomEntZones(f).map(q => ({...f, ...q, entZone:true}))];
     if (f.kind!=='문' && f.kind!=='셔터') return f;
     const DZ = Number(f.clr) || (f.kind==='셔터' ? 2000 : 1000);
     const side = f.wall || (f.lx >= f.wy ? (f.y + f.wy/2 < W/2 ? '북' : '남') : (f.x + f.lx/2 < L/2 ? '서' : '동'));
@@ -1872,7 +1922,7 @@ function renderPlan(){
         `<text x="${f.x + f.lx/2}" y="${f.y + f.wy/2}" font-size="${fs(9.5)}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${fs(3)}">${esc(f.name||f.kind)}</text></g>`);
       continue;
     }
-    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><${f.sym==='round' ? `ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}"` : `rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}"`} fill="${s ? '#F7D774' : f.color || (f.kind==='벽' ? '#8B95A5' : f.kind==='고정물' ? '#D9B48F' : 'url(#hatch)')}" stroke="${s?'#E0A800':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>` + elSym(f.sym, f.x, f.y, f.lx, f.wy, fs(1)) +(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
+    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><${f.sym==='round' ? `ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}"` : `rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}"`} fill="${s ? '#F7D774' : f.color || (f.kind==='벽' ? '#8B95A5' : f.kind==='고정물' ? '#D9B48F' : 'url(#hatch)')}" stroke="${s?'#E0A800':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>` + elSym(f.sym, f.x, f.y, f.lx, f.wy, fs(1)) + roomPlan(f, fs) +(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
       label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
   }
   if (MODE()==='pallet'){
@@ -2097,6 +2147,7 @@ function renderDetail(){
       ${OPEN_KINDS.includes(f.kind) ? elDetail(f) : ''}
       ${f.kind==='고정물' ? `<label class="f">높이 (mm, 0=천장까지)<input data-fx="oh" type="number" value="${Math.round(f.oh ?? 1800)}"></label>` : ''}
       ${f.kind==='방' || f.kind==='벽' ? `<label class="f">벽 높이 (mm, 0=천장까지)<input data-fx="oh" type="number" value="${Math.round(Number(f.oh) || 0)}"></label>` : ''}
+      ${f.kind==='방' ? roomDetail(f) : ''}
       ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label>` : ''}</div>
       <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
       ${f.kind==='문' || f.kind==='셔터' ? '<p class="note" style="margin-top:6px">문·셔터 안쪽(앞 비움)은 비워 두는 구역으로 점검합니다. 평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>' : '<p class="note" style="margin-top:6px">평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>'}
@@ -2161,7 +2212,7 @@ $('detailBox').addEventListener('change', e => {
   const fx = e.target.dataset.fx, ik = e.target.dataset.ik;
   if (fx && sel && sel.kind==='f'){
     const f = S.fixed.find(q => q.id===sel.id); if (isRO(f)) return roMsg(); pushHist();
-    f[fx] = ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : ['sill','oh','clr'].includes(fx) ? Math.max(0, Number(e.target.value)||0) : e.target.value;
+    f[fx] = ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : ['sill','oh','clr','pt'].includes(fx) ? Math.max(0, Number(e.target.value)||0) : e.target.value;
     if (fx==='wall'){ if (!f.wall) delete f.wall; wallSnap(f); }
     else wallSnap(f);
     if (fx==='kind' || fx==='wall'){ renderAll(); renderDetail(); return; }
@@ -2700,6 +2751,20 @@ $('detailBox').addEventListener('change', e => {
   if (w==='on'){ if (e.target.value==='1'){ f.ws = {n:Number(f.panels) || (f.kind==='창문' ? 2 : 1), op:Number(f.panels) ? 'fold' : f.kind==='셔터' ? 'roll' : f.kind==='창문' ? 'slide' : 'case', glass:f.kind==='창문' || Number(f.panels) > 0, dir:'h'}; delete f.panels; } else delete f.ws; renderAll(); renderDetail(); return; }
   f.ws = f.ws || {}; f.ws[w] = w==='n' || w==='fw' ? Math.max(0, Number(e.target.value) || 0) : w==='glass' ? e.target.value==='1' : e.target.value;
   renderAll();
+});
+$('detailBox').addEventListener('change', e => {
+  const fe = e.target.dataset.fent, fr = e.target.dataset.froof; if ((!fe && !fr) || !sel || sel.kind!=='f') return;
+  const f = S.fixed.find(q => q.id===sel.id); if (!f || isRO(f)) return roMsg(); pushHist();
+  if (fr){ if (e.target.checked) f.roof = true; else delete f.roof; renderAll(); renderDetail(); return; }
+  const [i, k] = fe.split(':'), en = (f.ents || [])[Number(i)]; if (!en) return;
+  en[k] = k==='side' ? e.target.value : Math.max(0, Number(e.target.value) || 0); renderAll(); if (k==='side') renderDetail();
+});
+$('detailBox').addEventListener('click', e => {
+  const del = e.target.dataset.fentdel, add = e.target.dataset.act==='fentadd'; if ((del == null && !add) || !sel || sel.kind!=='f') return;
+  const f = S.fixed.find(q => q.id===sel.id); if (!f || isRO(f)) return roMsg(); pushHist();
+  if (add){ const sd = roomFaceDefault(f), len = sd==='북' || sd==='남' ? f.lx : f.wy; f.ents = [...(f.ents || []), {side:sd, pos:Math.max(0, Math.round((len - 800)/2)), w:800, clr:800}]; }
+  else f.ents.splice(Number(del), 1);
+  renderAll(); renderDetail();
 });
 $('detailBox').addEventListener('change', e => {
   if (!e.target.dataset.fth || !sel || sel.kind!=='f') return;
@@ -3273,6 +3338,14 @@ window.V3 = (function(){
       }
       const hgt = f.kind==='방' || f.kind==='벽' ? (Number(f.oh) > 0 ? Math.min(H, Number(f.oh)*MM) : H) : f.kind==='기둥' ? H : f.kind==='설비' ? H*0.6 : f.kind==='고정물' ? (f.oh===0 ? H : Math.min(H, (Number(f.oh) || 1800)*MM)) : 0.012;
       const s = sel && sel.kind==='f' && sel.id===f.id;
+      if (isPartition(f)){   // 파티션: 판넬 벽만, 위는 뚫림 + 바닥 영역 옅게 + 출입구 앞 비움
+        const pm = s ? mat(0xF2B705, {transparent:true, opacity:0.75}) : mat(f.color ? parseInt(f.color.slice(1), 16) : 0xC9D1DC, {transparent:true, opacity:0.62});
+        for (const q of roomSegs(f, S.space.L, S.space.W)) addBox(q.x*MM, 0, q.y*MM, q.lx*MM, hgt, q.wy*MM, pm, s ? edgeSel : edgeN, {kind:'f', id:f.id});
+        plane(f.lx*MM, f.wy*MM, (f.x + f.lx/2)*MM, 0.004, (f.y + f.wy/2)*MM, new THREE.MeshBasicMaterial({color:s ? 0xF2B705 : 0xB8C0CC, transparent:true, opacity:s ? 0.3 : 0.18, depthWrite:false, side:THREE.DoubleSide}));
+        for (const z of roomEntZones(f)) plane(z.lx*MM, z.wy*MM, (z.x + z.lx/2)*MM, 0.005, (z.y + z.wy/2)*MM, new THREE.MeshBasicMaterial({color:0xF2D16B, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide}));
+        anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
+        continue;
+      }
       // 선택하면 전체를 진한 노랑으로(2026-12-03 상무님: 노란 테두리만으로는 잘 안 보임)
       addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, s ? mat(0xF2B705, {transparent:true, opacity:f.kind==='방' ? 0.55 : 0.85}) : mat(f.color ? parseInt(f.color.slice(1), 16) : f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : f.kind==='벽' ? 0x8B95A5 : f.kind==='고정물' ? 0xC0966B : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
       if (f.pin){ const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), mat(0xC8001E)); s1.position.set((f.x+f.lx/2)*MM, hgt + 0.3, (f.y+f.wy/2)*MM); world.add(s1); line([[(f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM],[(f.x+f.lx/2)*MM, hgt+0.28, (f.y+f.wy/2)*MM]], 0x1E2225); }
@@ -3990,6 +4063,7 @@ function bldDraw(fit){
     if (showIn) for (const o of (f.fixed || [])){
       const oh = Number(o.oh) || 0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.color ? hx(o.color) : 0x6B7585, 1, null);
+      else if (isPartition(o)){ const hh = Number(o.oh) > 0 ? Math.min(H - SLAB, Number(o.oh)) : H - SLAB; for (const q of roomSegs(o, L, Wd)) box(ox + q.x, oy + q.y, zz + SLAB, q.lx, q.wy, hh, o.color ? hx(o.color) : 0xB8C0CC, 0.6, 0x565C64); }
       else if (o.kind==='방' || o.kind==='벽') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, Number(o.oh) > 0 ? Math.min(H - SLAB, Number(o.oh)) : H - SLAB, o.color ? hx(o.color) : o.kind==='벽' ? 0x8B95A5 : 0xB8C0CC, 0.55, 0x565C64);
       else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC, 0, o.type, o.ws, o.fc);
       else if (o.ws && (o.kind==='문' || o.kind==='셔터')) win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || (o.kind==='셔터' ? 3000 : 2100), o.color ? hx(o.color) : o.ws.glass===false ? (o.kind==='셔터' ? 0x9AA1AA : 0xC9A24A) : 0xDDF0FC, 0, null, o.ws, o.fc);
