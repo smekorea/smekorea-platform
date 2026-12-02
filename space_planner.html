@@ -408,7 +408,8 @@ body.el-armed #svg{cursor:crosshair}
           <button class="btn" id="bTrayAll" data-perm="v" data-ro="1" title="고정한 짐을 뺀 나머지를 모두 대기열로 뺍니다">모두 대기열로</button>
           <button class="btn" id="bRot" data-perm="v" data-ro="1">회전 (R)</button>
           <button class="btn" id="bUnplace" data-perm="v" data-ro="1">빼기</button>
-          <button class="btn" id="bUndo" data-perm="v">되돌리기</button>
+          <button class="btn" id="bUndo" data-perm="v" title="Ctrl+Z">되돌리기</button>
+          <button class="btn" id="bRedo" data-perm="v" title="Ctrl+Y">다시 실행</button>
           <button class="btn" id="bAdd" data-perm="v">+ 추가</button>
           <button class="btn" id="bPin" data-perm="v">고정 (P)</button>
           <button class="btn" id="bGrpSel" data-perm="v" title="고른 설비와 같은 라인(묶음)의 설비를 모두 선택 — Shift+클릭으로 한 대씩 더하거나 뺄 수 있음, Esc로 해제">라인 전체 선택</button>
@@ -2099,7 +2100,7 @@ function renderDetail(){
       ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label>` : ''}</div>
       <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
       ${f.kind==='문' || f.kind==='셔터' ? '<p class="note" style="margin-top:6px">문·셔터 안쪽(앞 비움)은 비워 두는 구역으로 점검합니다. 평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>' : '<p class="note" style="margin-top:6px">평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>'}
-      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
+      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="fdup" data-perm="v" title="Ctrl+D (Ctrl+C → Ctrl+V)">복사</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
     return;
   }
   const i = selItem();
@@ -2143,13 +2144,13 @@ function renderDetail(){
       <dt>상단 높이</dt><dd>${fmt(p.z+p.h)} / ${fmt(Math.min(stackH(), S.space.H || 1e9))} mm${Number(S.space.beam) > 0 ? ' (' + esc(tr('보 아래')) + ')' : ''}</dd>
       <dt>상태</dt><dd style="color:${p.bad?'var(--st-danger)':'var(--st-ok)'}">${p.bad?esc(p.bad):(p.placed?'정상':'미배치')}${p.pin?' · 고정':''}</dd></dl>`;
   }
-  html += `<div class="btns" style="margin-top:8px">${p?`<button class="btn sm${p.pin?' pri':''}" data-act="pin" data-perm="v">${p.pin?'고정 해제':'고정'}</button><button class="btn sm" data-act="rot" data-perm="v">회전</button><button class="btn sm" data-act="out" data-perm="v">빼기</button>`:''}<button class="btn sm" data-act="idel" data-perm="d">품목 삭제</button></div>`;
+  html += `<div class="btns" style="margin-top:8px">${p?`<button class="btn sm${p.pin?' pri':''}" data-act="pin" data-perm="v">${p.pin?'고정 해제':'고정'}</button><button class="btn sm" data-act="rot" data-perm="v">회전</button><button class="btn sm" data-act="out" data-perm="v">빼기</button>${MODE()==='site' && p.placed ? `<button class="btn sm" data-act="pdup" data-perm="v" title="Ctrl+D (Ctrl+C → Ctrl+V)">복사</button>` : ''}`:''}<button class="btn sm" data-act="idel" data-perm="d">품목 삭제</button></div>`;
   box.innerHTML = html;
   if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply(box);
 }
 $('detailBox').addEventListener('click', e => {
   const a = e.target.dataset.act;
-  if (a==='rot') rotateSel(); if (a==='out') unplaceSel(); if (a==='fdel') delFixed(); if (a==='pin') togglePin();
+  if (a==='rot') rotateSel(); if (a==='out') unplaceSel(); if (a==='fdel') delFixed(); if (a==='pin') togglePin(); if (a==='fdup' || a==='pdup') dupSel();
   if (a==='idel'){ const i = selItem(); if (i != null) deleteItem(i); }
   if (a==='toeq'){ const i = selItem(); if (i != null){ const it = S.items[i]; switchApp('equip'); eqEdit({name:it.name, model:it.spec || '', L:it.L, W:it.W, H:it.H, kg:it.kg, clear:500, shape:'상자', color:'#5B6B82', color2:'#E8E6DF'}); } }
   if (a==='cdef'){ const i = selItem(); if (i != null){ pushHist(); delete S.items[i].color; renderTable(); renderAll(); } }
@@ -2262,9 +2263,47 @@ $('fig').addEventListener('pointermove', e => { if (!pzPan) return; e.stopPropag
 function fullRender(){ lSortKey = null; pzReset(); renderSpace(); renderHead(); renderTable(); renderListHead(); renderAll(); if (window.V3) V3.reset(); renderFloors(); }
 
 /* ---------- 되돌리기 ---------- */
-const snap = () => JSON.stringify({p:S.pieces, f:S.fixed});
-function pushHist(){ hist.push(snap()); if (hist.length > 40) hist.shift(); }
-function undo(){ const h = hist.pop(); if (!h) return flash('되돌릴 작업이 없습니다'); const o = JSON.parse(h); S.pieces = o.p; S.fixed = o.f; renderAll(); }
+const snap = withItems => JSON.stringify(withItems ? {p:S.pieces, f:S.fixed, i:S.items} : {p:S.pieces, f:S.fixed});
+function pushHist(withItems){ hist.push(snap(withItems)); if (hist.length > 40) hist.shift(); hist.redo = []; }   // 다시 실행 목록은 hist 배열에 붙여 둠(층·건을 바꿔 hist = []가 되면 같이 사라짐)
+function histApply(o){ S.pieces = o.p; S.fixed = o.f; if (o.i){ S.items = o.i; renderHead(); renderTable(); renderListHead(); } sel = sel && ((sel.kind==='f' && S.fixed.some(q => q.id===sel.id)) || (sel.kind==='p' && S.pieces.some(q => q.id===sel.id))) ? sel : null; multi.clear(); renderAll(); renderDetail(); }
+function undo(){ const h = hist.pop(); if (!h) return flash('되돌릴 작업이 없습니다'); const o = JSON.parse(h); (hist.redo = hist.redo || []).push(snap(!!o.i)); histApply(o); }
+function redo(){ const h = (hist.redo || []).pop(); if (!h) return flash('다시 실행할 작업이 없습니다'); const o = JSON.parse(h); hist.push(snap(!!o.i)); if (hist.length > 40) hist.shift(); histApply(o); }
+// ---------- 복사·붙여넣기 (2026-12-03): 고정요소(건물 기준)·짐/설비/랙(현장 설비) ----------
+let clip = null;
+function copySel(){
+  if (sel && sel.kind==='f'){ const f = S.fixed.find(q => q.id===sel.id); if (!f) return false; clip = {kind:'f', list:[JSON.parse(JSON.stringify(f))], n:0}; return true; }
+  const ps = grpPieces().filter(q => q.placed); if (!ps.length) return false;
+  if (MODE()!=='site') { flash('짐 복사는 현장 설비에서만 됩니다 — 목록 수량을 늘려 주세요'); return false; }
+  clip = {kind:'p', list:ps.map(q => ({...JSON.parse(JSON.stringify(q)), it:JSON.parse(JSON.stringify(S.items[q.item]))})), n:0}; return true;
+}
+function pasteClip(){
+  if (!clip) return flash('복사한 것이 없습니다 — 고른 뒤 Ctrl+C 또는 [복사]');
+  clip.n++; const k = clip.n;
+  if (clip.kind==='f'){
+    const f0 = clip.list[0]; if (APP==='review' || (curFloor && curFloor.locked && APP==='floor')) return roMsg();
+    const o = JSON.parse(JSON.stringify(f0)); o.id = 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4); delete o.pin; delete o.auto;
+    if (o.wall){ const ns = o.wall==='북' || o.wall==='남', len = ns ? o.lx : o.wy; if (ns) o.x += (len + 500) * k; else o.y += (len + 500) * k; }
+    else { o.x += 500 * k; o.y += 500 * k; }
+    o.x = Math.max(0, Math.min(S.space.L - o.lx, o.x)); o.y = Math.max(0, Math.min(S.space.W - o.wy, o.y));
+    pushHist(); S.fixed.push(o); wallSnap(o); sel = {kind:'f', id:o.id}; multi.clear(); renderAll(); renderDetail(); flash(`${o.name || o.kind} 복사했습니다 — 끌어서 옮기거나 숫자를 고치세요`); return;
+  }
+  // 짐·설비·랙: 같은 품목이면 수량 +1, 품목이 없어졌으면 새로 추가 — 원본 위치에서 500mm씩 비켜 놓음
+  pushHist(true); const ng = 'g' + Date.now().toString(36), add = [];
+  for (const c of clip.list){
+    let i = S.items.findIndex(it => it.name===c.it.name && (it.spec || '')===(c.it.spec || '') && it.L===c.it.L && it.W===c.it.W && it.H===c.it.H);
+    if (i < 0){ S.items.push({...c.it, qty:0}); i = S.items.length - 1; }
+    S.items[i].qty = (Number(S.items[i].qty) || 0) + 1; add.push({c, i});
+  }
+  buildPieces(true); dirtyItems = false;
+  const ids = [];
+  for (const {c, i} of add){
+    const p = S.pieces.filter(q => q.item===i && !q.placed).pop(); if (!p) continue;
+    Object.assign(p, {x:c.x + 500*k, y:c.y + 500*k, z:0, lx:c.lx, wy:c.wy, placed:true, ...(c.r != null ? {r:c.r} : {}), ...(c.grp ? {grp:ng} : {})}); ids.push(p.id);
+  }
+  multi = new Set(ids.length > 1 ? ids : []); sel = ids.length ? {kind:'p', id:ids[0]} : null;
+  renderHead(); renderTable(); renderListHead(); renderAll(); renderDetail(); flash(`${ids.length}${tr('개를 복사해 놓았습니다 — 끌어서 옮기세요')}`);
+}
+function dupSel(){ if (copySel()) pasteClip(); else if (!sel && !multi.size) flash('복사할 것을 먼저 고르세요'); }
 
 /* ---------- 평면(2D) 끌기 ---------- */
 const svg = $('svg');
@@ -2283,9 +2322,9 @@ const ridersOf = p => p.placed ? S.pieces.filter(r => r!==p && r.placed && r.z >
 const groupRiders = p => (multi.size > 1 && multi.has(p.id) && p.placed) ? S.pieces.filter(r => r!==p && multi.has(r.id) && r.placed).map(r => ({r, rx:r.x-p.x, ry:r.y-p.y})) : [];
 function finishDrag(d){
   const o = d.obj;
-  if (d.kind==='h'){ if (d.moved){ hist.push(d.start); if (hist.length > 40) hist.shift(); } return; }
+  if (d.kind==='h'){ if (d.moved){ hist.push(d.start); if (hist.length > 40) hist.shift(); hist.redo = []; } return; }
   if (d.moved){
-    hist.push(d.start); if (hist.length > 40) hist.shift();
+    hist.push(d.start); if (hist.length > 40) hist.shift(); hist.redo = [];
     if (d.kind==='p'){
       const cx = o.x + o.lx/2, cy = o.y + o.wy/2;
       if (!(cx > 0 && cx < S.space.L && cy > 0 && cy < S.space.W)){ o.placed = false; d.riders.forEach(x => x.r.placed = false); }
@@ -2389,7 +2428,11 @@ function delFixed(){
 document.addEventListener('keydown', e => {
   if (e.key==='Escape'){ if (elArmed){ elArmed = null; document.body.classList.remove('el-armed'); renderElBar(); flash('붙이기를 취소했습니다'); return; } closeModal(); if ($('drawCol').classList.contains('fs')){ setDrawFs(false); return; } if (multi.size){ multi.clear(); renderAll(); } return; }
   if (e.target.matches('input,textarea,select')) return;
-  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); return; }
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='d'){ if ($('shpEd').classList.contains('on') || $('modal').classList.contains('on')) return; e.preventDefault(); dupSel(); return; }
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='c' && (sel || multi.size) && !String(window.getSelection() || '')){ if ($('shpEd').classList.contains('on') || $('modal').classList.contains('on')) return; if (copySel()) flash('복사했습니다 — Ctrl+V로 붙여넣기'); return; }
+  if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='v' && clip){ if ($('shpEd').classList.contains('on') || $('modal').classList.contains('on')) return; e.preventDefault(); pasteClip(); return; }
   if (!sel && tab==='v3' && e.key.startsWith('Arrow') && window.V3 && V3.panKey && !$('shpEd').classList.contains('on') && !$('modal').classList.contains('on')){ e.preventDefault(); V3.panKey(e.key, e.shiftKey); return; }   // 3D: 아무것도 고르지 않았으면 방향키로 화면 이동(Shift = 크게)
   if (!sel) return;
   if (e.key==='r' || e.key==='R') rotateSel();
@@ -2701,7 +2744,7 @@ function setDrawFs(on){
   if (tab==='plan') renderPlan(); if (window.V3) V3.schedule();
 }
 $('bFull').onclick = () => setDrawFs(!$('drawCol').classList.contains('fs'));
-$('bRot').onclick = rotateSel; $('bUnplace').onclick = unplaceSel; $('bUndo').onclick = undo; $('bPin').onclick = () => togglePin();
+$('bRot').onclick = rotateSel; $('bUnplace').onclick = unplaceSel; $('bUndo').onclick = undo; $('bRedo').onclick = redo; $('bPin').onclick = () => togglePin();
 
 $('modeSeg').addEventListener('click', e => {
   const b = e.target.closest('[data-mode]'); if (!b || b.dataset.mode===MODE()) return;
