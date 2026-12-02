@@ -482,9 +482,11 @@ body.el-armed #svg{cursor:crosshair}
         <div class="setsec" id="siteSet">
           <h4>현장 설비 설정</h4>
           <div class="grid2">
-            <label class="f">설비 간 최소 간격 (mm)<input data-site="gap" type="number"></label>
+            <label class="f">라인과 라인 사이 간격 (mm)<input data-site="line" type="number"></label>
+            <label class="f">단독 설비 간 최소 간격 (mm)<input data-site="gap" type="number"></label>
             <label class="f">벽과의 최소 간격 (mm)<input data-site="wall" type="number"></label>
           </div>
+          <p class="note" style="margin-top:6px">같은 라인 안 설비는 콘베어로 붙으므로 간격 0으로 봅니다. 라인과 라인, 라인과 단독 설비 사이는 「라인과 라인 사이 간격」, 단독 설비끼리는 「단독 설비 간 최소 간격」과 설비 사양의 작업 여유 중 큰 값. 이보다 가까우면 빨간색으로 표시됩니다.</p>
           <p class="note" style="margin-top:6px">통로·금지구역은 [+ 고정요소]로 그려 넣으면 겹침을 점검합니다.</p>
         </div>
         </div>
@@ -1362,7 +1364,7 @@ function doorOK(it){
 /* ---------- 배치 모드 · 파렛트 환산 · 설비 간격 ---------- */
 const MODES = {container:'컨테이너 적재', pallet:'창고 파렛트', site:'현장 설비'};
 const PAL_DEF = {pl:1100, pw:1100, ph:150, maxH:1500, maxKg:1000, tiers:1, aisle:3000, wall:300, gap:100};
-const SITE_DEF = {gap:500, wall:300};
+const SITE_DEF = {gap:500, wall:300, line:1200};
 const WH_SPACE = {preset:'직접 입력 (현장·창고)', L:20000, W:10000, H:5000, dW:0, dH:0, kg:0};
 function normSpace(sp){
   sp.mode = MODES[sp.mode] ? sp.mode : 'container';
@@ -1583,9 +1585,11 @@ function layoutPallet(pinned){
     }
   }
 }
-// 설비 간 필요 간격 = max(공통 간격, 두 설비 각각의 작업 여유)
+// 설비 간 필요 간격 (2026-12-03 상무님): 같은 라인 = 0(콘베어로 붙음) / 라인이 걸리면 = 라인 간 간격 / 단독끼리 = max(단독 간격, 각 작업 여유)
 const clrOf = p => { const e = equipOf(S.items[p.item]); return e ? (Number(e.clear) || 0) : 0; };
-const gapPair = (a, b) => (a.grp && a.grp===b.grp) ? 0 : Math.max(S.space.site.gap, clrOf(a), clrOf(b));
+const lineKeyOf = p => { if (p.grp) return 'g:' + p.grp; const it = S.items[p.item], m = /^(.*) #\d+/.exec((it && it.note) || ''); return m ? 'n:' + m[1] : null; };
+const lineGap = () => { const v = Number(S.space.site.line); return Number.isFinite(v) && S.space.site.line !== '' ? v : SITE_DEF.line; };
+const gapPair = (a, b) => { const ka = lineKeyOf(a), kb = lineKeyOf(b); if (ka && ka===kb) return 0; if (ka || kb) return lineGap(); return Math.max(S.space.site.gap, clrOf(a), clrOf(b)); };
 function layoutSite(pinned){
   const {L, W} = S.space, G = S.space.site.gap, Wc = S.space.site.wall;
   const placed = pinned.slice();
@@ -1636,7 +1640,7 @@ function resolve(){
     for (const p of ps){
       if (p.bad) continue;
       const near = ps.filter(q => q !== p && !ov(p, q) && rectDist(p, q) < gapPair(p, q) - 0.5);
-      if (near.length){ const q = near.sort((a, b) => rectDist(p, a) - rectDist(p, b))[0]; p.bad = `간격 부족 (${fmt(rectDist(p, q))} / ${fmt(gapPair(p, q))} mm)`; }
+      if (near.length){ const q = near.sort((a, b) => rectDist(p, a) - rectDist(p, b))[0], ln = lineKeyOf(p) || lineKeyOf(q); p.bad = `${ln ? '라인 간격 부족' : '간격 부족'} (${fmt(rectDist(p, q))} / ${fmt(gapPair(p, q))} mm)`; }
       else if (Math.min(p.x, p.y, L - (p.x + p.lx), W - (p.y + p.wy)) < Wc - 0.5) p.bad = `벽 간격 부족 (${fmt(Wc)} mm 미만)`;
     }
   }
@@ -1703,7 +1707,7 @@ function renderKpis(m){
   } else if (mode==='site'){
     html = vcard + floorK +
       k('설비 배치', `${fmt(m.on)} / ${fmt(m.n)}`, '배치 / 전체', pct(m.on, m.n)) +
-      k('간격 위반', `${fmt(m.gapBad)}건`, `설비 ${fmt(S.space.site.gap)} · 벽 ${fmt(S.space.site.wall)} mm 기준`, null) +
+      k('간격 위반', `${fmt(m.gapBad)}건`, `라인 ${fmt(lineGap())} · 설비 ${fmt(S.space.site.gap)} · 벽 ${fmt(S.space.site.wall)} mm 기준`, null) +
       k('사용 길이', fmt(m.usedLen/1000,1)+'m', `전체 ${fmt(S.space.L/1000,1)}m`, null);
   } else {
     html = vcard + floorK +
@@ -1782,7 +1786,11 @@ function renderPlan(){
     if (S.pieces.length) for (const sl of g.slots) if (!S.pieces.some(p => p.placed && ov(sl, p))) svgAisle.push(`<rect x="${sl.x}" y="${sl.y}" width="${sl.lx}" height="${sl.wy}" fill="none" stroke="#98A0AB" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>`);
   }
   if (MODE()==='site'){
-    for (const p of S.pieces) if (p.placed){ const G2 = Math.max(S.space.site.gap, clrOf(p)) / 2; svgAisle.push(`<rect x="${p.x - G2}" y="${p.y - G2}" width="${p.lx + G2*2}" height="${p.wy + G2*2}" fill="none" stroke="${p.bad && /간격/.test(p.bad) ? '#B3261E' : '#2C6BB0'}" stroke-dasharray="${fs(5)} ${fs(4)}" stroke-width="${fs(1.2)}"/>`); }
+    const lg = new Map();   // 라인은 묶음 전체 둘레에 라인 간 간격의 절반, 단독 설비는 각각
+    for (const p of S.pieces) if (p.placed){ const k = lineKeyOf(p); if (k){ if (!lg.has(k)) lg.set(k, []); lg.get(k).push(p); continue; }
+      const G2 = Math.max(S.space.site.gap, clrOf(p)) / 2; svgAisle.push(`<rect x="${p.x - G2}" y="${p.y - G2}" width="${p.lx + G2*2}" height="${p.wy + G2*2}" fill="none" stroke="${p.bad && /간격/.test(p.bad) ? '#B3261E' : '#2C6BB0'}" stroke-dasharray="${fs(5)} ${fs(4)}" stroke-width="${fs(1.2)}"/>`); }
+    for (const ps of lg.values()){ const G2 = lineGap() / 2, x0 = Math.min(...ps.map(p => p.x)), y0 = Math.min(...ps.map(p => p.y)), x1 = Math.max(...ps.map(p => p.x + p.lx)), y1 = Math.max(...ps.map(p => p.y + p.wy)), bad = ps.some(p => p.bad && /간격/.test(p.bad));
+      svgAisle.push(`<rect x="${x0 - G2}" y="${y0 - G2}" width="${x1 - x0 + G2*2}" height="${y1 - y0 + G2*2}" fill="${bad ? 'rgba(179,38,30,.06)' : 'none'}" stroke="${bad ? '#B3261E' : '#2C6BB0'}" stroke-dasharray="${fs(6)} ${fs(4)}" stroke-width="${fs(bad ? 2.2 : 1.4)}"/>`); }
   }
   g.push(...svgAisle);
   // 축선 (도면 X·Y 번호)
