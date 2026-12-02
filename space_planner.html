@@ -482,6 +482,8 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <label class="f">무게 (kg)<input data-eq="kg" type="number"></label>
           <label class="f">작업 여유 (mm)<input data-eq="clear" type="number"></label>
           <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input data-eq="tower" type="checkbox" style="width:auto"> 경광등 (설비 위 400)</label>
+          <label class="f">투입 콘베어 (mm, 본체 밖)<input data-eqo="cin" type="number" min="0"></label>
+          <label class="f">배출 콘베어 (mm, 본체 밖)<input data-eqo="cout" type="number" min="0"></label>
           <label class="f">주 색상<input data-eq="color" type="color" style="height:30px;padding:0"></label>
           <label class="f">보조 색상<input data-eq="color2" type="color" style="height:30px;padding:0"></label>
           <label class="f" style="grid-column:1/-1">비고<input data-eq="note"></label>
@@ -670,7 +672,7 @@ function winParts(len, dep, sz, type, panels){
   for (let i = 1; i < nUp; i++) P.push([len*i/nUp - 25, fd, 50, tz, sz - tz, 'f']);
   return P;
 }
-const SHAPES = ['상자','마운터','컨베이어','리플로우','프린터','검사기','랙','작업대'];
+const SHAPES = ['상자','마운터','로더·언로더','진공 로더','스크린 프린터','AOI·SPI','게이트 콘베어','턴 콘베어','리플로우','NG 버퍼','라벨부착기','작업대(콘베어형)','컨베이어','프린터','검사기','랙','작업대'];
 const hx = c => parseInt(String(c || '#5B6B82').slice(1), 16);
 const normNm = v => String(v || '').trim().toLowerCase();
 // 설비 찾기: 규격(모델) 우선 → 「설비명 모델」 → 모델명 → 설비명(여러 모델이면 첫 번째)
@@ -679,65 +681,287 @@ function equipOf(it){
   if (s){ const m = EQUIP.filter(e => e.model && normNm(e.model)===s); if (m.length) return m.find(e => normNm(e.name)===n) || m[0]; }
   return EQUIP.find(e => normNm(`${e.name} ${e.model || ''}`)===n) || EQUIP.find(e => e.model && normNm(e.model)===n) || EQUIP.find(e => normNm(e.name)===n) || null;
 }
-// 모양 부품: [x(가로), y(깊이), z(높이), 가로, 깊이, 높이, 색, 투명도] — mm, 설비 왼쪽 앞 바닥 기준
-function equipParts(e, L, W, H){
-  const c1 = hx(e.color), c2 = hx(e.color2 || '#E8E6DF'), DK = 0x2A2E34, BL = 0x2F6FD0, P = [];
-  const add = (x, y, z, sx, sy, sz, c, op) => P.push([x, y, z, Math.max(1, sx), Math.max(1, sy), Math.max(1, sz), c, op || 1]);
+// 설비 모양 부품(2026-12-02 개편) — mm, 설비 왼쪽 앞 바닥 기준, x=0 투입 → x=L 배출, y=0 정면
+// 부품: {b:[x,y,z,sx,sy,sz], c, op, t:{t,fg}}  상자(글자는 정면)
+//       {p:[[a,z],...], ax:'y'|'x', o, d, c, op}  옆 단면 모양을 ax 방향으로 d만큼 밀어낸 것(ax='y'면 a=x, ax='x'면 a=y)
+//       {cy:[x,y,z], r, h, ax:'z'|'y'|'x', c}  원기둥
+// ex: {cin, cout} 투입·배출 콘베어(본체 밖으로 더한 길이, 품목 가로에 포함)
+function equipParts(e, L, W, H, ex){
+  const c1 = hx(e.color), c2 = hx(e.color2 || '#E8E6DF'), DK = 0x2A2E34, BL = 0x2F6FD0, P = [], o = e.opt || {};
+  const cin = Math.max(0, Number(ex && ex.cin) || 0), cout = Math.max(0, Number(ex && ex.cout) || 0);
+  const X0 = cin, LB = Math.max(100, L - cin - cout);          // 본체 시작·길이
+  const add = (x, y, z, sx, sy, sz, c, op, t) => P.push({b:[x, y, z, Math.max(1, sx), Math.max(1, sy), Math.max(1, sz)], c, op:op || 1, t});
+  const A = (x, y, z, sx, sy, sz, c, op, t) => add(X0 + x, y, z, sx, sy, sz, c, op, t);   // 본체 기준
+  const cyl = (x, y, z, r, h, c, ax) => P.push({cy:[X0 + x, y, z], r, h, c, ax:ax || 'z'});
+  const prism = (pts, ax, off, d, c, op) => P.push({p:pts, ax, o:off, d, c, op:op || 1});
+  const estop = (x, z, y) => { cyl(x, y == null ? -12 : y, z, 28, 30, 0xC8001E, 'y'); };
+  const feet = (pts) => pts.forEach(([x, y]) => A(x, y, 0, 40, 40, 60, 0x7A818A));
+  const sz = (v, base) => v * H / base;                          // 사진 기준 높이를 실제 높이로 비례
+  let towerAt = null;                                              // 경광등 위치 [x, y, z] (본체 기준)
+  // 투입·배출 콘베어(본체 밖)
+  const ghost = !!o.ghost;
+  if (cin > 0) add(0, W*0.3, 850, cin, W*0.4, 70, 0x9AA1AA, ghost ? 0.35 : 1);
+  if (cout > 0) add(L - cout, W*0.3, 850, cout, W*0.4, 70, 0x9AA1AA, ghost ? 0.35 : 1);
   switch (e.shape){
     case '마운터': {
-      const cd = W*0.2, bd = W - 2*cd;
-      add(L*0.03, cd, 0, L*0.94, bd, H*0.6, 0x3A3F47);
-      add(0, cd, H*0.6, L, bd, H*0.4, c2);
-      add(L*0.14, cd - 8, H*0.63, L*0.72, 10, H*0.3, DK); add(L*0.14, W - cd - 2, H*0.63, L*0.72, 10, H*0.3, DK);
-      add(L*0.14, cd + 60, H, L*0.72, bd - 120, 6, DK);
-      for (const y0 of [0, W - cd]){ add(L*0.1, y0, H*0.05, L*0.8, cd, H*0.55, c1); add(L*0.1, y0, H*0.6, L*0.8, cd, 20, DK); }
-      add(L*0.84, cd - 70, H*0.72, L*0.14, 60, H*0.16, BL);
+      const CD = W*0.175, y0 = CD, y1 = W - CD, WH = c1, BK = c2, SV = 0xB7BDC4, k = H/1444;
+      for (const x of [0, LB - 170]) A(x, y0 - 120, 60, 170, (y1 - y0) + 240, H - 60, WH);
+      A(170, y0, 60, LB - 340, y1 - y0, 820*k, BK);
+      A(170, y0 - 30, 880*k, LB - 340, (y1 - y0) + 60, 180*k, BK);
+      A(170, y0 + 150, 1060*k, LB - 340, (y1 - y0) - 300, H - 1060*k - 40, 0x2A2E34);
+      const zc = H - 400*k, mid = W/2;   // 윗 커버: 앞·뒤 곡면 반투명 아크릴
+      prism([[mid, zc], [y0 - 80, zc], [y0 - 80, zc + 200*k], [y0 + 120, H], [mid, H]], 'x', X0 + 150, LB - 300, 0x101317, 0.55);
+      prism([[mid, zc], [y1 + 80, zc], [y1 + 80, zc + 200*k], [y1 - 120, H], [mid, H]], 'x', X0 + 150, LB - 300, 0x101317, 0.55);
+      A(150, mid - 260, H - 12, LB - 300, 520, 14, WH);
+      A(LB/2 - 140, y0 - 90, 1000*k, 280, 6, 40, WH, 1, {t:'NPM', fg:'#1C1F24'});
+      for (const [yy, dir] of [[y0 - 40, -1], [y1, 1]]){
+        const n = Math.max(6, Math.floor((LB - 400)/40));
+        for (let i = 0; i < n; i++) A(200 + i*40, dir < 0 ? yy - 260 : yy, 820*k, 26, 300, 90, SV);
+        const cy = dir < 0 ? 20 : y1 + 40;
+        A(190, cy, 160, LB - 380, CD - 60, 30, SV); A(190, cy, 160, 30, CD - 60, 560*k, SV); A(LB - 220, cy, 160, 30, CD - 60, 560*k, SV);
+        for (const x of [220, LB - 260]) A(x, cy + 40, 0, 40, 40, 160, DK);
+        for (let i = 0; i < 4; i++) P.push({cy:[X0 + 330 + i*(LB - 660)/3, cy + (CD - 60)/2, 420*k], r:170*k, h:24, c:0xF4F4F4, ax:'x'});
+      }
+      // 조작부: 앞은 정면 오른쪽(x 작은 쪽), 뒤는 반대쪽 끝
+      for (const [px, py, rear] of [[0, y0 - 320, false], [LB - 260, y1 + 120, true]]){
+        A(px, py, 700*k, 260, 200, 560*k, WH);
+        const fy = rear ? py + 200 : py - 4;
+        A(px + 20, fy, 1300*k, 220, 30, 200*k, 0xE9EAEA); A(px + 30, rear ? fy + 30 : fy - 4, 1310*k, 200, 4, 160*k, 0x8FB3D9);
+        estop(px + 130, 820*k, rear ? py + 214 : py - 12);
+      }
+      towerAt = [90, y1 - 90, H];
+      break;
+    }
+    case '로더·언로더': {
+      const out = o.frame !== 'in', cv = Math.min(LB*0.6, Number(o.conv) || 0), R = LB - cv, FW = R*0.61, CW = R - FW;
+      const fx = out ? LB - FW : 0, cx = out ? (cv ? cv : 0) : FW, vx = out ? 0 : FW + CW;   // 프레임·캐비닛·콘베어 시작
+      const AL = c2, k = H/1170, ext = FW*(Number(o.lowExt) || 0), ux = out ? fx : fx + ext, UW = FW - ext;   // lowExt: 아래 선반이 위 틀보다 바깥으로 나온 비율
+      for (const x of [ux, ux + UW - 40]) for (const y of [0, W - 40]) { A(x, y, 60, 40, 40, 860*k, AL); A(x - 5, y - 5, 0, 50, 50, 60, 0x7A818A); }
+      for (const y of [0, W - 40]){ A(ux, y, 880*k, UW, 40, 40, AL); A(fx, y, 200*k, FW, 40, 40, AL); }
+      A(ux, 60, 905*k, UW, W - 120, 8, 0x9EA6AF); A(fx + 20, 40, 215*k, FW - 40, W - 80, 12, 0xB3BAC2);
+      A(cx, 20, 60, CW, W - 40, H - 170*k - 60, c1); A(cx - 10, 10, H - 170*k, CW + 10, W - 20, 170*k, c1);
+      A(cx + CW*0.12, -2, H - 300*k, CW*0.3, 4, 30, DK); A(cx + CW*0.58, -2, H - 300*k, CW*0.3, 4, 30, DK);
+      A(cx + 30, 30, H, CW - 60, 200, 6, DK); estop(cx + CW - 70, H + 15, 110);
+      feet([[cx + 20, 30], [cx + CW - 60, 30], [cx + 20, W - 70], [cx + CW - 60, W - 70]]);
+      if (cv > 0){ A(vx, W*0.24, 860*k, cv, W*0.52, 110*k, c1); A(out ? vx + cv*0.7 : vx + cv*0.2, W*0.18, 860*k, cv*0.2, W*0.06, 110*k, DK); }
+      towerAt = [cx + (out ? 40 : CW - 100), W - 140, H];
+      break;
+    }
+    case 'NG 버퍼': {
+      const k = H/1620, TW = LB*0.56, SX = TW, SW = LB - TW;
+      A(0, 0, 60, TW, W, 940*k, c1); A(-10, -10, 1000*k, TW + 20, W + 20, 80*k, c1);
+      A(40, -12, 1010*k, TW - 80, 4, 60*k, DK); A(TW/2 - 50, -14, 1025*k, 100, 4, 30*k, 0x4CD964); estop(TW - 80, 1040*k, -18);
+      A(20, 20, 1080*k, TW - 40, W - 40, H - 1080*k, c1); for (const x of [20, TW - 50]) for (const y of [20, W - 50]) A(x, y, 1080*k, 30, 30, H - 1080*k, c2);
+      A(60, -2, 880*k, 110, 4, 35, DK); A(TW - 170, -2, 880*k, 110, 4, 35, DK); A(110, -2, 250*k, TW - 220, 4, 430*k, 0xDCE6F5);
+      A(SX + 10, 40, 60, SW - 10, W - 80, 700*k, c1); A(SX + 40, 38, 620*k, 100, 4, 30, DK); A(SX + SW - 140, 38, 620*k, 100, 4, 30, DK);
+      A(SX, -150, 760*k, SW, W - 40, 50, c1); A(SX + 30, -120, 810*k, SW - 110, 180, 18, 0x5A6068);
+      A(SX, 80, 810*k, SW, W - 160, 120*k, 0xCFD4DA); A(SX, 60, 930*k, SW, W - 120, 210*k, c1);
+      A(SX + SW/2 - 60, 300, 1140*k, 120, 120, 25, DK); A(SX + SW/2 - 15, 340, 1165*k, 30, 30, 90*k, DK);
+      A(SX - 60, 330, 1250*k, SW + 120, 40, 330*k, 0x1E2225); A(SX - 50, 326, 1260*k, SW + 100, 4, 310*k, 0x3B6FB0);
+      feet([[20, 20], [TW - 60, 20], [20, W - 60], [TW - 60, W - 60], [SX + 30, 60], [SX + SW - 60, W - 90]]);
+      towerAt = [TW/2 - 30, W - 130, H];
+      break;
+    }
+    case 'AOI·SPI': {
+      const k = H/1545, LG = c2;
+      for (const x of [0, LB - 90]) A(x, 0, 60, 90, W, H - 60, LG);
+      A(90, 20, 60, LB - 180, W - 40, H - 90, c1); A(70, 0, H - 30, LB - 140, W, 30, 0x5A6068);
+      A(105, 10, 960*k, LB - 210, W - 60, 500*k, 0x33383F);
+      A(105, -6, 1000*k, LB - 210, 8, 480*k, 0x0E1013, 0.6);                                       // 앞 유리: 검은 반투명 아크릴
+      A(105, -8, 790*k, LB - 210, 8, 170*k, hx(o.bandColor || '#A8C93A'), 1, o.band ? {t:o.band, fg:o.bandFg || '#1E2225'} : null);
+      A(180, -35, 965*k, LB - 360, 30, 25, 0xF2F3F4); A(130, -4, 200*k, LB - 260, 4, 520*k, 0xDCE6F5);
+      A(LB - 80, -4, 560*k, 70, 4, 940*k, DK); estop(LB - 45, 1330*k, -15); estop(LB - 45, 640*k, -15);   // 정면 왼쪽 비상정지·전원
+      feet([[30, 30], [LB - 70, 30], [30, W - 70], [LB - 70, W - 70]]);
+      break;
+    }
+    case '라벨부착기': {
+      const k = H/1250, AL = c2;
+      A(0, 0, 90*k, LB, W, 560*k, c1); A(LB/2 - 3, -4, 120*k, 6, 4, 500*k, 0x9AA1AA);
+      A(LB*0.25 - 15, -6, 330*k, 30, 6, 90*k, 0x6B7280); A(LB*0.75 - 15, -6, 330*k, 30, 6, 90*k, 0x6B7280);
+      A(40, -4, 380*k, LB*0.4, 4, 220*k, 0xDCE6F5); A(LB*0.55, -4, 250*k, LB*0.35, 4, 330*k, 0xDCE6F5);
+      A(0, 0, 650*k, LB, W, 30*k, AL);
+      A(0, W - 20, 680*k, LB, 20, 400*k, c1); A(0, 0, 680*k, 20, W, 400*k, c1); A(LB - 20, 0, 680*k, 20, W, 400*k, c1);
+      A(0, 0, 680*k, LB*0.45, W, 400*k, c1);
+      A(LB*0.5, W*0.25, 690*k, LB*0.35, W*0.5, 260*k, 0x4A4F57); A(LB*0.55, W*0.4, 950*k, 120, 120, 80*k, DK); A(LB*0.45, W*0.2, 700*k, LB*0.5, 40, 40, 0xF2F3F4);
+      A(LB - 30 - LB*0.55, -10, 720*k, LB*0.55, 10, 300*k, 0xE7F2FA, 0.45);                         // 투명 아크릴 문
+      A(LB - 30 - LB*0.55 + LB*0.42, -40, 820*k, 30, 30, 110*k, 0x9AA1AA);
+      A(30, -6, 700*k, LB*0.36, 6, 350*k, 0xBFC4CA, 1, {t:'Labeling Machine', fg:'#1E2225'}); A(60, -10, 860*k, LB*0.3, 6, 120*k, 0x3B6FB0); estop(LB*0.08 + 30, 760*k, -14);
+      A(10, 10, 1080*k, LB - 20, W - 20, H - 1080*k, 0xE7F2FA, 0.35);                                  // 위 투명 아크릴 덮개
+      A(0, 0, 1080*k, LB, 20, H - 1080*k, c1); A(0, W - 20, 1080*k, LB, 20, H - 1080*k, c1); A(0, 0, 1080*k, 20, W, H - 1080*k, c1); A(LB - 20, 0, 1080*k, 20, W, H - 1080*k, c1); A(0, W/2 - 10, H - 10, LB, 20, 10, c1);
+      for (const x of [0, LB - 20]) for (const y of [0, W - 20]) A(x, y, 90*k, 20, 20, H - 90*k, AL);
+      for (const x of [30, LB - 90]) for (const y of [30, W - 90]) A(x, y, 0, 60, 60, 90*k, 0xC0392B);
+      break;
+    }
+    case '작업대(콘베어형)': {
+      const k = H/920, GN = c2, AL = 0xC9CED4;
+      for (const x of [0, LB - 40]) for (const y of [0, W - 40]) { A(x, y, 60, 40, 40, H - 60, AL); A(x - 5, y - 5, 0, 50, 50, 60, DK); }
+      A(40, 40, 110*k, LB - 80, W - 80, 20, c1); A(70, 120, 180*k, LB - 140, W - 240, 520*k, c1); A(100, 117, 260*k, LB - 200, 4, 300*k, 0xDCE6F5);
+      A(LB*0.25, -60, 0, LB*0.35, 180, 70, 0x9AA1AA);
+      A(0, -10, 700*k, LB, 170, 200*k, c1); A(LB*0.3, -14, 750*k, LB*0.65, 6, 110*k, 0xF4F5F6); A(LB*0.04, -14, 820*k, LB*0.24, 6, 50*k, 0x2F4A8A, 1, {t:'Famecs', fg:'#fff'});
+      A(0, -10, H - 20, LB, 200, 20, GN); A(0, W - 200, H - 160*k, LB, 200, 160*k - 20, c1); A(0, W - 200, H - 20, LB, 200, 20, GN);
+      A(0, W*0.31, H - 60, LB, 40, 40, AL); A(0, W*0.62, H - 60, LB, 40, 40, AL); A(LB/2 - 10, W*0.36, H - 90, 20, W*0.26, 20, 0xB08D57);
+      break;
+    }
+    case '리플로우': {
+      const GY = c1, BLU = c2, SEAM = 0xB9BCC2, k = H/1490, zb = 900*k, zc = 1260*k;   // zc: 끝 덮개 높이
+      prism([[0, zb], [LB, zb], [LB, 560*k], [LB - 260, 60], [260, 60], [0, 560*k]], 'y', 60, W - 120, GY);   // 아래 몸체(양 끝 비스듬)
+      const nd = Math.max(2, Math.round(LB/1000));
+      for (let i = 1; i < nd; i++) A(160 + (LB - 320)*i/nd - 4, 56, 100, 8, 4, zb - 120, SEAM);
+      for (let i = 0; i < nd; i++){ const x0 = 160 + (LB - 320)*i/nd, w = (LB - 320)/nd; A(x0 + 80, 56, zb - 120, 90, 4, 30, 0xF4F4F0); A(x0 + w - 170, 56, zb - 120, 90, 4, 30, 0xF4F4F0); A(x0 + 60, 56, 260*k, w - 120, 4, 90*k, 0xCFCFC8); A(x0 + 60, 56, 560*k, w - 120, 4, 90*k, 0xCFCFC8); }
+      A(0, 30, zb, LB, W - 60, 70*k, BLU);
+      const zt = zb + 70*k, ce = Math.min(700, LB*0.14);
+      A(40, 80, zt, ce, W - 160, zc - zt, GY); A(LB - ce - 40, 80, zt, ce, W - 160, zc - zt, GY);                // 투입·배출 끝 덮개(낮음)
+      A(ce + 40, 60, zt, LB - 2*ce - 80, W - 120, H - zt - 50, GY); A(ce + 80, 120, H - 50, LB - 2*ce - 160, W - 240, 50, GY);   // 가운데 가열부
+      A(LB/2 - 4, 56, zt + 10, 8, 4, H - zt - 60, SEAM);
+      A(LB*0.30, 56, 1250*k, Math.min(420, LB*0.09), 4, 90*k, 0xF2C200, 1, {t:'CAUTION'}); A(LB*0.62, 56, 1250*k, Math.min(420, LB*0.09), 4, 90*k, 0xF2C200, 1, {t:'CAUTION'});
+      if (o.label) A(80, 56, 1180*k, Math.min(380, ce - 60), 4, 70*k, GY, 1, {t:o.label, fg:'#2B3A8F'});
+      if (o.n2) A(60, 56, 380*k, 420, 4, 110*k, GY, 1, {t:'N2 SOLDER', fg:'#2B3A8F'});
+      if (o.monitor !== false){ const mx = LB - ce - 600; A(mx + 70, -200, zb + 80*k, 420, 240, 40, 0xC9CCD1); A(mx + 100, -180, zb + 120*k, 260, 120, 15, 0x5A6068);
+        A(mx + 150, 20, zb + 100*k, 120, 80, 330*k, 0xC9CCD1); A(mx, -30, 1300*k, 560, 40, 340*k, 0x1E2225); A(mx + 10, -34, 1310*k, 540, 4, 320*k, 0x2D3440); }
+      const YB = (x, y) => { A(x, y, zc, 110, 110, 60, 0xF2B705); A(x + 35, y + 35, zc + 58, 40, 40, 12, 0xC8001E); };
+      YB(140, 140); YB(LB - 260, 140); YB(LB - 260, W - 260);
+      A(-4, 300, 860*k, 8, W - 600, 140*k, 0x15181C); A(LB - 4, 300, 860*k, 8, W - 600, 140*k, 0x15181C);
+      A(LB - 360, 30, 560*k, 30, 30, 180*k, 0x9AA1AA); A(LB - 390, 0, 560*k, 90, 30, 30, DK);
+      towerAt = [LB - 150, W - 200, zc];                                                                     // 배출 끝 덮개 뒤쪽
+      break;
+    }
+    case '게이트 콘베어': {
+      const k = H/990, AL = c2;
+      A(0, 0, 60, LB, W, 500*k, c1); for (const x of [0, LB - 30]) A(x, -4, 60, 30, 10, 500*k, AL);
+      A(60, -6, 440*k, 110, 6, 35, DK); A(LB - 170, -6, 440*k, 110, 6, 35, DK); A(0, 0, 560*k, LB, W, 14, DK);
+      A(0, 0, 574*k, LB, W, 300*k, c1); cyl(LB/2, -12, 720*k, 75, 30, 0x1E2225, 'y');
+      A(LB - 150, -6, 800*k, 110, 6, 45*k, 0xC8001E, 1, {t:'EUNIL', fg:'#fff'});
+      A(0, 0, 874*k, LB, W, H - 874*k, c1); A(40, -6, 900*k, LB - 80, 6, 50*k, DK); estop(80, H - 10, W*0.15);
+      A(30, 60, H, LB - 60, W - 120, 14, c1); A(120, 140, H + 14, LB - 240, W - 280, 4, 0x15181C, 0.6); A(LB/2 - 80, W/2 - 15, H + 18, 160, 30, 50, DK);
+      feet([[20, 20], [LB - 60, 20], [20, W - 60], [LB - 60, W - 60]]);
+      break;
+    }
+    case '스크린 프린터': {   // 정면: 오른쪽(x 작은 쪽) 모니터 기둥 · 가운데 창 · 왼쪽(x 큰 쪽) 비상정지 기둥
+      const k = H/1500, SW = LB*0.24, GB = 0xC9CCCF, WHp = c1;
+      for (const [x0, w] of [[0, SW], [LB - SW, SW]]){ A(x0, 0, 60, w, W, H - 60, WHp); A(x0, -4, 655*k, w, 6, 230*k, GB); A(x0 + w*0.4, -6, 300*k, w*0.2, 6, 100*k, 0x5A6068); }
+      A(SW, 10, 60, LB - 2*SW, W - 20, H - 60, WHp);
+      A(LB/2 - 3, -4, 120*k, 6, 6, 520*k, 0xB9BCC2); A(SW, -4, 650*k, LB - 2*SW, 6, 8, 0xB9BCC2);
+      A(SW + 60, -8, 990*k, LB - 2*SW - 120, 8, 400*k, 0x0E1013, 0.6);                                   // 앞 창: 검은 반투명
+      A(SW + 120, -24, 960*k, LB - 2*SW - 240, 20, 18, 0xDADDE1);
+      A(LB - SW + 30, -6, 1300*k, SW - 60, 6, 40*k, WHp, 1, {t:'SJ INNOTECH', fg:'#1E2225'});
+      A(LB - SW + 20, -6, 560*k, SW - 40, 6, 60*k, WHp, 1, {t:'HP-520SⅡ', fg:'#1E2225'});
+      estop(LB - SW/2, 1180*k, -14); estop(LB - SW/2 - 40, 760*k, -14);                                 // 비상정지·전원
+      A(SW*0.25, -10, 760*k, SW*0.4, 6, 80*k, 0x1E2225); cyl(SW*0.35, -12, 790*k, 14, 12, 0x2ECC71, 'y'); cyl(SW*0.5, -12, 790*k, 14, 12, 0x2ECC71, 'y');
+      A(20, -200, 1280*k, SW - 40, 220, 24, 0xDADDE1); A(40, -180, 1300*k, SW - 80, 140, 15, 0x2A2E34);   // 키보드 받침
+      A(SW/2 - 15, 200, H, 30, 30, 60, DK); A(10, 180, H + 60, SW - 20, 40, 380*k, 0x1E2225); A(20, 176, H + 70, SW - 40, 4, 360*k, 0x2D3440);   // 모니터
+      feet([[30, 30], [LB - 70, 30], [30, W - 70], [LB - 70, W - 70]]);
+      towerAt = [LB - 140, W - 160, H];
+      break;
+    }
+    case '진공 로더': {   // 알루미늄 틀 캐비닛: 정면 왼쪽(x 큰 쪽) 조작 칸, 오른쪽 큰 문
+      const k = H/1300, AL = c2, CW = LB*0.45, cx = LB - CW;
+      A(0, 0, 60, LB, W, H - 60, c1);
+      for (const x of [0, cx - 15, LB - 30]) A(x, -6, 60, 30, 10, H - 60, AL);
+      for (const z of [60, H - 30]) A(0, -6, z, LB, 10, 30, AL);
+      A(cx, -6, 640*k, CW, 10, 20, AL); A(0, -6, 260*k, cx, 10, 20, AL); A(cx, -6, 1000*k, CW, 10, 20, AL);
+      A(cx + CW*0.15, -10, 1060*k, CW*0.5, 6, 170*k, 0x15181C, 0.75);                                     // 위 작은 창
+      A(cx + 20, -120, 880*k, CW - 40, 140, 70*k, c1); A(cx + 50, -124, 905*k, CW*0.55, 6, 35*k, 0x2A2E34); estop(cx + CW - 90, 930*k, -128);   // 조작 선반
+      cyl(cx + CW - 90, -12, 760*k, 45, 30, 0x1E2225, 'y');
+      A(cx + 60, -4, 300*k, CW*0.4, 4, 280*k, 0xDCE6F5);
+      for (const [x, z] of [[cx + CW - 70, 400], [cx + CW - 70, 1080], [cx - 70, 800], [cx - 70, 150]]) A(x, -10, z*k, 26, 8, 90*k, 0x9AA1AA);
+      A(40, -4, 80*k, cx*0.45, 4, 50*k, c1, 1, {t:e.model || '', fg:'#1E2225'});
+      feet([[30, 30], [LB - 70, 30], [30, W - 70], [LB - 70, W - 70]]);
+      break;
+    }
+    case '턴 콘베어': {   // 아래 아이보리 캐비닛 + 위 알루미늄 틀 투명 아크릴 함(안에 턴 기구) + 앞 조작 띠
+      const k = H/1290, AL = c2, zt = 700*k, zp = 1150*k;
+      A(0, 0, 60, LB, W, zt - 60, c1); A(LB*0.12, -4, zt - 120*k, LB*0.3, 4, 35*k, 0x2A2E34); A(LB*0.58, -4, zt - 120*k, LB*0.3, 4, 35*k, 0x2A2E34);
+      A(LB*0.2, -4, 160*k, LB*0.6, 4, 260*k, 0xDCE6F5); A(0, 0, zt, LB, W, 20, 0x1E2225);
+      A(LB*0.15, W*0.3, zt + 20, LB*0.7, W*0.15, zp - zt - 140*k, 0xF2F2EE); cyl(LB*0.4, W*0.3 - 12, zt + 200*k, 60, 12, 0xB7BDC4, 'y'); cyl(LB*0.65, W*0.3 - 12, zt + 260*k, 40, 12, 0xB7BDC4, 'y');
+      A(10, 10, zt + 20, LB - 20, W - 20, zp - zt - 20, 0xE7F2FA, 0.3);                                     // 투명 아크릴 함
+      for (const x of [0, LB - 30]) for (const y of [0, W - 30]) A(x, y, 60, 30, 30, H - 60, AL);
+      for (const z of [zt, zp, H - 30]) { A(0, 0, z, LB, 30, 30, AL); A(0, W - 30, z, LB, 30, 30, AL); }
+      A(-10, -30, zp, LB + 20, 120, 100*k, c1); A(10, -34, zp + 20*k, LB - 20, 6, 60*k, 0x1E2225); estop(LB - 60, zp + 50*k, -40);   // 조작 띠
+      feet([[20, 20], [LB - 60, 20], [20, W - 60], [LB - 60, W - 60]]);
       break;
     }
     case '컨베이어': {
       const fz = Math.max(H - 120, H*0.8);
-      [[0,0],[L-50,0],[0,W-50],[L-50,W-50]].forEach(([x,y]) => add(x, y, 0, 50, 50, fz, 0x9AA1AA));
-      add(0, 0, fz, L, W, H - fz, c1); add(0, W*0.15, H, L, W*0.7, 6, DK);
-      break;
-    }
-    case '리플로우': {
-      add(L*0.02, W*0.1, 0, L*0.96, W*0.8, H*0.35, c1);
-      add(0, W*0.05, H*0.35, L, W*0.9, H*0.5, c2);
-      add(0, W*0.05, H*0.85, L, W*0.9, H*0.06, DK);
-      add(-1, W*0.4, H*0.38, 2, W*0.2, 60, DK); add(L - 1, W*0.4, H*0.38, 2, W*0.2, 60, DK);
-      add(L*0.05, -40, H*0.6, L*0.12, 40, H*0.18, BL);
+      [[0,0],[LB-50,0],[0,W-50],[LB-50,W-50]].forEach(([x,y]) => A(x, y, 0, 50, 50, fz, 0x9AA1AA));
+      A(0, 0, fz, LB, W, H - fz, c1); A(0, W*0.15, H, LB, W*0.7, 6, DK);
       break;
     }
     case '프린터': case '검사기': {
-      const k = e.shape==='프린터' ? 0.55 : 0.5;
-      add(0, 0, 0, L, W, H*k, c1); add(0, 0, H*k, L, W, H*(0.92 - k), c2);
-      add(L*0.15, -8, H*(k + 0.04), L*0.7, 10, H*(0.92 - k)*0.75, DK);
-      add(L*0.15, W*0.15, H*0.92, L*0.7, W*0.7, H*0.08, e.shape==='검사기' ? DK : c2);
-      add(L*0.8, -60, H*0.7, L*0.18, 50, H*0.15, BL);
+      const kk = e.shape==='프린터' ? 0.55 : 0.5;
+      A(0, 0, 0, LB, W, H*kk, c1); A(0, 0, H*kk, LB, W, H*(0.92 - kk), c2);
+      A(LB*0.15, -8, H*(kk + 0.04), LB*0.7, 10, H*(0.92 - kk)*0.75, DK);
+      A(LB*0.15, W*0.15, H*0.92, LB*0.7, W*0.7, H*0.08, e.shape==='검사기' ? DK : c2);
+      A(LB*0.8, -60, H*0.7, LB*0.18, 50, H*0.15, BL);
       break;
     }
     case '랙': {
       const t = 60;
-      [[0,0],[L-t,0],[0,W-t],[L-t,W-t]].forEach(([x,y]) => add(x, y, 0, t, t, H, c1));
-      for (let i = 0; i < 4; i++) add(0, 0, i*(H - 40)/3, L, W, 40, c2, 0.85);
+      [[0,0],[LB-t,0],[0,W-t],[LB-t,W-t]].forEach(([x,y]) => A(x, y, 0, t, t, H, c1));
+      for (let i = 0; i < 4; i++) A(0, 0, i*(H - 40)/3, LB, W, 40, c2, 0.85);
       break;
     }
     case '작업대': {
       const t = 50, top = Math.max(0, H - 40);
-      [[0,0],[L-t,0],[0,W-t],[L-t,W-t]].forEach(([x,y]) => add(x, y, 0, t, t, top, c1));
-      add(0, 0, top, L, W, 40, c2); add(0, 0, H*0.15, L, W, 20, c1, 0.6);
+      [[0,0],[LB-t,0],[0,W-t],[LB-t,W-t]].forEach(([x,y]) => A(x, y, 0, t, t, top, c1));
+      A(0, 0, top, LB, W, 40, c2); A(0, 0, H*0.15, LB, W, 20, c1, 0.6);
       break;
     }
-    default: add(0, 0, 0, L, W, H, c1);
+    default: A(0, 0, 0, LB, W, H, c1);
   }
-  // 경광등(공통, 2026-12-02): 설비 윗면 뒤쪽 오른쪽, 설비 높이 위로 400 — 기둥 220 + 함체 40 + 녹·황·적 각 40 + 덮개 20
+  // 경광등(공통): 정면 기준 뒤쪽 오른쪽(x 작은 쪽), 설비 위 400 — 기둥 220 + 함체 40 + 녹·황·적 각 40 + 덮개 20
   if (e.tower !== false){
-    const tx = Math.max(0, L - 130), ty = Math.max(0, W - 130), WH = 0xE6E8EA;
-    add(tx + 15, ty + 15, H, 30, 30, 220, WH); add(tx, ty, H + 220, 60, 60, 40, WH);
-    [0x2E9E4F, 0xF2B705, 0xD0021B].forEach((c, i) => add(tx, ty, H + 260 + i*40, 60, 60, 40, c));
-    add(tx, ty, H + 380, 60, 60, 20, WH);
+    const [tx, ty, tz] = towerAt || [40, Math.max(0, W - 130), H], WHt = 0xE6E8EA;
+    if (o.towerStyle==='white'){ cyl(tx + 30, ty + 30, tz, 32, 200, 0xF4F5F6); }
+    else {
+      const pole = Math.max(220, H + 220 - tz);
+      A(tx + 15, ty + 15, tz, 30, 30, pole, WHt); A(tx, ty, tz + pole, 60, 60, 40, WHt);
+      [0x2E9E4F, 0xF2B705, 0xD0021B].forEach((c, i) => A(tx, ty, tz + pole + 40 + i*40, 60, 60, 40, c));
+      A(tx, ty, tz + pole + 160, 60, 60, 20, WHt);
+    }
   }
   return P;
+}
+// 설비 투입·배출 콘베어: 품목에 저장된 값(라인 불러오기·한 대씩 추가 때 넣음), 없으면 0
+const itemConv = it => ({cin:Number(it && it.cin) || 0, cout:Number(it && it.cout) || 0});
+const equipConv = (e, r) => { const o = (e && e.opt) || {}; return {cin:r && r.conv_in != null ? Number(r.conv_in) : Number(o.cin) || 0, cout:r && r.conv_out != null ? Number(r.conv_out) : Number(o.cout) || 0}; };
+// 부품 → THREE.Group (m 단위, 설비 왼쪽 앞 바닥이 원점). 글자 재질·일반 재질 캐시
+const EQ_MAT = {};
+function eqMat(c, op, t){
+  const k = c + '|' + op + '|' + (t ? t.t + t.fg : '');
+  if (EQ_MAT[k]) return EQ_MAT[k];
+  const base = new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:!(op < 1)});
+  if (!t) return EQ_MAT[k] = base;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d');
+  g.fillStyle = '#' + c.toString(16).padStart(6, '0'); g.fillRect(0, 0, 512, 128);
+  g.fillStyle = t.fg || '#1E2225'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  let fs = 84; g.font = `italic bold ${fs}px Arial`; while (g.measureText(t.t).width > 480 && fs > 20){ fs -= 4; g.font = `italic bold ${fs}px Arial`; }
+  g.fillText(t.t, 256, 68);
+  const face = new THREE.MeshLambertMaterial({map:new THREE.CanvasTexture(cv)});
+  return EQ_MAT[k] = [base, base, base, base, base, face];   // 정면(y=0) = three -z 면
+}
+function equipGroup(e, L, W, H, ex, opts){
+  const M = 0.001, g = new THREE.Group(), fade = opts && opts.fade, edges = opts && opts.edges;
+  const fop = op => fade ? Math.min(op, fade) : op;
+  for (const q of equipParts(e, L, W, H, ex)){
+    let geo, mesh;
+    if (q.b){
+      const [x, y, z, sx, sy, sz] = q.b; geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M);
+      mesh = new THREE.Mesh(geo, eqMat(q.c, fop(q.op), fade ? null : q.t)); mesh.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M);
+    } else if (q.cy){
+      const [x, y, z] = q.cy; geo = new THREE.CylinderGeometry(q.r*M, q.r*M, q.h*M, 20); mesh = new THREE.Mesh(geo, eqMat(q.c, fop(1)));
+      if (q.ax==='y'){ mesh.rotation.x = Math.PI/2; mesh.position.set(x*M, z*M, (y + q.h/2)*M); }
+      else if (q.ax==='x'){ mesh.rotation.z = Math.PI/2; mesh.position.set((x + q.h/2)*M, z*M, y*M); }
+      else mesh.position.set(x*M, (z + q.h/2)*M, y*M);
+    } else if (q.p){
+      const sh = new THREE.Shape(); q.p.forEach(([a, z], i) => i ? sh.lineTo(a*M, z*M) : sh.moveTo(a*M, z*M));
+      geo = new THREE.ExtrudeGeometry(sh, {depth:q.d*M, bevelEnabled:false}); mesh = new THREE.Mesh(geo, eqMat(q.c, fop(q.op)));
+      if (q.ax==='y') mesh.position.set(0, 0, q.o*M);                                     // 단면(x,z) → y 방향
+      else { mesh.rotation.y = -Math.PI/2; mesh.position.set(q.o*M, 0, 0); }              // 단면(y,z) → x 방향
+    }
+    if (!mesh) continue; g.add(mesh);
+    if (edges && q.b){ const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x1E2225, transparent:true, opacity:0.22})); ed.position.copy(mesh.position); ed.rotation.copy(mesh.rotation); g.add(ed); }
+  }
+  return g;
 }
 // 품목·고정요소 색상: 직접 고른 색이 있으면 그 색, 없으면 분류 기본색
 function lumOf(hex){ const n = parseInt(String(hex).slice(1), 16); const r = (n>>16&255)/255, g = (n>>8&255)/255, b = (n&255)/255; return 0.299*r + 0.587*g + 0.114*b; }
@@ -1835,7 +2059,7 @@ function eqaInfo(){ const e = EQUIP.find(q => q.id===$('eqaModel').value); $('eq
 function eqaAdd(){
   const e = EQUIP.find(q => q.id===$('eqaModel').value); if (!e) return;
   const q = Math.max(1, Math.round(Number($('eqaQty').value) || 1));
-  S.items.push(toItem([e.name, e.model || '', '완제품', e.L, e.W, e.H, q, 1, e.kg || 0, 1, 'N', 'Y', '', '']));
+  const cv = equipConv(e); S.items.push(Object.assign(toItem([e.name, e.model || '', '완제품', e.L + cv.cin + cv.cout, e.W, e.H, q, 1, e.kg || 0, 1, 'N', 'Y', '', '']), cv));
   pushHist(); if (MANUAL()) buildPieces(true); else { buildPieces(); autoLayout(); } dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
   renderHead(); renderTable(); renderListHead(); renderAll();
   $('eqaMsg').textContent = `${e.name} ${e.model || ''} ${q}${tr('대 추가')}`; flash(`${e.name} ${e.model || ''} ${q}${tr('대를 대기열에 추가했습니다')}`);
@@ -1844,7 +2068,7 @@ function eqaLine(){
   const ln = $('eqaLine').value, rows = LINES.filter(r => r.line===ln).sort((a, b) => a.seq - b.seq);
   const miss = [];
   rows.forEach(r => { const e = EQUIP.find(q => q.id===r.equip_id); if (!e){ miss.push(`${r.name} ${r.model || ''}`); return; }
-    S.items.push(toItem([e.name, e.model || '', '완제품', e.L, e.W, e.H, 1, 1, e.kg || 0, 1, 'N', 'Y', '', `${ln} #${r.seq}${r.note ? ' · ' + r.note : ''}`])); });
+    const cv = equipConv(e, r); S.items.push(Object.assign(toItem([e.name, e.model || '', '완제품', e.L + cv.cin + cv.cout, e.W, e.H, 1, 1, e.kg || 0, 1, 'N', 'Y', '', `${ln} #${r.seq}${r.note ? ' · ' + r.note : ''}`]), cv)); });
   pushHist(); if (MANUAL()) buildPieces(true); else { buildPieces(); autoLayout(); } dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
   renderHead(); renderTable(); renderListHead(); renderAll();
   $('eqaLineMsg').textContent = `${ln} ${rows.length - miss.length}${tr('대 추가')}`;
@@ -1861,7 +2085,7 @@ function parsePaste(txt){
     const eq0 = MODE()==='site' ? equipOf({name:c[0], spec:c[1]}) : null;
     if (eq0 && (c.length < 7 || [3,4,5].some(i => !(Number(String(c[i]).replace(/,/g,'')) > 0)))){
       const q = Number(String(c.length >= 7 ? c[6] : c[1] || 1).replace(/,/g,'')) || 1;
-      rows.push(toItem([eq0.name, eq0.model || '', '완제품', eq0.L, eq0.W, eq0.H, q, 1, eq0.kg || 0, 1, 'N', 'Y', '', '']));
+      const cv = equipConv(eq0); rows.push(Object.assign(toItem([eq0.name, eq0.model || '', '완제품', eq0.L + cv.cin + cv.cout, eq0.W, eq0.H, q, 1, eq0.kg || 0, 1, 'N', 'Y', '', '']), cv));
       continue;
     }
     if (c.length < 7){ if (MODE()==='site' && c[0] && isNaN(Number(c[0]))) pasteMiss.push(c[0]); continue; }
@@ -2154,7 +2378,7 @@ window.V3 = (function(){
 
   function build(){
     pending = false;
-    while (world.children.length){ const o = world.children.pop(); if (o.geometry && !o.isSprite) o.geometry.dispose(); }
+    while (world.children.length){ const o = world.children.pop(); o.traverse(q => { if (q.geometry && !q.isSprite) q.geometry.dispose(); }); }
     pickable.length = 0; anchors.length = 0; marks.length = 0;
     const L = S.space.L*MM, W = S.space.W*MM, H = S.space.H*MM;
     trayDepth = trayLayout();
@@ -2232,12 +2456,12 @@ window.V3 = (function(){
       if (!tray && p.z===0) plane(p.lx*MM + 0.06, p.wy*MM + 0.06, (x + p.lx/2)*MM, 0.003, (y + p.wy/2)*MM, shadowMat);
       const eq = MODE()==='site' && !p.pals ? equipOf(it) : null;
       if (eq){
-        const rot = Math.abs(p.lx - eq.L) > 1 && Math.abs(p.lx - eq.W) <= 1;   // 90° 돌려 놓음
+        const rot = Math.abs(p.lx - it.L) > 1 && Math.abs(p.lx - it.W) <= 1;   // 90° 돌려 놓음
         const Lr = rot ? p.wy : p.lx, Wr = rot ? p.lx : p.wy;
-        for (const [ax, ay, az, sx, sy, sz, c, op] of equipParts({...eq, color:it.color || eq.color}, Lr, Wr, it.H)){
-          const X = rot ? ay : ax, Y = rot ? Lr - ax - sx : ay, SX = rot ? sy : sx, SY = rot ? sx : sy;
-          addBox((x + X)*MM, (z + az)*MM, (y + Y)*MM, SX*MM, sz*MM, SY*MM, mat(c, op < 1 || tray ? {transparent:true, opacity:tray ? 0.8 : op} : undefined), null, {kind:'p', id:p.id});
-        }
+        const eg = equipGroup({...eq, color:it.color || eq.color}, Lr, Wr, it.H, itemConv(it), {fade:tray ? 0.8 : 0});
+        if (rot){ eg.rotation.y = Math.PI/2; eg.position.set(x*MM, z*MM, (y + Lr)*MM); } else eg.position.set(x*MM, z*MM, y*MM);
+        eg.traverse(o => { if (o.isMesh){ o.userData = {kind:'p', id:p.id}; pickable.push(o); } });
+        world.add(eg);
         if (ps || pi || p.bad){ const w = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(p.lx*MM + 0.04, it.H*MM + 0.04, p.wy*MM + 0.04)), p.bad ? edgeBad : edgeSel); w.position.set((x + p.lx/2)*MM, z*MM + it.H*MM/2, (y + p.wy/2)*MM); world.add(w); }
       } else if (p.pals){
         const P = S.space.pal; let zz = z*MM;
@@ -2622,8 +2846,8 @@ $('modalBox').addEventListener('click', async e => {
 let LINES = [], lnCur = null, lnSel = null, lnSort = {k:'seq', asc:true};
 async function loadLines(){ const {data} = await sb.from('space_line').select('*').order('line_sort').order('seq'); LINES = data || []; return LINES; }
 function lineNames(){ const m = new Map(); LINES.forEach(r => { if (!m.has(r.line)) m.set(r.line, r.line_sort); }); return [...m.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0], 'ko')).map(x => x[0]); }
-const LNCOLS = [{k:'seq', h:'순서', w:50}, {k:'name', h:'설비명', w:150}, {k:'model', h:'모델 및 규격', w:140}, {k:'maker', h:'메이커', w:110}, {k:'L', h:'가로', w:70}, {k:'W', h:'깊이', w:70}, {k:'H', h:'높이', w:70}, {k:'note', h:'비고', w:220}];
-function lnRow(r){ const e = EQUIP.find(q => q.id===r.equip_id) || {}; return {...r, maker:e.maker || '', L:e.L, W:e.W, H:e.H, enote:e.note || ''}; }
+const LNCOLS = [{k:'seq', h:'순서', w:50}, {k:'name', h:'설비명', w:150}, {k:'model', h:'모델 및 규격', w:140}, {k:'maker', h:'메이커', w:110}, {k:'L', h:'가로', w:70}, {k:'W', h:'깊이', w:70}, {k:'H', h:'높이', w:70}, {k:'cin', h:'투입 콘베어', w:90}, {k:'cout', h:'배출 콘베어', w:90}, {k:'note', h:'비고', w:220}];
+function lnRow(r){ const e = EQUIP.find(q => q.id===r.equip_id) || {}, cv = equipConv(e, r); return {...r, maker:e.maker || '', L:e.L, W:e.W, H:e.H, enote:e.note || '', cin:cv.cin, cout:cv.cout}; }
 function renderLines(){
   const ns = lineNames(); if (!lnCur || !ns.includes(lnCur)) lnCur = ns[0] || null;
   $('lnLines').innerHTML = ns.map(n => `<li class="${n===lnCur ? 'on' : ''}" data-ln="${esc(n)}"><span class="no-i18n">${esc(n)}</span><span class="note">${LINES.filter(r => r.line===n).length}${esc(tr('대'))}</span></li>`).join('') || `<li class="note">${esc(tr('라인이 없습니다'))}</li>`;
@@ -2631,12 +2855,18 @@ function renderLines(){
   $('lnHead').innerHTML = LNCOLS.map(c => `<th class="sortable" data-lns="${c.k}">${c.h}${lnSort.k===c.k ? `<span class="sort-icon">${lnSort.asc ? '↑' : '↓'}</span>` : ''}</th>`).join('');
   const rows = LINES.filter(r => r.line===lnCur).map(lnRow);
   rows.sort((a, b) => { const va = a[lnSort.k], vb = b[lnSort.k]; const r0 = (typeof va==='number' && typeof vb==='number') ? va - vb : String(va ?? '').localeCompare(String(vb ?? ''), 'ko'); return lnSort.asc ? r0 : -r0; });
-  $('lnBody').innerHTML = rows.map(r => `<tr data-lnid="${esc(r.id)}" style="cursor:pointer${lnSel===r.id ? ';background:var(--sel)' : ''}"><td class="n">${r.seq}</td><td class="no-i18n" style="text-align:left">${esc(r.name || '')}</td><td class="no-i18n" style="text-align:left">${esc(r.model || '')}</td><td class="no-i18n">${esc(r.maker)}</td><td class="n">${fmt(r.L)}</td><td class="n">${fmt(r.W)}</td><td class="n">${fmt(r.H)}</td><td class="no-i18n" style="text-align:left">${esc([r.note, r.enote].filter(Boolean).join(' · '))}</td></tr>`).join('');
+  $('lnBody').innerHTML = rows.map(r => `<tr data-lnid="${esc(r.id)}" style="cursor:pointer${lnSel===r.id ? ';background:var(--sel)' : ''}"><td class="n">${r.seq}</td><td class="no-i18n" style="text-align:left">${esc(r.name || '')}</td><td class="no-i18n" style="text-align:left">${esc(r.model || '')}</td><td class="no-i18n">${esc(r.maker)}</td><td class="n">${fmt(r.L)}</td><td class="n">${fmt(r.W)}</td><td class="n">${fmt(r.H)}</td><td><input class="no-i18n" type="number" min="0" data-lnc="conv_in" value="${r.cin || ''}" style="width:70px;text-align:right" title="비우면 설비 사양 값"></td><td><input class="no-i18n" type="number" min="0" data-lnc="conv_out" value="${r.cout || ''}" style="width:70px;text-align:right" title="비우면 설비 사양 값"></td><td class="no-i18n" style="text-align:left">${esc([r.note, r.enote].filter(Boolean).join(' · '))}</td></tr>`).join('');
   initColResize('lnTbl', 'line', LNCOLS);
 }
 $('lnLines').addEventListener('click', e => { const li = e.target.closest('[data-ln]'); if (!li) return; lnCur = li.dataset.ln; lnSel = null; renderLines(); });
 $('lnHead').addEventListener('click', e => { const th = e.target.closest('[data-lns]'); if (!th) return; const k = th.dataset.lns; lnSort = {k, asc:lnSort.k===k ? !lnSort.asc : true}; renderLines(); });
-$('lnBody').addEventListener('click', e => { const tr0 = e.target.closest('[data-lnid]'); if (!tr0) return; lnSel = tr0.dataset.lnid; renderLines(); });
+$('lnBody').addEventListener('click', e => { if (e.target.dataset.lnc) return; const tr0 = e.target.closest('[data-lnid]'); if (!tr0) return; lnSel = tr0.dataset.lnid; renderLines(); });
+$('lnBody').addEventListener('change', async e => {
+  const k = e.target.dataset.lnc; if (!k) return; const id = e.target.closest('[data-lnid]').dataset.lnid, v = e.target.value==='' ? null : Math.max(0, Math.round(Number(e.target.value) || 0));
+  const {error} = await sb.from('space_line').update({[k]:v, updated_by:USER || null, updated_at:new Date().toISOString()}).eq('id', id);
+  if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
+  const r = LINES.find(q => q.id===id); if (r) r[k] = v; renderLines(); flash('저장했습니다');
+});
 async function lnReseq(line){
   const rows = LINES.filter(r => r.line===line).sort((a, b) => a.seq - b.seq), now = new Date().toISOString();
   for (let i = 0; i < rows.length; i++) if (rows[i].seq !== i + 1){ rows[i].seq = i + 1; await sb.from('space_line').update({seq:i + 1, updated_by:USER || null, updated_at:now}).eq('id', rows[i].id); }
@@ -2699,9 +2929,9 @@ $('lnRename').onclick = async () => {
 };
 $('lnXls').onclick = () => {
   if (!window.XLSX){ flash('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요'); return; }
-  const head = ['공정', '순서', '설비명', '모델 및 규격', '메이커', '가로(mm)', '깊이(mm)', '높이(mm)', '비고'], aoa = [head];
-  lineNames().forEach(n => LINES.filter(r => r.line===n).sort((a, b) => a.seq - b.seq).map(lnRow).forEach(r => aoa.push([n, r.seq, r.name, r.model, r.maker, r.L, r.W, r.H, [r.note, r.enote].filter(Boolean).join(' · ')])));
-  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [14, 6, 18, 18, 14, 10, 10, 10, 36].map(w => ({wch:w}));
+  const head = ['공정', '순서', '설비명', '모델 및 규격', '메이커', '가로(mm)', '깊이(mm)', '높이(mm)', '투입 콘베어(mm)', '배출 콘베어(mm)', '비고'], aoa = [head];
+  lineNames().forEach(n => LINES.filter(r => r.line===n).sort((a, b) => a.seq - b.seq).map(lnRow).forEach(r => aoa.push([n, r.seq, r.name, r.model, r.maker, r.L, r.W, r.H, r.cin || '', r.cout || '', [r.note, r.enote].filter(Boolean).join(' · ')])));
+  const ws = XLSX.utils.aoa_to_sheet(aoa); ws['!cols'] = [14, 6, 18, 18, 14, 10, 10, 10, 12, 12, 36].map(w => ({wch:w}));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'LINE'); XLSX.writeFile(wb, '공정구성_설비목록.xlsx');
 };
 
@@ -2992,11 +3222,13 @@ document.querySelector('[data-eq="shape"]').innerHTML = SHAPES.map(x => `<option
 function eqEdit(e){
   eqCur = e ? {...e} : null; if (!eqCur) return;
   document.querySelectorAll('[data-eq]').forEach(el => { const k = el.dataset.eq; if (el.type==='checkbox'){ el.checked = eqCur[k] !== false; return; } el.value = eqCur[k] ?? (el.type==='color' ? '#5B6B82' : ''); });
+  eqCur.opt = {...(eqCur.opt || {})}; document.querySelectorAll('[data-eqo]').forEach(el => { el.value = eqCur.opt[el.dataset.eqo] ?? ''; });
   $('eqTitle').textContent = eqCur.id ? tr('설비 사양') : tr('새 설비');
   $('eqMeta').textContent = eqCur.id ? `${eqCur.updated_by || '-'} · ${kst(eqCur.updated_at)}` : tr('저장 전');
   renderEquip(); eqPrev();
 }
-$('eqForm').addEventListener('input', e => { const k = e.target.dataset.eq; if (!k || !eqCur) return; if (e.target.type==='checkbox'){ eqCur[k] = e.target.checked; eqPrev(); return; } eqCur[k] = ['L','W','H','kg','clear'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value; eqPrev(); });
+$('eqForm').addEventListener('input', e => { const ko = e.target.dataset.eqo; if (ko && eqCur){ const v = Math.max(0, Number(e.target.value) || 0); eqCur.opt = {...(eqCur.opt || {})}; if (v) eqCur.opt[ko] = v; else delete eqCur.opt[ko]; eqPrev(); return; }
+  const k = e.target.dataset.eq; if (!k || !eqCur) return; if (e.target.type==='checkbox'){ eqCur[k] = e.target.checked; eqPrev(); return; } eqCur[k] = ['L','W','H','kg','clear'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value; eqPrev(); });
 $('eqForm').addEventListener('change', e => { const k = e.target.dataset.eq; if (k==='shape' && eqCur){ eqCur.shape = e.target.value; eqPrev(); } });
 $('eqNew').onclick = () => eqEdit({name:'', maker:'', model:'', shape:'상자', L:1000, W:1000, H:1500, kg:0, clear:500, color:'#5B6B82', color2:'#E8E6DF', note:''});
 $('eqCopy').onclick = () => { if (!eqCur) return; const c = {...eqCur}; delete c.id; c.model = (c.model || '') + ' (복사)'; eqEdit(c); flash('복사했습니다 — 모델을 고친 뒤 저장하세요'); };
@@ -3006,7 +3238,7 @@ $('eqSave').onclick = async () => {
   if (EQUIP.some(q => q.id!==eqCur.id && normNm(q.name)===normNm(eqCur.name) && normNm(q.model)===normNm(eqCur.model))){ flash('같은 설비명·모델이 이미 있습니다'); return; }
   if (!(eqCur.L > 0 && eqCur.W > 0 && eqCur.H > 0)){ flash('가로·깊이·높이를 넣으세요'); return; }
   const now = new Date().toISOString();
-  const body = {name:eqCur.name, maker:eqCur.maker || null, model:eqCur.model || null, l:Math.round(eqCur.L), w:Math.round(eqCur.W), h:Math.round(eqCur.H), kg:eqCur.kg || 0, clear:Math.round(eqCur.clear || 0), shape:eqCur.shape || '상자', tower:eqCur.tower !== false, color:eqCur.color, color2:eqCur.color2, note:eqCur.note || null, updated_by:USER || null, updated_at:now};
+  const body = {name:eqCur.name, maker:eqCur.maker || null, model:eqCur.model || null, l:Math.round(eqCur.L), w:Math.round(eqCur.W), h:Math.round(eqCur.H), kg:eqCur.kg || 0, clear:Math.round(eqCur.clear || 0), shape:eqCur.shape || '상자', tower:eqCur.tower !== false, opt:eqCur.opt || {}, color:eqCur.color, color2:eqCur.color2, note:eqCur.note || null, updated_by:USER || null, updated_at:now};
   const res = eqCur.id ? await sb.from('space_equip').update(body).eq('id', eqCur.id).select('*').single() : await sb.from('space_equip').insert({...body, created_by:USER || null, created_at:now, sort:EQUIP.length + 1}).select('*').single();
   if (res.error){ alert('저장하지 못했습니다.\n' + res.error.message); return; }
   await loadEquip(); eqEdit(EQUIP.find(q => q.id===res.data.id) || res.data); flash('저장했습니다');
@@ -3032,18 +3264,14 @@ function eqPrevInit(){
 function eqPrevClear(){ if (eqR){ while (eqR.grp.children.length) eqR.grp.remove(eqR.grp.children[0]); eqR.r.render(eqR.sc, eqR.cam); } }
 function eqPrev(){
   if (APP!=='equip') return; eqPrevInit(); if (!eqR || !eqCur) return; eqPrevClear();
-  const e = eqCur, M = 0.001, L = Math.max(100, e.L || 0), W = Math.max(100, e.W || 0), H = Math.max(100, e.H || 0), cl = e.clear || 0, g = eqR.grp;
-  for (const [ax, ay, az, sx, sy, sz, c, op] of equipParts(e, L, W, H)){
-    const geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M), m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op}));
-    m.position.set((ax + sx/2)*M, (az + sz/2)*M, (ay + sy/2)*M); g.add(m);
-    const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x1E2225, transparent:true, opacity:0.25})); ed.position.copy(m.position); g.add(ed);
-  }
+  const e = eqCur, M = 0.001, L0 = Math.max(100, e.L || 0), cv0 = equipConv(e), L = L0 + cv0.cin + cv0.cout, W = Math.max(100, e.W || 0), H = Math.max(100, e.H || 0), cl = e.clear || 0, g = eqR.grp;
+  const cv = equipConv(e); g.add(equipGroup(e, L + cv.cin + cv.cout, W, H, cv, {edges:true}));
   const ext = Math.max(L, W)*M + 2*cl*M + 1.2, n = Math.ceil(ext / 0.6) + 2, gm = new THREE.LineBasicMaterial({color:0xC4CCD7});
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(n*0.6, n*0.6), new THREE.MeshLambertMaterial({color:0xDCE1E8})); fl.rotation.x = -Math.PI/2; fl.position.set(L*M/2, -0.002, W*M/2); g.add(fl);
   for (let i = 0; i <= n; i++){ const a = -n*0.3 + i*0.6; [[L*M/2 + a, W*M/2 - n*0.3, L*M/2 + a, W*M/2 + n*0.3], [L*M/2 - n*0.3, W*M/2 + a, L*M/2 + n*0.3, W*M/2 + a]].forEach(([x1, z1, x2, z2]) => g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 0, z1), new THREE.Vector3(x2, 0, z2)]), gm))); }
   if (cl > 0){ const pts = [[-cl, -cl], [L + cl, -cl], [L + cl, W + cl], [-cl, W + cl], [-cl, -cl]].map(([x, z]) => new THREE.Vector3(x*M, 0.004, z*M)); const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineDashedMaterial({color:0x2C6BB0, dashSize:0.12, gapSize:0.08})); ln.computeLineDistances(); g.add(ln); }
   const R = Math.hypot(L, W, H)*M; eqR.ctl.target.set(L*M/2, H*M*0.4, W*M/2);
-  if (eqR.fit || eqR.lastR !== R){ eqR.cam.position.set(L*M/2 - R*1.1, R*0.95, W*M/2 + R*1.6); eqR.fit = false; eqR.lastR = R; }
+  if (eqR.fit || eqR.lastR !== R){ eqR.cam.position.set(L*M/2 - R*1.1, R*0.95, W*M/2 - R*1.6); eqR.fit = false; eqR.lastR = R; }
   eqR.ctl.update(); eqR.r.render(eqR.sc, eqR.cam);
 }
 
