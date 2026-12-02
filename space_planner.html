@@ -242,6 +242,20 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
 .modal.on{display:flex}
 .modal .mbox{background:#fff;border-top:4px solid var(--point);max-width:640px;width:100%;max-height:85vh;overflow:auto;padding:16px 18px}
 .modal h3{font-size:15px;margin-bottom:10px}
+/* 건물 요소 추가 팔레트 */
+.modal .mbox.elw{max-width:1060px}
+.elp{display:grid;grid-template-columns:118px 1fr 330px;gap:10px;min-height:420px}
+.elcats{display:flex;flex-direction:column;gap:4px}
+.elcats .btn{text-align:left}
+.elcats .btn.on{background:var(--point-bg);color:var(--point);border-color:var(--point);font-weight:700}
+.elcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;align-content:start;max-height:64vh;overflow:auto}
+.elcard{display:flex;flex-direction:column;gap:3px;align-items:center;padding:5px;border:1px solid var(--line-lt);background:#fff;cursor:pointer;font:inherit;font-size:11.5px;line-height:1.3;text-align:center;color:#111827}
+.elcard:hover{border-color:var(--point)}
+.elcard.on{border-color:var(--point);box-shadow:0 0 0 2px var(--point-bg)}
+.elcard small{color:#6B7280}
+.elprev{border:1px solid var(--line-lt);display:flex;justify-content:center}
+.eldrag{cursor:move;user-select:none}
+@media (max-width:860px){.elp{grid-template-columns:1fr}.elcats{flex-direction:row;flex-wrap:wrap}}
 .plist{list-style:none;margin-bottom:12px}
 .plist li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line-lt)}
 .plist li span{font-size:11.5px;color:var(--text-sub)}
@@ -679,6 +693,177 @@ function winParts(len, dep, sz, type, panels){
   for (let i = 1; i < nLow; i++) P.push([len*i/nLow - 25, fd, 50, 0, tz, 'f']);
   for (let i = 1; i < nUp; i++) P.push([len*i/nUp - 25, fd, 50, tz, sz - tz, 'f']);
   return P;
+}
+/* ---------- 건물 요소 (2026-12-02, space_element) ----------
+   창·문 모양 ws = {n 짝수, dir 'h'(세로로 나눔)|'v'(가로로 나눔), op 열림 방식, glass 유리 여부}
+   op: fix 고정 · slide 미닫이 · case 여닫이 · proj 프로젝트 · split 상부 고정+하부 미닫이 · fold 폴딩 · louver 루버 · roll 롤링
+   반환 형식은 winParts와 같음 — [벽 방향 위치, 두께, 길이, 아래 높이, 높이, 'g'판(유리·문짝)/'f'틀] */
+const EL_OPS = [['fix','고정'],['slide','미닫이'],['case','여닫이'],['proj','프로젝트(밀어열기)'],['split','상부 고정 + 하부 미닫이'],['fold','폴딩'],['louver','루버'],['roll','롤링(셔터)']];
+function elParts(len, dep, sz, ws){
+  ws = ws || {}; const n = Math.max(1, Math.min(12, Number(ws.n) || 1)), op = ws.op || 'fix', FR = 60, fd = dep + 40, SF = 40, sd = dep + 20;
+  const P = [[FR, Math.max(20, dep*0.25), Math.max(1, len - FR*2), FR, Math.max(1, sz - FR*2), 'g']];
+  if (op==='roll'){   // 롤링: 위 셔터박스 + 양옆 레일 + 가로 골
+    P[0] = [0, Math.max(20, dep*0.25), len, 0, sz, 'g'];
+    P.push([-40, fd + 60, len + 80, sz, 320, 'f'], [-40, fd, 40, 0, sz, 'f'], [len, fd, 40, 0, sz, 'f']);
+    for (let z = 300; z < sz; z += 300) P.push([0, dep*0.25 + 10, len, z, 12, 'f']);
+    return P;
+  }
+  P.push([0, fd, len, 0, FR, 'f'], [0, fd, len, sz - FR, FR, 'f'], [0, fd, FR, 0, sz, 'f'], [len - FR, fd, FR, 0, sz, 'f']);
+  const sash = (a0, a1, z0, z1, d) => P.push([a0, d, SF, z0, z1 - z0, 'f'], [a1 - SF, d, SF, z0, z1 - z0, 'f'], [a0, d, a1 - a0, z0, SF, 'f'], [a0, d, a1 - a0, z1 - SF, SF, 'f']);
+  if (op==='louver'){ for (let z = FR + 100; z < sz - FR; z += 110) P.push([FR, fd - 20, len - FR*2, z, 18, 'f']); return P; }
+  if (ws.dir==='v'){   // 가로로 나눔(오버헤드 도어 등)
+    for (let i = 1; i < n; i++) P.push([0, fd, len, sz*i/n - 25, 50, 'f']);
+    return P;
+  }
+  if (op==='split'){
+    const tz = Math.round(sz * 0.6); P.push([0, fd, len, tz - 25, 50, 'f']);
+    const m = Math.max(2, n);
+    for (let i = 1; i < m; i++) P.push([len*i/m - 25, fd, 50, tz, sz - tz, 'f']);
+    for (let i = 0; i < 2; i++){ const a0 = FR + (len - FR*2)*i/2, a1 = FR + (len - FR*2)*(i + 1)/2; sash(a0, a1, FR, tz - 25, i ? sd : fd); }
+    return P;
+  }
+  for (let i = 1; i < n; i++) P.push([len*i/n - (op==='fold' ? 30 : 25), fd, op==='fold' ? 60 : 50, 0, sz, 'f']);
+  if (op==='slide' || op==='case' || op==='proj'){
+    for (let i = 0; i < n; i++){
+      const a0 = len*i/n + (i===0 ? FR : 25), a1 = len*(i + 1)/n - (i===n - 1 ? FR : 25);
+      sash(a0, a1, FR, sz - FR, op==='slide' && i % 2 ? fd : sd);
+    }
+  }
+  return P;
+}
+// 기본 템플릿 — DB(space_element)가 비었거나 못 읽을 때도 씀. 치수 mm: L 가로(폭), D 깊이(창호는 벽 두께), H 높이(0=천장까지), sill 창턱
+const EL_CATS = ['창문','문','자동문','셔터·대형문','계단·승강','기둥·벽체','기타'];
+const EL_DEF = (() => {
+  const W = (n, op, glass, dir) => ({n, op, glass:glass !== false, dir:dir || 'h'});
+  const R = [];
+  const a = (cat, name, p) => R.push({id:'d' + R.length, cat, name, params:p, sort:R.length + 1, is_default:true});
+  a('창문', '1-AW 미닫이 2짝 (동·서측 창)', {kind:'창문', L:2000, H:2000, sill:200, type:'1-AW'});
+  a('창문', '2-AW 미닫이 2짝 2,000×1,000', {kind:'창문', L:2000, H:1000, sill:1000, ws:W(2, 'slide')});
+  a('창문', '고정창 1짝 (FIX)', {kind:'창문', L:1500, H:1200, sill:900, ws:W(1, 'fix')});
+  a('창문', '미닫이창 3짝', {kind:'창문', L:3000, H:1500, sill:900, ws:W(3, 'slide')});
+  a('창문', '미닫이창 4짝', {kind:'창문', L:4000, H:1500, sill:900, ws:W(4, 'slide')});
+  a('창문', '세로 좁은 고정창 (창고동 북측)', {kind:'창문', L:600, H:2000, sill:500, ws:W(1, 'fix')});
+  a('창문', '상부 고정 + 하부 미닫이', {kind:'창문', L:2000, H:2400, sill:200, ws:W(2, 'split')});
+  a('창문', '프로젝트창 (밀어열기)', {kind:'창문', L:1000, H:600, sill:1500, ws:W(1, 'proj')});
+  a('창문', '여닫이창 1짝', {kind:'창문', L:800, H:1000, sill:900, ws:W(1, 'case')});
+  a('창문', '여닫이창 2짝', {kind:'창문', L:1600, H:1000, sill:900, ws:W(2, 'case')});
+  a('창문', '고창 (높은 띠창)', {kind:'창문', L:3000, H:600, sill:2400, ws:W(3, 'fix')});
+  a('창문', '루버창 (환기)', {kind:'창문', L:1000, H:600, sill:2400, ws:W(1, 'louver')});
+  a('창문', '소방진입창 1,200×2,000', {kind:'창문', L:1200, H:2000, sill:200, ws:W(2, 'slide'), fc:'#B3261E'});
+  a('문', '외여닫이문 (철재)', {kind:'문', L:900, H:2100, ws:W(1, 'case', false), color:'#8B95A5'});
+  a('문', '양여닫이문 (철재)', {kind:'문', L:1800, H:2100, ws:W(2, 'case', false), color:'#8B95A5'});
+  a('문', '외여닫이 유리문', {kind:'문', L:900, H:2100, ws:W(1, 'case')});
+  a('문', '양개 유리문 (창고동 2층 승강기 옆)', {kind:'문', L:2000, H:2000, ws:W(2, 'case')});
+  a('문', '방화문 양개 1,800×2,300', {kind:'문', L:1800, H:2300, ws:W(2, 'case', false), color:'#7A808A'});
+  a('문', '방화문 1,000×2,100', {kind:'문', L:1000, H:2100, ws:W(1, 'case', false), color:'#7A808A'});
+  a('문', '미닫이문 1짝', {kind:'문', L:1000, H:2100, ws:W(1, 'slide', false), color:'#C9A24A'});
+  a('문', '미닫이문 2짝', {kind:'문', L:2000, H:2100, ws:W(2, 'slide', false), color:'#C9A24A'});
+  a('문', '판넬 도어', {kind:'문', L:900, H:2100, ws:W(1, 'case', false), color:'#E8E6DF'});
+  a('문', '폴딩 도어 6짝 (현장동 1·2층)', {kind:'문', L:3600, H:2400, ws:W(6, 'fold')});
+  a('자동문', '편개 자동문 (1짝 슬라이딩)', {kind:'문', L:1000, H:2100, ws:W(1, 'slide')});
+  a('자동문', '양개 자동문 (2짝 슬라이딩)', {kind:'문', L:2400, H:2400, ws:W(2, 'slide')});
+  a('자동문', '고속 롤업도어 (PVC)', {kind:'셔터', L:3000, H:3000, ws:W(1, 'roll', false), color:'#2F6FD0'});
+  a('셔터·대형문', '철재 롤링셔터 3,000×3,000', {kind:'셔터', L:3000, H:3000, ws:W(1, 'roll', false), color:'#9AA1AA'});
+  a('셔터·대형문', '철재 롤링셔터 4,000×4,000', {kind:'셔터', L:4000, H:4000, ws:W(1, 'roll', false), color:'#9AA1AA'});
+  a('셔터·대형문', '오버헤드 도어 (섹션)', {kind:'셔터', L:4000, H:4000, ws:W(4, 'fix', false, 'v'), color:'#C3C8CF'});
+  a('계단·승강', '직선 계단', {kind:'고정물', L:1200, D:4000, H:0, sym:'stair', color:'#B8C0CC'});
+  a('계단·승강', 'ㄱ자 계단', {kind:'고정물', L:2600, D:2600, H:0, sym:'stair', color:'#B8C0CC'});
+  a('계단·승강', 'U자(되돌림) 계단', {kind:'고정물', L:2600, D:5000, H:0, sym:'stair', color:'#B8C0CC'});
+  a('계단·승강', '화물 승강기', {kind:'고정물', L:2500, D:3000, H:0, sym:'lift', color:'#8B95A5'});
+  a('계단·승강', '인승 승강기', {kind:'고정물', L:2000, D:2000, H:0, sym:'lift', color:'#8B95A5'});
+  a('계단·승강', '덤웨이터 (소형 화물)', {kind:'고정물', L:1000, D:1000, H:1200, sym:'lift', color:'#8B95A5'});
+  a('기둥·벽체', '사각 기둥 400×400', {kind:'기둥', L:400, D:400});
+  a('기둥·벽체', '사각 기둥 500×500', {kind:'기둥', L:500, D:500});
+  a('기둥·벽체', '사각 기둥 600×600', {kind:'기둥', L:600, D:600});
+  a('기둥·벽체', '원형 기둥 Ø500', {kind:'기둥', L:500, D:500, sym:'round'});
+  a('기둥·벽체', '판넬벽 (두께 100)', {kind:'벽', L:5000, D:100, color:'#E8E6DF'});
+  a('기둥·벽체', '유리벽 (커튼월)', {kind:'벽', L:5000, D:100, color:'#9CC3EB'});
+  a('기둥·벽체', '조적·콘크리트 벽 (두께 200)', {kind:'벽', L:5000, D:200});
+  a('기타', '방 3,000×3,000', {kind:'방', L:3000, D:3000});
+  a('기타', '방 5,000×4,000', {kind:'방', L:5000, D:4000});
+  a('기타', '배전반', {kind:'고정물', L:1200, D:400, H:2000});
+  a('기타', '소화전함', {kind:'고정물', L:750, D:200, H:1500, color:'#B3261E'});
+  a('기타', '덕트 (천장까지)', {kind:'고정물', L:600, D:600, H:0});
+  a('기타', '도크 레벨러 (하역장)', {kind:'고정물', L:2000, D:2500, H:50, color:'#565C64'});
+  a('기타', '난간', {kind:'고정물', L:3000, D:50, H:1100, color:'#565C64'});
+  return R;
+})();
+// 평면 창호 기호: 짝 나눔 선, 여닫이 문은 안쪽으로 열리는 호, 미닫이는 겹친 선
+function elPlan(f, fs){
+  const ws = f.ws || (Number(f.panels) > 0 ? {n:Number(f.panels), op:'fold'} : null); if (!ws || ws.dir==='v' || ws.op==='roll') return '';
+  const along = f.lx >= f.wy, len = along ? f.lx : f.wy, n = Math.max(1, Number(ws.n) || 1), st = `stroke="${f.fc || '#2A2E34'}" stroke-width="${fs(1)}" fill="none"`;
+  const P = (a, d) => along ? [f.x + a, f.y + d] : [f.x + d, f.y + a];   // a=벽 방향, d=두께 방향
+  const dep = along ? f.wy : f.lx; let s = '';
+  for (let i = 1; i < n; i++){ const [x1, y1] = P(len*i/n, 0), [x2, y2] = P(len*i/n, dep); s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${st}/>`; }
+  if (ws.op==='slide') for (let i = 0; i < n; i++){ const d = dep*(i % 2 ? 0.35 : 0.65), [x1, y1] = P(len*i/n, d), [x2, y2] = P(len*(i + 1)/n, d); s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${st}/>`; }
+  if (ws.op==='case' && f.kind==='문'){
+    const inw = f.wall==='남' || f.wall==='동' ? -1 : 1, face = inw > 0 ? dep : 0, lw = len / n;
+    for (let i = 0; i < n; i++){
+      const a0 = lw*i, a1 = lw*(i + 1), hg = n===2 ? (i ? a1 : a0) : a0, fr = hg===a0 ? a1 : a0;
+      const [cx, cy] = P(hg, face), [sx, sy] = P(fr, face), [ex, ey] = P(hg, face + inw*lw);
+      let dl = Math.atan2(ey - cy, ex - cx) - Math.atan2(sy - cy, sx - cx); while (dl > Math.PI) dl -= 2*Math.PI; while (dl <= -Math.PI) dl += 2*Math.PI;
+      s += `<line x1="${cx}" y1="${cy}" x2="${ex}" y2="${ey}" ${st}/><path d="M${sx},${sy} A${lw},${lw} 0 0 ${dl > 0 ? 1 : 0} ${ex},${ey}" ${st} stroke-dasharray="${fs(4)} ${fs(3)}"/>`;
+    }
+  }
+  return s;
+}
+// 선택 창: 놓은 창호의 모양(짝수·열림·판·틀 색)
+function elDetail(f){
+  const ws = f.ws, on = !!ws;
+  let h = `<label class="f">모양<select data-fws="on"><option value="0"${on?'':' selected'}>기본${f.type==='1-AW' ? ' (1-AW)' : Number(f.panels) ? ` (폴딩 ${f.panels}짝)` : ''}</option><option value="1"${on?' selected':''}>직접 정하기</option></select></label>`;
+  if (on) h += `<label class="f">짝수<select data-fws="n">${[1,2,3,4,5,6,7,8,10,12].map(v => `<option${v===(Number(ws.n)||1)?' selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="f">열림 방식<select data-fws="op">${EL_OPS.map(([v, t]) => `<option value="${v}"${v===(ws.op||'fix')?' selected':''}>${t}</option>`).join('')}</select></label>
+    <label class="f">나누는 방향<select data-fws="dir"><option value="h"${ws.dir!=='v'?' selected':''}>세로 칸</option><option value="v"${ws.dir==='v'?' selected':''}>가로 칸</option></select></label>
+    <label class="f">판<select data-fws="glass"><option value="1"${ws.glass!==false?' selected':''}>유리</option><option value="0"${ws.glass===false?' selected':''}>막힌 판</option></select></label>`;
+  return h + `<label class="f">틀 색<input type="color" data-fx="fc" value="${esc(f.fc || '#5A6068')}" style="height:30px;padding:0"></label>`;
+}
+let ELS = EL_DEF.slice();
+async function loadEls(){
+  const {data, error} = await sb.from('space_element').select('*').order('sort').order('id');
+  ELS = !error && data && data.length ? data : EL_DEF.slice(); return ELS;
+}
+const elWall = k => ['창문','문','셔터'].includes(k);
+// 정면 모양 미리보기(SVG) — 창호는 정면, 그 외는 평면
+function elSvg(p, big){
+  const k = p.kind, wpx = big ? 300 : 120, hpx = big ? 190 : 78;
+  const fc = p.fc || '#5A6068', glass = p.ws ? p.ws.glass !== false : k==='창문', gc = p.color || (glass ? '#9CC3EB' : k==='셔터' ? '#C3C8CF' : '#E9C46A');
+  if (elWall(k)){
+    const len = Math.max(100, Number(p.L) || 1000), sz = Math.max(100, Number(p.H) || 2000), sill = Math.max(0, Number(p.sill) || 0);
+    const parts = p.ws ? elParts(len, 150, sz, p.ws) : winParts(len, 150, sz, p.type, Number(p.panels) || 0);
+    const pad = Math.max(len, sz + sill) * 0.06, vw = len + pad*2, vh = sz + sill + pad*2, sw = Math.max(len, sz) / 160;
+    let s = `<svg viewBox="${-pad} ${-pad - (k==='셔터' ? sz*0.1 : 0)} ${vw} ${vh + (k==='셔터' ? sz*0.1 : 0)}" width="${wpx}" height="${hpx}" preserveAspectRatio="xMidYMid meet" style="display:block;background:#F6F8FB">`;
+    s += `<line x1="${-pad}" y1="${sz + sill}" x2="${len + pad}" y2="${sz + sill}" stroke="#98A0AB" stroke-width="${sw}"/>`;
+    for (const [a, , w, z0, h, kk] of parts){
+      const y = sz - z0 - h;
+      s += kk==='g' ? `<rect x="${a}" y="${y}" width="${w}" height="${h}" fill="${gc}" fill-opacity="${glass ? .55 : .95}"/>` : `<rect x="${a}" y="${y}" width="${w}" height="${h}" fill="${fc}"/>`;
+    }
+    const ws = p.ws || {}, n = Math.max(1, Number(ws.n) || 1), dash = `stroke="#1B3A6B" stroke-width="${sw*0.8}" stroke-dasharray="${sw*4} ${sw*3}" fill="none"`;
+    if (ws.op==='case' && ws.dir!=='v') for (let i = 0; i < n; i++){   // 여닫이: 손잡이 쪽 → 경첩 쪽 가운데로 모이는 선
+      const a0 = len*i/n, a1 = len*(i + 1)/n, hinge = n===2 ? (i ? a1 : a0) : a0, free = hinge===a0 ? a1 : a0;
+      s += `<polyline points="${free},${0} ${hinge},${sz/2} ${free},${sz}" ${dash}/>`;
+    }
+    if (ws.op==='proj') s += `<polyline points="0,${sz} ${len/2},0 ${len},${sz}" ${dash}/>`;
+    if (ws.op==='slide' && ws.dir!=='v') s += `<text x="${len/2}" y="${sz*0.55}" font-size="${sz*0.14}" text-anchor="middle" fill="#1B3A6B" font-weight="700">⇆</text>`;
+    s += `</svg>`;
+    return s;
+  }
+  const L = Math.max(50, Number(p.L) || 1000), D = Math.max(50, Number(p.D) || 1000), pad = Math.max(L, D) * 0.08, sw = Math.max(L, D) / 150;
+  const col = p.color || (k==='벽' ? '#8B95A5' : k==='기둥' ? '#6B7585' : k==='방' ? '#D9DEE5' : '#D9B48F');
+  let s = `<svg viewBox="${-pad} ${-pad} ${L + pad*2} ${D + pad*2}" width="${wpx}" height="${hpx}" preserveAspectRatio="xMidYMid meet" style="display:block;background:#F6F8FB">`;
+  s += p.sym==='round' ? `<ellipse cx="${L/2}" cy="${D/2}" rx="${L/2}" ry="${D/2}" fill="${col}" stroke="#565C64" stroke-width="${sw}"/>` : `<rect width="${L}" height="${D}" fill="${col}" stroke="#565C64" stroke-width="${sw}"/>`;
+  s += elSym(p.sym, 0, 0, L, D, sw);
+  return s + '</svg>';
+}
+// 평면 기호: 계단 = 디딤판 선 + 오름 화살표, 승강기 = X
+function elSym(sym, x, y, lx, wy, sw){
+  if (sym==='stair'){
+    const along = wy >= lx, len = along ? wy : lx; let s = '';
+    for (let d = 280; d < len; d += 280) s += along ? `<line x1="${x}" y1="${y + d}" x2="${x + lx}" y2="${y + d}" stroke="#565C64" stroke-width="${sw*0.6}"/>` : `<line x1="${x + d}" y1="${y}" x2="${x + d}" y2="${y + wy}" stroke="#565C64" stroke-width="${sw*0.6}"/>`;
+    s += along ? `<line x1="${x + lx/2}" y1="${y + wy - 150}" x2="${x + lx/2}" y2="${y + 150}" stroke="#1B3A6B" stroke-width="${sw*1.2}" marker-end="url(#elArr)"/>` : `<line x1="${x + 150}" y1="${y + wy/2}" x2="${x + lx - 150}" y2="${y + wy/2}" stroke="#1B3A6B" stroke-width="${sw*1.2}" marker-end="url(#elArr)"/>`;
+    return `<defs><marker id="elArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1B3A6B"/></marker></defs>` + s;
+  }
+  if (sym==='lift') return `<line x1="${x}" y1="${y}" x2="${x + lx}" y2="${y + wy}" stroke="#2A2E34" stroke-width="${sw}"/><line x1="${x + lx}" y1="${y}" x2="${x}" y2="${y + wy}" stroke="#2A2E34" stroke-width="${sw}"/>`;
+  return '';
 }
 const SHAPES = ['상자','마운터','로더·언로더','진공 로더','자동 컷팅기','코팅기','경화 오븐','스크린 프린터','프린터(창형)','AOI·SPI','게이트 콘베어','턴 콘베어','리플로우','NG 버퍼','라벨부착기','작업대(콘베어형)','컨베이어','프린터','검사기','랙','작업대'];
 const hx = c => parseInt(String(c || '#5B6B82').slice(1), 16);
@@ -1500,11 +1685,11 @@ function renderPlan(){
       const isWin = f.kind==='창문', col = isWin ? '#2C6BB0' : f.kind==='셔터' ? '#565C64' : '#B5832B';
       const bz = !isWin ? BLK().find(q => q.id===f.id) : null;
       g.push(`<g data-f="${esc(f.id)}" style="cursor:move">` + (bz ? `<rect x="${bz.x}" y="${bz.y}" width="${bz.lx}" height="${bz.wy}" fill="#F7E7A6" fill-opacity=".35" stroke="${col}" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>` : '') +
-        `<rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${f.color || (isWin ? '#9CC3EB' : f.kind==='셔터' ? '#C3C8CF' : '#E9C46A')}" stroke="${s?'#F2B705':col}" stroke-width="${fs(s?4:2)}"/>` +
+        `<rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${f.color || (isWin || (f.ws && f.ws.glass !== false) ? '#9CC3EB' : f.kind==='셔터' ? '#C3C8CF' : '#E9C46A')}" stroke="${s?'#F2B705':(f.fc || col)}" stroke-width="${fs(s?4:2)}"/>` + elPlan(f, fs) +
         `<text x="${f.x + f.lx/2}" y="${f.y + f.wy/2}" font-size="${fs(9.5)}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${fs(3)}">${esc(f.name||f.kind)}</text></g>`);
       continue;
     }
-    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${f.color || (f.kind==='벽' ? '#8B95A5' : f.kind==='고정물' ? '#D9B48F' : 'url(#hatch)')}" stroke="${s?'#F2B705':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>`+(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
+    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><${f.sym==='round' ? `ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}"` : `rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}"`} fill="${f.color || (f.kind==='벽' ? '#8B95A5' : f.kind==='고정물' ? '#D9B48F' : 'url(#hatch)')}" stroke="${s?'#F2B705':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>` + elSym(f.sym, f.x, f.y, f.lx, f.wy, fs(1)) +(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
       label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
   }
   if (MODE()==='pallet'){
@@ -1721,7 +1906,8 @@ function renderDetail(){
       <label class="f">y (mm)<input data-fx="y" type="number" value="${Math.round(f.y)}"></label>
       <label class="f">세로 (mm)<input data-fx="wy" type="number" value="${Math.round(f.wy)}"></label>
       ${OPEN_KINDS.includes(f.kind) ? `<label class="f">창턱 높이 (mm)<input data-fx="sill" type="number" value="${Math.round(f.sill||0)}"></label><label class="f">창·문 높이 (mm)<input data-fx="oh" type="number" value="${Math.round(f.oh||(f.kind==='창문'?1000:2100))}"></label>` : ''}
-      ${f.kind==='고정물' ? `<label class="f">높이 (mm)<input data-fx="oh" type="number" value="${Math.round(f.oh||1800)}"></label>` : ''}
+      ${OPEN_KINDS.includes(f.kind) ? elDetail(f) : ''}
+      ${f.kind==='고정물' ? `<label class="f">높이 (mm, 0=천장까지)<input data-fx="oh" type="number" value="${Math.round(f.oh ?? 1800)}"></label>` : ''}
       ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label>` : ''}</div>
       <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
       ${f.kind==='문' || f.kind==='셔터' ? '<p class="note" style="margin-top:6px">문·셔터 안쪽(앞 비움)은 비워 두는 구역으로 점검합니다. 평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>' : '<p class="note" style="margin-top:6px">평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>'}
@@ -2034,7 +2220,7 @@ function addForm(){
     </div>
     <div class="btns" style="margin-top:10px"><button class="btn pri" id="addOk" data-perm="v">추가</button><button class="btn" data-close data-perm="v">닫기</button></div>`;
 }
-$('bAdd').onclick = () => { if (APP==='floor' && curFloor && curFloor.locked) return roMsg(); modal(addForm()); };
+$('bAdd').onclick = () => { if (APP==='floor'){ elOpen(); return; } modal(addForm()); };
 $('modalBox').addEventListener('click', e => {
   const k = e.target.dataset.addk; if (k){ addKind = k; $('modalBox').innerHTML = addForm(); return; }
   if (e.target.id!=='addOk') return;
@@ -2061,6 +2247,117 @@ $('modalBox').addEventListener('change', e => {
   if (e.target.id!=='addPre') return; const i = Number(e.target.value); if (i < 0) return;
   const q = ADD_PRESETS[addKind][i]; if ($('addL')) $('addL').value = q[1] || ''; if ($('addW')) $('addW').value = q[2];
   if ($('addSill')) $('addSill').value = q[3] || 0; if ($('addH')) $('addH').value = q[3] || 0; if ($('addName') && !WALLK.includes(addKind)) $('addName').value = q[0].split(' ')[0];
+});
+/* ---------- [건물 요소 추가] 팔레트 (건물 기준 탭) ----------
+   분류 → 템플릿 고르기 → 치수·짝수·열림·색 고치기 → 도면에 배치 / 내 템플릿으로 저장 */
+let elCat = '창문', elTpl = null, elCur = null;
+const elClone = o => JSON.parse(JSON.stringify(o));
+function elPick(t){ elTpl = t; elCur = {name:t.name, ...elClone(t.params || {})}; if (elWall(elCur.kind) && !elCur.ws && elCur.type!=='1-AW') elCur.ws = {n:1, op:'fix', glass:elCur.kind==='창문', dir:'h'}; }
+function elList(){ return elCat==='내 템플릿' ? ELS.filter(t => !t.is_default) : ELS.filter(t => t.cat===elCat); }
+function elCards(){
+  const L = elList();
+  if (!L.length) return `<p class="note" style="padding:8px">${elCat==='내 템플릿' ? '아직 저장한 템플릿이 없습니다. 모양을 고친 뒤 [내 템플릿으로 저장]을 누르세요.' : '이 분류에 템플릿이 없습니다.'}</p>`;
+  return L.map(t => { const p = t.params || {}, on = elTpl && String(elTpl.id)===String(t.id);
+    return `<button class="elcard${on ? ' on' : ''}" data-elt="${esc(String(t.id))}" data-perm="v">${elSvg(p)}<span class="no-i18n">${!t.is_default ? '★ ' : ''}${esc(t.name)}</span><small>${fmt(p.L || 0)}×${fmt(elWall(p.kind) ? (p.H || 0) : (p.D || 0))}</small></button>`; }).join('');
+}
+function elForm(){
+  const p = elCur; if (!p) return '<p class="note">왼쪽에서 템플릿을 고르세요.</p>';
+  const wk = elWall(p.kind), ws = p.ws || {};
+  const num = (k, lab, v) => `<label class="f">${lab}<input data-el="${k}" type="number" value="${Math.round(Number(v) || 0)}"></label>`;
+  let h = `<div id="elPrev" class="elprev">${elSvg(p, true)}</div><div class="grid2" style="margin-top:8px">
+    <label class="f" style="grid-column:1/-1">이름<input data-el="name" value="${esc(p.name || '')}"></label>
+    ${num('L', '가로·폭 (mm)', p.L)}${wk ? num('H', '높이 (mm)', p.H) : num('D', '세로·깊이 (mm)', p.D)}`;
+  if (wk){
+    h += num('sill', '창턱 높이 (mm)', p.sill);
+    if (p.type==='1-AW' && !p.ws) h += `<label class="f">모양<span class="note" style="padding-top:6px">1-AW (2,000마다 미닫이 2짝)<br><button class="btn sm" data-elact="ws" data-perm="v" style="margin-top:4px">짝수·열림 직접 정하기</button></span></label>`;
+    else h += `<label class="f">짝수<select data-elw="n">${[1,2,3,4,5,6,7,8,10,12].map(v => `<option${v===(Number(ws.n)||1)?' selected':''}>${v}</option>`).join('')}</select></label>
+      <label class="f">열림 방식<select data-elw="op">${EL_OPS.map(([v, t]) => `<option value="${v}"${v===(ws.op||'fix')?' selected':''}>${t}</option>`).join('')}</select></label>
+      <label class="f">나누는 방향<select data-elw="dir"><option value="h"${ws.dir!=='v'?' selected':''}>세로 칸 (옆으로 나란히)</option><option value="v"${ws.dir==='v'?' selected':''}>가로 칸 (위아래로)</option></select></label>
+      <label class="f">판<select data-elw="glass"><option value="1"${ws.glass!==false?' selected':''}>유리</option><option value="0"${ws.glass===false?' selected':''}>막힌 판(철재·판넬)</option></select></label>`;
+    h += `<label class="f">틀 색<input type="color" data-el="fc" value="${esc(p.fc || '#5A6068')}" style="height:30px;padding:0"></label>`;
+  } else if (p.kind==='고정물') h += num('H', '높이 (mm, 0=천장까지)', p.H);
+  h += `<label class="f">${wk ? '유리·문짝 색' : '색'}<input type="color" data-el="color" value="${esc(p.color || (wk && (p.ws ? p.ws.glass !== false : p.kind==='창문') ? '#9CC3EB' : p.kind==='셔터' ? '#C3C8CF' : wk ? '#E9C46A' : '#D9B48F'))}" style="height:30px;padding:0"></label>`;
+  if (wk) h += `<label class="f">벽<select id="elWall">${['북','남','서','동'].map(x => `<option value="${x}">${dirTxt(x)} (${x==='북'?'위':x==='남'?'아래':x==='서'?'왼쪽':'오른쪽'})</option>`).join('')}</select></label>
+    <label class="f">벽 시작점에서 거리 (mm)<input id="elPos" type="number" value="1000"></label>`;
+  h += `</div>${wk ? '<p class="note" style="margin-top:4px">위·아래 벽은 왼쪽 끝, 왼쪽·오른쪽 벽은 위쪽 끝에서 잰 거리입니다. 놓은 뒤 끌어서 맞춰도 됩니다.</p>' : '<p class="note" style="margin-top:4px">도면 가운데에 놓입니다. 끌어서 옮기세요.</p>'}
+    <div class="btns" style="margin-top:8px"><button class="btn pri" data-elact="put" data-perm="v">도면에 배치</button><button class="btn" data-elact="save" data-perm="c">내 템플릿으로 저장</button>${elTpl && elTpl.id!=null && !String(elTpl.id).startsWith('d') ? '<button class="btn" data-elact="del" data-perm="d">템플릿 삭제</button>' : ''}</div>`;
+  return h;
+}
+function elRender(){
+  const tf = $('modalBox').style.transform;
+  modal(`<h3 class="eldrag" title="끌어서 창을 옮길 수 있습니다">${esc(tr('건물 요소 추가'))} <span class="note" style="font-weight:400">— 제목줄을 끌면 창이 움직입니다</span><button class="btn sm" data-close data-perm="v" style="float:right">닫기</button></h3>
+    <div class="elp"><div class="elcats">${EL_CATS.concat('내 템플릿').map(c => `<button class="btn sm${c===elCat?' on':''}" data-elc="${esc(c)}" data-perm="v">${esc(c)}</button>`).join('')}</div>
+    <div class="elcards" id="elCards">${elCards()}</div><div class="eledit" id="elEdit">${elForm()}</div></div>`);
+  $('modalBox').classList.add('elw'); $('modalBox').style.transform = tf;
+}
+async function elOpen(){
+  if (curFloor && curFloor.locked) return roMsg();
+  await loadEls(); if (!elCur){ const f = elList()[0]; if (f) elPick(f); }
+  elRender();
+}
+const elPrev = () => { const b = $('elPrev'); if (b && elCur) b.innerHTML = elSvg(elCur, true); };
+function elPut(){
+  const p = elCur, L = S.space.L, W = S.space.W, id = 'f' + Date.now().toString(36), nm = (p.name || p.kind).trim();
+  const o = {id, name:nm, kind:p.kind, spec:elTpl ? elTpl.name : ''};
+  if (elWall(p.kind)){
+    const wl = ($('elWall') || {}).value || '남', pos = Number(($('elPos') || {}).value) || 0;
+    Object.assign(o, {wall:wl, sill:Math.max(0, Number(p.sill) || 0), oh:Math.max(100, Number(p.H) || 2000), x:(wl==='북'||wl==='남') ? pos : 0, y:(wl==='서'||wl==='동') ? pos : 0, lx:Math.max(100, Number(p.L) || 1000), wy:WALL_T});
+    if (p.ws) o.ws = elClone(p.ws); if (p.type) o.type = p.type; if (p.fc) o.fc = p.fc;
+  } else {
+    const lx = Math.max(50, Number(p.L) || 1000), wy = Math.max(50, Number(p.D) || 1000);
+    Object.assign(o, {x:Math.round(L/2 - lx/2), y:Math.round(W/2 - wy/2), lx, wy});
+    if (p.kind==='고정물') o.oh = Math.max(0, Number(p.H) || 0);
+    if (p.sym) o.sym = p.sym;
+  }
+  if (p.color) o.color = p.color;
+  pushHist(); S.fixed.push(o); wallSnap(o); sel = {kind:'f', id}; closeModal(); renderAll(); renderDetail();
+  flash('놓았습니다 — 끌어서 위치를 맞추고 [저장]을 누르세요');
+}
+async function elSave(){
+  const nm = prompt('템플릿 이름', elCur.name || ''); if (!nm || !nm.trim()) return;
+  const params = elClone(elCur); delete params.name; const now = new Date().toISOString();
+  const cat = elTpl && elTpl.cat && elTpl.cat!=='내 템플릿' ? elTpl.cat : (elCat==='내 템플릿' ? '기타' : elCat);
+  const {data, error} = await sb.from('space_element').insert({cat, name:nm.trim(), params, sort:900, is_default:false, created_by:USER || null, updated_by:USER || null, created_at:now, updated_at:now}).select('*').single();
+  if (error) return flash('저장하지 못했습니다: ' + error.message);
+  await loadEls(); elTpl = data; elCur.name = data.name; elCat = '내 템플릿'; elRender(); flash('내 템플릿으로 저장했습니다');
+}
+async function elDel(){
+  if (!elTpl || String(elTpl.id).startsWith('d')) return;
+  if (!confirm('정말 삭제하시겠습니까?')) return;
+  const {error} = await sb.from('space_element').delete().eq('id', elTpl.id);
+  if (error) return flash('삭제하지 못했습니다: ' + error.message);
+  await loadEls(); elTpl = null; elCur = null; const f = elList()[0]; if (f) elPick(f); elRender(); flash('템플릿을 삭제했습니다');
+}
+$('modalBox').addEventListener('click', e => {
+  if (!$('modalBox').classList.contains('elw')) return;
+  const c = e.target.closest('[data-elc]'); if (c){ elCat = c.dataset.elc; const f = elList()[0]; elTpl = null; elCur = null; if (f) elPick(f); elRender(); return; }
+  const t = e.target.closest('[data-elt]'); if (t){ const r = ELS.find(q => String(q.id)===t.dataset.elt); if (r){ elPick(r); $('elEdit').innerHTML = elForm(); $('elCards').innerHTML = elCards(); if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('modalBox')); } return; }
+  const a = e.target.dataset.elact; if (!a || !elCur) return;
+  if (a==='ws'){ elCur.ws = {n:2, op:'slide', glass:true, dir:'h'}; delete elCur.type; $('elEdit').innerHTML = elForm(); return; }
+  if (a==='put') elPut(); if (a==='save') elSave(); if (a==='del') elDel();
+});
+$('modalBox').addEventListener('input', e => {
+  if (!elCur || !$('modalBox').classList.contains('elw')) return;
+  const k = e.target.dataset.el, w = e.target.dataset.elw;
+  if (k) elCur[k] = ['L','D','H','sill'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value;
+  if (w){ elCur.ws = elCur.ws || {}; elCur.ws[w] = w==='n' ? Number(e.target.value) : w==='glass' ? e.target.value==='1' : e.target.value; }
+  if (k || w) elPrev();
+});
+// 창 끌어서 옮기기 (제목줄)
+$('modalBox').addEventListener('mousedown', e => {
+  const h = e.target.closest('.eldrag'); if (!h || e.target.closest('button')) return;
+  const box = $('modalBox'), m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(box.style.transform || ''), x0 = m ? +m[1] : 0, y0 = m ? +m[2] : 0, sx = e.clientX, sy = e.clientY;
+  const mv = ev => { box.style.transform = `translate(${x0 + ev.clientX - sx}px, ${y0 + ev.clientY - sy}px)`; };
+  const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); };
+  document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up); e.preventDefault();
+});
+// 놓은 창호의 모양 고치기 (오른쪽 선택 창)
+$('detailBox').addEventListener('change', e => {
+  const w = e.target.dataset.fws; if (!w || !sel || sel.kind!=='f') return;
+  const f = S.fixed.find(q => q.id===sel.id); if (!f || isRO(f)) return roMsg(); pushHist();
+  if (w==='on'){ if (e.target.value==='1'){ f.ws = {n:Number(f.panels) || (f.kind==='창문' ? 2 : 1), op:Number(f.panels) ? 'fold' : f.kind==='셔터' ? 'roll' : f.kind==='창문' ? 'slide' : 'case', glass:f.kind==='창문' || Number(f.panels) > 0, dir:'h'}; delete f.panels; } else delete f.ws; renderAll(); renderDetail(); return; }
+  f.ws = f.ws || {}; f.ws[w] = w==='n' ? Number(e.target.value) : w==='glass' ? e.target.value==='1' : e.target.value;
+  renderAll();
 });
 $('bAisleAuto').onclick = () => {
   const old = S.fixed.filter(f => f.kind==='통로' && f.auto).length;
@@ -2269,7 +2566,7 @@ $('planName').onchange = e => { S.name = e.target.value.trim(); };
 /* ---------- 팝업 · 알림 ---------- */
 let flashTimer = 0;
 function flash(msg){ const el = $('flash'); el.textContent = msg; el.classList.add('on'); clearTimeout(flashTimer); flashTimer = setTimeout(() => el.classList.remove('on'), 2600); }
-function modal(html){ $('modalBox').innerHTML = html; $('modal').classList.add('on'); if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('modalBox')); }
+function modal(html){ $('modalBox').classList.remove('elw'); $('modalBox').style.transform = ''; $('modalBox').innerHTML = html; $('modal').classList.add('on'); if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('modalBox')); }
 function closeModal(){ $('modal').classList.remove('on'); }
 $('modal').addEventListener('click', e => { if (e.target.id==='modal' || e.target.dataset.close!=null) closeModal(); });
 $('bNew').onclick = async () => {
@@ -2580,10 +2877,11 @@ window.V3 = (function(){
       if (OPEN_KINDS.includes(f.kind)){
         const s = sel && sel.kind==='f' && sel.id===f.id, isWin = f.kind==='창문', isSh = f.kind==='셔터';
         const sill = (Number(f.sill) || 0)*MM, oh = Math.min(H - sill, (Number(f.oh) || (isWin ? 1000 : isSh ? 3000 : 2100))*MM);
-        if (isWin){   // 창문: 건물 전체 보기와 같은 창틀·유리(winParts)
-          addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : 0xDDF0FC, {transparent:true, opacity:0.42}), s ? edgeSel : null, {kind:'f', id:f.id});
-          const along = f.lx >= f.wy, len = along ? f.lx : f.wy, dep = along ? f.wy : f.lx, fm = mat(s ? 0xF2B705 : 0x5A6068);
-          for (const [a, b, w, z0, h, k] of winParts(len, dep, oh/MM, f.type, 0)){
+        if (isWin || f.ws || Number(f.panels) > 0){   // 창호: 건물 전체 보기와 같은 창틀·유리(winParts / 건물 요소 elParts)
+          const solid = f.ws && f.ws.glass===false, gc = f.color ? parseInt(f.color.slice(1), 16) : solid ? (isSh ? 0x9AA1AA : 0xC9A24A) : 0xDDF0FC;
+          addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(gc, {transparent:true, opacity:solid ? 0.92 : 0.42}), s ? edgeSel : null, {kind:'f', id:f.id});
+          const along = f.lx >= f.wy, len = along ? f.lx : f.wy, dep = along ? f.wy : f.lx, fm = mat(s ? 0xF2B705 : f.fc ? hx(f.fc) : 0x5A6068);
+          for (const [a, b, w, z0, h, k] of (f.ws ? elParts(len, dep, oh/MM, f.ws) : winParts(len, dep, oh/MM, f.type, Number(f.panels) || 0))){
             if (k==='g') continue;
             if (along) addBox((f.x + a)*MM, sill + z0*MM, (f.y + (dep - b)/2)*MM, w*MM, h*MM, b*MM, fm);
             else addBox((f.x + (dep - b)/2)*MM, sill + z0*MM, (f.y + a)*MM, b*MM, h*MM, w*MM, fm);
@@ -2593,7 +2891,7 @@ window.V3 = (function(){
         anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, sill + oh, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
         continue;
       }
-      const hgt = f.kind==='기둥' || f.kind==='방' || f.kind==='벽' ? H : f.kind==='설비' ? H*0.6 : f.kind==='고정물' ? Math.min(H, (Number(f.oh) || 1800)*MM) : 0.012;
+      const hgt = f.kind==='기둥' || f.kind==='방' || f.kind==='벽' ? H : f.kind==='설비' ? H*0.6 : f.kind==='고정물' ? (f.oh===0 ? H : Math.min(H, (Number(f.oh) || 1800)*MM)) : 0.012;
       const s = sel && sel.kind==='f' && sel.id===f.id;
       addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : f.kind==='벽' ? 0x8B95A5 : f.kind==='고정물' ? 0xC0966B : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
       if (f.pin){ const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), mat(0xC8001E)); s1.position.set((f.x+f.lx/2)*MM, hgt + 0.3, (f.y+f.wy/2)*MM); world.add(s1); line([[(f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM],[(f.x+f.lx/2)*MM, hgt+0.28, (f.y+f.wy/2)*MM]], 0x1E2225); }
@@ -2925,6 +3223,7 @@ function setAppClass(a){
   document.body.classList.toggle('app-base', BASE_APPS.includes(a));
   document.querySelectorAll('#appTabs [data-app]').forEach(b => b.classList.toggle('on', b.dataset.app===(BASE_APPS.includes(a) ? 'base' : a)));
   document.querySelectorAll('#baseTabs [data-base]').forEach(b => b.classList.toggle('on', b.dataset.base===a));
+  $('bAdd').textContent = a==='floor' ? '건물 요소 추가' : '+ 추가';
 }
 async function switchApp(a){
   if (a==='bld'){ openBld('tab'); return; }
@@ -3263,10 +3562,10 @@ function bldDraw(fit){
   const box = (x, y, z, sx, sy, sz, c, op, edge) => { const geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:op >= 1})); m.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M); g.add(m);
     if (edge != null){ const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:edge, transparent:true, opacity:.55})); e.position.copy(m.position); g.add(e); } };
   // 창문: 어두운 창틀 + 밝은 유리 (모양은 winParts — 층별 3D와 같은 기준)
-  const win = (x, y, z, sx, sy, sz, gc, panels, type) => {
-    const along = sx >= sy, len = along ? sx : sy, dep = along ? sy : sx, fc = 0x5A6068;
-    for (const [a, b, w, z0, h, k] of winParts(len, dep, sz, type, panels)){
-      const c = k==='g' ? gc : fc, op = k==='g' ? 0.42 : 1;
+  const win = (x, y, z, sx, sy, sz, gc, panels, type, ws, fcol) => {
+    const along = sx >= sy, len = along ? sx : sy, dep = along ? sy : sx, fc = fcol ? hx(fcol) : 0x5A6068, solid = ws && ws.glass===false;
+    for (const [a, b, w, z0, h, k] of (ws ? elParts(len, dep, sz, ws) : winParts(len, dep, sz, type, panels))){
+      const c = k==='g' ? gc : fc, op = k==='g' ? (solid ? 0.95 : 0.42) : 1;
       if (along) box(x + a, y + (dep - b)/2, z + z0, w, b, h, c, op, null); else box(x + (dep - b)/2, y + a, z + z0, b, w, h, c, op, null);
     }
   };
@@ -3295,11 +3594,12 @@ function bldDraw(fit){
       const oh = Number(o.oh) || 0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, 0x6B7585, 1, null);
       else if (o.kind==='방' || o.kind==='벽') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.kind==='벽' ? 0x8B95A5 : 0xB8C0CC, 0.55, 0x565C64);
-      else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC, 0, o.type);
+      else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC, 0, o.type, o.ws, o.fc);
+      else if (o.ws && (o.kind==='문' || o.kind==='셔터')) win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || (o.kind==='셔터' ? 3000 : 2100), o.color ? hx(o.color) : o.ws.glass===false ? (o.kind==='셔터' ? 0x9AA1AA : 0xC9A24A) : 0xDDF0FC, 0, null, o.ws, o.fc);
       else if (o.kind==='문' && Number(o.panels) > 0) win(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 2400, 0xDDF0FC, Number(o.panels));
       else if (o.kind==='문') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 2100, o.color ? hx(o.color) : 0xC9A24A, 0.95, null);
       else if (o.kind==='셔터') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 3000, o.color ? hx(o.color) : 0x9AA1AA, 0.95, null);
-      else if (o.kind==='고정물') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 1800, o.color ? hx(o.color) : 0xC0966B, 0.9, null);
+      else if (o.kind==='고정물') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, o.oh===0 ? H - SLAB : oh || 1800, o.color ? hx(o.color) : 0xC0966B, 0.9, null);
     }
     bldR.labels.push({p:new THREE.Vector3((ox + L)*M + 0.8, (zz + H/2)*M, (oy + Wd/2)*M), t:sp.rooftop ? `${f.bldg} ${tr('옥탑')}` : `${f.bldg} ${f.floor}F · ${f.use || ''}`, id:f.id});
     maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H);
