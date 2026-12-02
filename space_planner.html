@@ -138,7 +138,7 @@ body:not(.app-line) #linePane{display:none!important}
 /* 도면 전체화면(다시 누르면 원래대로) */
 #drawCol.fs{position:fixed;inset:0;z-index:55;background:#fff;padding:10px 12px;overflow:auto}
 #drawCol.fs #view3d{height:calc(100vh - 110px)}
-#drawCol.fs .fig{max-height:none}
+#drawCol.fs .fig{max-height:calc(100vh - 110px)}
 body.drawfs{overflow:hidden}
 .pane.on{display:block}
 #view3d{position:relative;width:100%;height:clamp(560px,calc(100vh - 250px),860px);background:#F3F5F8;border:1px solid var(--line-lt);touch-action:none;overflow:hidden;user-select:none}
@@ -172,7 +172,13 @@ body.drawfs{overflow:hidden}
 .v3opts .btn{background:#fff}
 .v3tip{position:absolute;left:8px;bottom:24px;background:rgba(255,255,255,.92);border:1px solid var(--line-lt);padding:3px 8px;font-size:11.5px;color:var(--text-sub);pointer-events:none;max-width:calc(100% - 140px)}
 .v3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-sub);font-size:13px;text-align:center;padding:16px}
-.fig{position:relative;width:100%;background:var(--bg-sub);border:1px solid var(--line-lt);touch-action:none;user-select:none}
+.fig{position:relative;width:100%;background:var(--bg-sub);border:1px solid var(--line-lt);touch-action:none;user-select:none;overflow:auto;max-height:clamp(560px,calc(100vh - 250px),860px)}
+#pane-plan{position:relative}
+.pzbar{position:absolute;top:6px;right:22px;z-index:4;display:flex;align-items:center;gap:3px;background:rgba(255,255,255,.94);border:1px solid var(--line-lt);padding:2px 4px;font-size:12px}
+.pzbar .btn{min-width:28px;padding:2px 6px}
+#pzVal{min-width:42px;text-align:center;font-weight:700;color:var(--point)}
+.fig.pan,.fig.pan svg{cursor:grab!important}
+.fig.panning,.fig.panning svg{cursor:grabbing!important}
 .fig svg{display:block;width:100%;height:auto}
 .badge-base{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--point);padding:0 6px;margin-right:4px}
 .trayCap{font-size:12px;color:var(--text-sub);font-weight:500;margin:6px 0 2px}
@@ -429,6 +435,7 @@ body.el-armed #svg{cursor:crosshair}
         </div>
       </div>
       <div class="pane" id="pane-plan">
+        <div class="pzbar" id="pzBar"><button class="btn sm" id="pzOut" data-perm="v" title="축소">−</button><span id="pzVal">100%</span><button class="btn sm" id="pzIn" data-perm="v" title="확대">+</button><button class="btn sm" id="pzFit" data-perm="v" title="전체가 한눈에">맞춤</button><span class="note" style="margin-left:4px">Ctrl+휠 확대 · 스페이스+끌기 이동</span></div>
         <div class="fig" id="fig"><svg id="svg" class="no-i18n" translate="no" aria-label="평면 배치도"></svg></div>
         <div class="trayCap" id="trayCap"></div>
       </div>
@@ -2124,7 +2131,32 @@ function renderAll(){
   if (tab==='plan') renderPlan();
   if (window.V3) V3.schedule();
 }
-function fullRender(){ lSortKey = null; renderSpace(); renderHead(); renderTable(); renderListHead(); renderAll(); if (window.V3) V3.reset(); renderFloors(); }
+// 평면 확대(도면 칸 안에서만) + 가로·세로 스크롤 — 2026-12-02
+let pz = 1, pzSpace = false, pzPan = null;
+function pzReset(){ pz = 1; const sv = $('svg'); if (sv) sv.style.width = ''; const v = $('pzVal'); if (v) v.textContent = '100%'; }
+function setPZ(z, ax, ay){
+  const fig = $('fig'), sv = $('svg'); z = Math.max(1, Math.min(8, Math.round(z*100)/100)); if (z===pz && z!==1) return;
+  const r = fig.getBoundingClientRect(), px = ax != null ? ax - r.left : fig.clientWidth/2, py = ay != null ? ay - r.top : fig.clientHeight/2;
+  const fx = (fig.scrollLeft + px) / Math.max(1, sv.clientWidth), fy = (fig.scrollTop + py) / Math.max(1, sv.clientHeight);
+  const base = pz===1 ? sv.clientWidth : sv.clientWidth / pz;
+  pz = z; sv.style.width = z===1 ? '' : Math.round(base * z) + 'px';
+  renderPlan();
+  fig.scrollLeft = Math.max(0, fx * sv.clientWidth - px); fig.scrollTop = Math.max(0, fy * sv.clientHeight - py);
+  $('pzVal').textContent = Math.round(z*100) + '%';
+}
+$('pzIn').onclick = () => setPZ(pz * 1.25); $('pzOut').onclick = () => setPZ(pz / 1.25);
+$('pzFit').onclick = () => { pzReset(); renderPlan(); const f = $('fig'); f.scrollLeft = 0; f.scrollTop = 0; };
+$('fig').addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey)) return; e.preventDefault(); setPZ(pz * (e.deltaY < 0 ? 1.2 : 1/1.2), e.clientX, e.clientY); }, {passive:false});
+// 스페이스 누른 채 끌기(또는 가운데 버튼 끌기) = 도면 밀어서 이동
+document.addEventListener('keydown', e => { if (e.code!=='Space' || tab!=='plan' || e.target.matches('input,textarea,select,button')) return; if ($('modal').classList.contains('on') || $('shpEd').classList.contains('on')) return; e.preventDefault(); if (!pzSpace){ pzSpace = true; $('fig').classList.add('pan'); } });
+document.addEventListener('keyup', e => { if (e.code==='Space'){ pzSpace = false; $('fig').classList.remove('pan'); } });
+$('fig').addEventListener('pointerdown', e => {
+  if (!(pzSpace || e.button===1)) return; e.preventDefault(); e.stopPropagation();
+  const f = $('fig'); pzPan = {x:e.clientX, y:e.clientY, sl:f.scrollLeft, st:f.scrollTop}; f.classList.add('panning'); try { f.setPointerCapture(e.pointerId); } catch(err) {}
+}, true);
+$('fig').addEventListener('pointermove', e => { if (!pzPan) return; e.stopPropagation(); const f = $('fig'); f.scrollLeft = pzPan.sl - (e.clientX - pzPan.x); f.scrollTop = pzPan.st - (e.clientY - pzPan.y); }, true);
+['pointerup','pointercancel'].forEach(t => $('fig').addEventListener(t, e => { if (!pzPan) return; e.stopPropagation(); pzPan = null; $('fig').classList.remove('panning'); }, true));
+function fullRender(){ lSortKey = null; pzReset(); renderSpace(); renderHead(); renderTable(); renderListHead(); renderAll(); if (window.V3) V3.reset(); renderFloors(); }
 
 /* ---------- 되돌리기 ---------- */
 const snap = () => JSON.stringify({p:S.pieces, f:S.fixed});
