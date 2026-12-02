@@ -59,6 +59,17 @@ body.app-floor .planbar,body.app-floor #kpis,body.app-floor #alertBox,body.app-f
 body:not(.app-floor) #floorBar{display:none!important}
 body.app-equip .planbar,body.app-equip #kpis,body.app-equip #alertBox,body.app-equip .main,body.app-equip #fullBox,body.app-equip #floorBar,body.app-equip .foot-note{display:none!important}
 body:not(.app-equip) #equipPane{display:none!important}
+.bldwrap{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:60;display:none}
+.bldwrap.on{display:block}
+.bldbox{position:absolute;inset:24px;background:#fff;border:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) 270px}
+#bldView{position:relative;background:#F3F5F8;overflow:hidden}
+#bldView .lb{position:absolute;transform:translate(-50%,-50%);font-size:11.5px;font-weight:700;padding:1px 6px;background:#fff;border:1px solid #98A0AB;color:#1E2225;white-space:nowrap;cursor:pointer}
+#bldView .lb.b{background:#1B3A6B;color:#fff;border-color:#1B3A6B;cursor:default}
+.bldside{border-left:1px solid var(--line-lt);padding:12px;overflow:auto;font-size:12.5px}
+.bldside h4{font-size:13px;margin:10px 0 6px;color:var(--point)}
+.bldside .fl{display:flex;align-items:center;gap:6px;padding:2px 0}
+.bldside .pos{display:grid;grid-template-columns:auto 1fr 1fr;gap:4px;align-items:center;margin:2px 0}
+.bldside .pos input{width:100%;font-size:12px;padding:3px 5px;border:1px solid var(--line)}
 .addk .btn.on{background:var(--point);color:#fff;border-color:var(--point)}
 .planbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line-lt)}
 .planbar label{font-size:12px;color:var(--text-sub);font-weight:500}
@@ -247,6 +258,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
     <span class="meta" id="fbMeta"></span>
     <div class="btns">
       <button class="btn" id="fbNewFloor" data-perm="c">동·층 추가</button>
+      <button class="btn" id="fbBld" data-perm="v">건물 전체</button>
       <button class="btn" id="fbLog" data-perm="v">변경 이력</button>
       <button class="btn pri" id="fbSave" data-perm="u">저장</button>
     </div>
@@ -394,6 +406,22 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
       </div>
     </aside>
   </div>
+
+  <div class="bldwrap" id="bldWrap"><div class="bldbox">
+    <div id="bldView"></div>
+    <div class="bldside">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px;color:var(--point)">건물 전체</b><button class="btn sm" id="bldClose" data-perm="v">닫기</button></div>
+      <p class="note" style="margin-top:4px">층 이름을 누르면 그 층 편집으로 갑니다. 끌기로 회전, 휠로 확대.</p>
+      <h4>층 표시</h4><div id="bldFloors"></div>
+      <h4>보기</h4>
+      <label class="fl">층 펼치기 <input type="range" id="bldGap" min="0" max="8000" step="500" value="0" style="flex:1"></label>
+      <label class="fl"><input type="checkbox" id="bldIn" checked> 기둥·창호 보기</label>
+      <div class="btns" style="margin-top:6px"><button class="btn sm" data-bv="se" data-perm="v">남동쪽</button><button class="btn sm" data-bv="nw" data-perm="v">북서쪽</button><button class="btn sm" data-bv="top" data-perm="v">위</button></div>
+      <h4>동 위치 (건물 왼쪽 위 모서리 기준, mm)</h4><div id="bldPos"></div>
+      <div class="btns" style="margin-top:6px"><button class="btn sm pri" id="bldPosSave" data-perm="u">위치 저장</button></div>
+      <p class="note" style="margin-top:6px">각 층 크기·기둥·창호는 [건물 기준]에서 저장한 값을 그대로 씁니다. 지붕 용마루 높이는 맨 위층의 공간 설정 값을 씁니다.</p>
+    </div>
+  </div></div>
 
   <div id="equipPane" style="margin-top:10px">
     <div style="display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:12px">
@@ -2371,7 +2399,7 @@ async function saveFloor(quiet){
   if (!curFloor) return;
   if (curFloor.locked && !quiet) return roMsg();
   const now = new Date().toISOString();
-  const sp = {L:S.space.L, W:S.space.W, H:S.space.H, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site};
+  const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site};
   const body = {space:sp, fixed:S.fixed, axes:S.space.axes || {}, use:curFloor.use, status:curFloor.status, updated_by:USER || null, updated_at:now};
   const {error} = await sb.from('space_floor').update(body).eq('id', curFloor.id);
   if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
@@ -2403,6 +2431,110 @@ $('modalBox').addEventListener('click', async e => {
   await sb.from('space_floor_log').insert({floor_id:data.id, by_user:USER || null, action:'추가'});
   closeModal(); await loadFloors(); hist = []; openFloor(data.id); flash('추가했습니다');
 });
+
+/* 건물 전체 보기: 동별 위치(space.ox·oy)와 층 높이를 쌓아 3D로 */
+let bldR = null, bldHide = new Set();
+const BCOL = ['#2C6BB0', '#2E8B57', '#7C5AA6', '#B5832B', '#B3261E', '#3A8F8F'];
+function bldInit(){
+  if (bldR || !window.THREE) return;
+  const box = $('bldView'), r = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); r.setClearColor(0xF3F5F8); box.appendChild(r.domElement);
+  const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0xa8b0bc, 0.8)); const dl = new THREE.DirectionalLight(0xffffff, 0.45); dl.position.set(-30, 60, 40); sc.add(dl);
+  const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 600), grp = new THREE.Group(); sc.add(grp);
+  const ctl = new THREE.OrbitControls(cam, r.domElement); ctl.maxPolarAngle = Math.PI/2;
+  bldR = {box, r, sc, cam, grp, ctl, labels:[]};
+  ctl.addEventListener('change', bldRender);
+  new ResizeObserver(() => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); bldRender(); }).observe(box);
+  box.addEventListener('click', e => { const l = e.target.closest('[data-blf]'); if (l){ $('bldWrap').classList.remove('on'); floorGo(l.dataset.blf); } });
+}
+function bldRender(){
+  if (!bldR) return; const {r, sc, cam, box} = bldR; r.render(sc, cam);
+  box.querySelectorAll('.lb').forEach(e => e.remove());
+  const w = box.clientWidth, h = box.clientHeight;
+  for (const L of bldR.labels){ const v = L.p.clone().project(cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
+    const d = document.createElement('div'); d.className = 'lb' + (L.b ? ' b' : ''); if (L.id) d.dataset.blf = L.id; d.textContent = L.t; d.style.left = ((v.x + 1)/2*w) + 'px'; d.style.top = ((1 - v.y)/2*h) + 'px'; box.appendChild(d); }
+}
+function bldStack(){
+  // 동마다 층을 아래부터 쌓아 바닥 높이 계산
+  const out = [], bl = [...new Set(FLOORS.map(f => f.bldg))];
+  bl.forEach((b, bi) => { let z = 0; FLOORS.filter(f => f.bldg===b).sort((a, c) => a.floor - c.floor).forEach(f => { out.push({f, z, bi}); z += (f.space && f.space.H) || 4000; }); });
+  return {out, bl};
+}
+function bldDraw(fit){
+  bldInit(); if (!bldR) return;
+  const g = bldR.grp; while (g.children.length) g.remove(g.children[0]); bldR.labels = [];
+  const M = 0.001, gap = Number($('bldGap').value) || 0, showIn = $('bldIn').checked, SLAB = 180;
+  const box = (x, y, z, sx, sy, sz, c, op, edge) => { const geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:op >= 1})); m.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M); g.add(m);
+    if (edge != null){ const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:edge, transparent:true, opacity:.55})); e.position.copy(m.position); g.add(e); } };
+  const {out, bl} = bldStack(); let maxX = 0, maxY = 0, maxZ = 0;
+  const top = {};
+  out.forEach(({f, z, bi}) => { const t = top[f.bldg]; if (!t || f.floor > t.f.floor) top[f.bldg] = {f, z, bi}; });
+  for (const {f, z, bi} of out){
+    if (bldHide.has(f.id)) continue;
+    const sp = f.space || {}, ox = Number(sp.ox) || 0, oy = Number(sp.oy) || 0, L = sp.L || 0, Wd = sp.W || 0, H = sp.H || 4000;
+    const zz = z + (f.floor - 1) * gap, c = hx(BCOL[bi % BCOL.length]);
+    box(ox, oy, zz, L, Wd, SLAB, 0xD3D9E1, 1, 0x8B95A5);
+    box(ox, oy, zz + SLAB, L, Wd, H - SLAB, c, 0.10, c);
+    if (showIn) for (const o of (f.fixed || [])){
+      const oh = Number(o.oh) || 0;
+      if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, 0x6B7585, 1, null);
+      else if (o.kind==='방' || o.kind==='벽') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.kind==='벽' ? 0x8B95A5 : 0xB8C0CC, 0.55, 0x565C64);
+      else if (o.kind==='창문') box(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0x4A90D9, 0.85, null);
+      else if (o.kind==='문') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 2100, o.color ? hx(o.color) : 0xC9A24A, 0.95, null);
+      else if (o.kind==='셔터') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 3000, o.color ? hx(o.color) : 0x9AA1AA, 0.95, null);
+      else if (o.kind==='고정물') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 1800, o.color ? hx(o.color) : 0xC0966B, 0.9, null);
+    }
+    bldR.labels.push({p:new THREE.Vector3((ox + L)*M + 0.8, (zz + H/2)*M, (oy + Wd/2)*M), t:`${f.bldg} ${f.floor}F · ${f.use || ''}`, id:f.id});
+    maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H);
+    // 지붕: 맨 위층 위
+    const t = top[f.bldg];
+    if (t && t.f.id===f.id){
+      box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
+      const ridge = Number(sp.ridge) || 0;
+      if (ridge > 0){
+        const shp = new THREE.Shape(); shp.moveTo(0, 0); shp.lineTo(Wd*M, 0); shp.lineTo(Wd*M/2, ridge*M); shp.lineTo(0, 0);
+        const gg = new THREE.ExtrudeGeometry(shp, {depth:L*M, bevelEnabled:false}), gm = new THREE.Mesh(gg, new THREE.MeshLambertMaterial({color:0x9AA7B8, transparent:true, opacity:0.4}));
+        gm.rotation.y = Math.PI/2; gm.position.set(ox*M, (zz + H + 200)*M, (oy + Wd)*M); g.add(gm);
+        const ge = new THREE.LineSegments(new THREE.EdgesGeometry(gg), new THREE.LineBasicMaterial({color:0x565C64, transparent:true, opacity:.5})); ge.rotation.copy(gm.rotation); ge.position.copy(gm.position); g.add(ge);
+      }
+      bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, (zz + H + (ridge || 0) + 1500)*M, (oy + Wd/2)*M), t:`${f.bldg} (${t.f.floor}${tr('층')})`, b:true});
+    }
+  }
+  const gp = new THREE.Mesh(new THREE.PlaneGeometry(maxX*M + 40, maxY*M + 40), new THREE.MeshLambertMaterial({color:0xDDE2E8})); gp.rotation.x = -Math.PI/2; gp.position.set(maxX*M/2, -0.01, maxY*M/2); g.add(gp);
+  bldR.cx = maxX*M/2; bldR.cy = maxY*M/2; bldR.R = Math.hypot(maxX, maxY, maxZ)*M;
+  if (fit) bldView('se'); else bldRender();
+}
+function bldView(v){
+  if (!bldR) return; const {cam, ctl} = bldR, cx = bldR.cx, cy = bldR.cy, R = bldR.R || 60;
+  if (v==='se') cam.position.set(cx + R*1.0, R*0.75, cy + R*1.05);
+  if (v==='nw') cam.position.set(cx - R*1.0, R*0.75, cy - R*0.95);
+  if (v==='top') cam.position.set(cx, R*1.7, cy + 0.01);
+  ctl.target.set(cx, 3, cy); ctl.update(); bldRender();
+}
+function bldSide(){
+  $('bldFloors').innerHTML = FLOORS.map(f => `<label class="fl"><input type="checkbox" data-blh="${esc(f.id)}"${bldHide.has(f.id) ? '' : ' checked'}> <span class="no-i18n">${esc(f.bldg)} ${f.floor}F</span> <span class="note">${esc(tr(f.use || ''))}</span></label>`).join('');
+  const bl = [...new Set(FLOORS.map(f => f.bldg))];
+  $('bldPos').innerHTML = bl.map(b => { const f = FLOORS.find(q => q.bldg===b), sp = f.space || {}; return `<div class="pos"><span class="no-i18n">${esc(b)}</span><input type="number" data-box="${esc(b)}" value="${Number(sp.ox) || 0}" title="X"><input type="number" data-boy="${esc(b)}" value="${Number(sp.oy) || 0}" title="Y"></div>`; }).join('');
+}
+$('fbBld').onclick = async () => { await loadFloors(); $('bldWrap').classList.add('on'); bldSide(); setTimeout(() => bldDraw(true), 30); };
+$('bldClose').onclick = () => $('bldWrap').classList.remove('on');
+$('bldFloors').addEventListener('change', e => { const id = e.target.dataset.blh; if (!id) return; if (e.target.checked) bldHide.delete(id); else bldHide.add(id); bldDraw(false); });
+$('bldGap').oninput = () => bldDraw(false); $('bldIn').onchange = () => bldDraw(false);
+document.querySelectorAll('[data-bv]').forEach(b => b.onclick = () => bldView(b.dataset.bv));
+$('bldPos').addEventListener('change', e => {
+  const b = e.target.dataset.box || e.target.dataset.boy; if (!b) return; const k = e.target.dataset.box ? 'ox' : 'oy', v = Number(e.target.value) || 0;
+  FLOORS.filter(f => f.bldg===b).forEach(f => { f.space = {...(f.space || {}), [k]:v}; }); bldDraw(false);
+});
+$('bldPosSave').onclick = async () => {
+  const now = new Date().toISOString();
+  for (const f of FLOORS){
+    if (f.locked) continue;
+    const {error} = await sb.from('space_floor').update({space:f.space, updated_by:USER || null, updated_at:now}).eq('id', f.id);
+    if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
+  }
+  await sb.from('space_floor_log').insert(FLOORS.map(f => ({floor_id:f.id, by_user:USER || null, action:'동 위치 저장'})));
+  if (curFloor){ const c = FLOORS.find(f => f.id===curFloor.id); if (c) curFloor.space = c.space; }
+  flash('동 위치를 저장했습니다' + (FLOORS.some(f => f.locked) ? ' (잠긴 층은 빼고)' : ''));
+};
 
 /* 배치 검토: 건물 기준이 바뀌었는지 확인하고 새 기준 적용 */
 async function checkBaseChange(){
