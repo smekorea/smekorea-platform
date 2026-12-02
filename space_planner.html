@@ -993,6 +993,14 @@ function rackEq(r){   // 설비처럼 쓰는 모양 정보
 }
 const isStoreIt = it => !!it && (it.spec==='랙' || it.spec==='파렛트');
 function rackOf(it){ if (!isStoreIt(it)) return null; const n = normNm(it.name), r = RACKS.find(q => q.kind===it.spec && normNm(q.name)===n); return r ? rackEq(r) : null; }
+// 요약 카드: 놓인 랙 수·보관 가능 수량(단위별)·파렛트 수
+function rackKpi(k){
+  const rs = S.pieces.filter(p => p.placed && S.items[p.item] && S.items[p.item].spec==='랙'), ps = S.pieces.filter(p => p.placed && S.items[p.item] && S.items[p.item].spec==='파렛트');
+  if (!rs.length && !ps.length) return '';
+  const by = {}; let sh = 0; rs.forEach(p => { const it = S.items[p.item], r = RACKS.find(q => q.kind==='랙' && normNm(q.name)===normNm(it.name)); if (!r) return; const c = rackCap(r); sh += c.shelves; if (c.cap) by[c.unit] = (by[c.unit] || 0) + c.cap; });
+  const cap = Object.entries(by).map(([u, n]) => `${fmt(n)} ${u}`).join(' · ');
+  return k('랙·파렛트', `${tr('랙')} ${fmt(rs.length)} · ${tr('파렛트')} ${fmt(ps.length)}`, `${tr('선반')} ${fmt(sh)}${tr('개')}${cap ? ` · ${tr('보관')} ${cap}` : ''}`, null);
+}
 function rackCap(r){ const p = rackP(r), sh = rackShelves(p), n = sh.reduce((a, b) => a + b, 0); return {shelves:n, cap:n * (Number(p.cap) || 0), unit:p.unit || '', kg:n * (Number(p.load) || 0)}; }
 // 랙 모양 부품 — x=0 왼쪽(정면 기준 오른쪽 끝), y=0 정면
 function rackParts(p, L, W, H, add){
@@ -1661,7 +1669,16 @@ const clrOf = p => { const e = equipOf(S.items[p.item]); return e ? (Number(e.cl
 const lineKeyOf = p => { if (p.grp) return 'g:' + p.grp; const it = S.items[p.item], m = /^(.*) #\d+/.exec((it && it.note) || ''); return m ? 'n:' + m[1] : null; };
 const lineGap = () => { const v = Number(S.space.site.line); return Number.isFinite(v) && S.space.site.line !== '' ? v : SITE_DEF.line; };
 const inLineGap = () => { const v = Number(S.space.site.inLine); return Number.isFinite(v) && S.space.site.inLine !== '' && v >= 0 ? v : SITE_DEF.inLine; };
-const gapPair = (a, b) => { const ka = lineKeyOf(a), kb = lineKeyOf(b); if (ka && ka===kb) return 0; if (ka || kb) return lineGap(); return Math.max(S.space.site.gap, clrOf(a), clrOf(b)); };
+const isStoreP = p => isStoreIt(S.items[p.item]);
+// 랙 앞 통로 칸(정면 방향: 회전 0=도면 위, 1=오른쪽, 2=아래, 3=왼쪽)
+function rackAisle(p){
+  const it = S.items[p.item], e = it && it.spec==='랙' ? rackOf(it) : null; if (!e) return null;
+  const A = Number(e.opt.rack.aisle) || 0; if (A <= 0) return null;
+  const k = p.r != null ? ((p.r % 4) + 4) % 4 : (Math.abs(p.lx - it.L) > 1 && Math.abs(p.lx - it.W) <= 1 ? 3 : 0);
+  return k===0 ? {x:p.x, y:p.y - A, lx:p.lx, wy:A, A} : k===1 ? {x:p.x + p.lx, y:p.y, lx:A, wy:p.wy, A} : k===2 ? {x:p.x, y:p.y + p.wy, lx:p.lx, wy:A, A} : {x:p.x - A, y:p.y, lx:A, wy:p.wy, A};
+}
+const gapPair = (a, b) => { const sa = isStoreP(a), sb2 = isStoreP(b); if (sa && sb2) return 0; if (sa || sb2) return Math.max(S.space.site.gap, clrOf(sa ? b : a));   // 랙·파렛트끼리는 붙여도 됨(앞 통로는 따로 판정)
+  const ka = lineKeyOf(a), kb = lineKeyOf(b); if (ka && ka===kb) return 0; if (ka || kb) return lineGap(); return Math.max(S.space.site.gap, clrOf(a), clrOf(b)); };
 function layoutSite(pinned){
   const {L, W} = S.space, G = S.space.site.gap, Wc = S.space.site.wall;
   const placed = pinned.slice();
@@ -1716,7 +1733,8 @@ function resolve(){
       const mateD = mates.length ? Math.min(...mates.map(q => rectDist(p, q))) : 0;
       if (near.length){ const q = near.sort((a, b) => rectDist(p, a) - rectDist(p, b))[0], ln = lineKeyOf(p) || lineKeyOf(q); p.bad = `${ln ? '라인 간격 부족' : '간격 부족'} (${fmt(rectDist(p, q))} / ${fmt(gapPair(p, q))} mm)`; }
       else if (mates.length && mateD > inLineGap() + 0.5) p.bad = `라인 안 간격 초과 (${fmt(Math.round(mateD))} / ${fmt(inLineGap())} mm 이내)`;
-      else if (Math.min(p.x, p.y, L - (p.x + p.lx), W - (p.y + p.wy)) < Wc - 0.5) p.bad = `벽 간격 부족 (${fmt(Wc)} mm 미만)`;
+      else if (!isStoreP(p) && Math.min(p.x, p.y, L - (p.x + p.lx), W - (p.y + p.wy)) < Wc - 0.5) p.bad = `벽 간격 부족 (${fmt(Wc)} mm 미만)`;
+      else { const az = rackAisle(p); if (az && (az.x < -0.5 || az.y < -0.5 || az.x + az.lx > L + 0.5 || az.y + az.wy > W + 0.5 || ps.some(q => q !== p && q.placed !== false && ov(az, q)) || BLK().some(f => ov(az, f)))) p.bad = `랙 앞 통로 부족 (${fmt(az.A)} mm 필요)`; }
     }
   }
   for (const p of ps){
@@ -1783,7 +1801,7 @@ function renderKpis(m){
     html = vcard + floorK +
       k('설비 배치', `${fmt(m.on)} / ${fmt(m.n)}`, '배치 / 전체', pct(m.on, m.n)) +
       k('간격 위반', `${fmt(m.gapBad)}건`, `라인 안 ${fmt(inLineGap())} 이내 · 라인 간 ${fmt(lineGap())} · 설비 ${fmt(S.space.site.gap)} · 벽 ${fmt(S.space.site.wall)} mm 기준`, null) +
-      k('사용 길이', fmt(m.usedLen/1000,1)+'m', `전체 ${fmt(S.space.L/1000,1)}m`, null);
+      k('사용 길이', fmt(m.usedLen/1000,1)+'m', `전체 ${fmt(S.space.L/1000,1)}m`, null) + rackKpi(k);
   } else {
     html = vcard + floorK +
       k('부피 (CBM)', fmt(pct(m.cbm, m.vol),1)+'%', `${fmt(m.cbm,2)} / ${fmt(m.vol,1)} CBM`, pct(m.cbm, m.vol)) + wtK +
@@ -1861,6 +1879,7 @@ function renderPlan(){
     if (S.pieces.length) for (const sl of g.slots) if (!S.pieces.some(p => p.placed && ov(sl, p))) svgAisle.push(`<rect x="${sl.x}" y="${sl.y}" width="${sl.lx}" height="${sl.wy}" fill="none" stroke="#98A0AB" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>`);
   }
   if (MODE()==='site'){
+    for (const p of S.pieces) if (p.placed){ const az = rackAisle(p); if (az) svgAisle.push(`<rect x="${az.x}" y="${az.y}" width="${az.lx}" height="${az.wy}" fill="${p.bad && /통로/.test(p.bad) ? 'rgba(179,38,30,.10)' : 'rgba(46,125,79,.08)'}" stroke="${p.bad && /통로/.test(p.bad) ? '#B3261E' : '#2E7D4F'}" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>`); }
     const lg = new Map();   // 라인은 묶음 전체 둘레에 라인 간 간격의 절반, 단독 설비는 각각
     for (const p of S.pieces) if (p.placed){ const k = lineKeyOf(p); if (k){ if (!lg.has(k)) lg.set(k, []); lg.get(k).push(p); continue; }
       const G2 = Math.max(S.space.site.gap, clrOf(p)) / 2; svgAisle.push(`<rect x="${p.x - G2}" y="${p.y - G2}" width="${p.lx + G2*2}" height="${p.wy + G2*2}" fill="none" stroke="${p.bad && /간격/.test(p.bad) ? '#B3261E' : '#2C6BB0'}" stroke-dasharray="${fs(5)} ${fs(4)}" stroke-width="${fs(1.2)}"/>`); }
@@ -4487,6 +4506,7 @@ function rkaAdd(){
 $('bRkAdd').onclick = rkaOpen;
 $('modalBox').addEventListener('change', e => { if (e.target.id==='rkaKind') rkaFill(); if (e.target.id==='rkaId') rkaInfo(); });
 $('modalBox').addEventListener('click', e => { if (e.target.id==='bRkaAdd') rkaAdd(); });
+loadRacks().then(() => { if (S && S.items && S.items.some(isStoreIt)) renderAll(); }).catch(() => {});   // 사내 배치의 랙·파렛트 모양용
 /* ---------- 시작: 최근 저장 건, 없으면 예시 ---------- */
 (async () => {
   setAppClass('review');
