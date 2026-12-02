@@ -585,6 +585,29 @@ function catOf(it){
 }
 /* ---------- 설비 라이브러리 (space_equip) ---------- */
 let EQUIP = [];
+// 창문 모양(층별 3D·건물 전체 공통) — [벽 방향 위치, 두께, 길이, 아래 높이, 높이, 'g'유리/'f'틀], mm, 창 왼쪽 아래 기준
+// 1-AW: 바깥 창틀 + 2,000마다 미닫이 2짝(짝마다 창틀) / panels>0: 폴딩도어 세로 칸 / 그 외: 위 큰 유리 + 아래 여닫이 칸
+function winParts(len, dep, sz, type, panels){
+  const FR = 70, fd = dep + 40, P = [[FR, Math.max(20, dep*0.25), len - FR*2, FR, sz - FR*2, 'g']];
+  P.push([0, fd, len, 0, FR, 'f'], [0, fd, len, sz - FR, FR, 'f'], [0, fd, FR, 0, sz, 'f'], [len - FR, fd, FR, 0, sz, 'f']);
+  if (panels > 0){ for (let i = 1; i < panels; i++) P.push([len*i/panels - 30, fd, 60, 0, sz, 'f']); return P; }
+  if (type==='1-AW'){
+    const n = Math.max(1, Math.round(len / 2000)), SF = 45, sd = dep + 20;
+    for (let i = 0; i < n; i++){
+      const a0 = len*i/n + (i===0 ? FR : FR/2), a1 = len*(i+1)/n - (i===n-1 ? FR : FR/2), pw = (a1 - a0)/2;
+      if (i > 0) P.push([len*i/n - FR/2, fd, FR, 0, sz, 'f']);
+      for (let j = 0; j < 2; j++){ const p0 = a0 + pw*j;
+        P.push([p0, sd, SF, FR, sz - FR*2, 'f'], [p0 + pw - SF, sd, SF, FR, sz - FR*2, 'f'], [p0, sd, pw, FR, SF, 'f'], [p0, sd, pw, sz - FR - SF, SF, 'f']); }
+    }
+    return P;
+  }
+  const tall = sz > 2200, tz = sz * (tall ? 0.5 : 0.3);
+  P.push([0, fd, len, tz, 50, 'f']);
+  const nLow = tall ? Math.max(2, Math.round(len / 800)) : Math.max(2, Math.round(len / 1100)), nUp = tall ? nLow : Math.max(1, Math.round(len / 2400));
+  for (let i = 1; i < nLow; i++) P.push([len*i/nLow - 25, fd, 50, 0, tz, 'f']);
+  for (let i = 1; i < nUp; i++) P.push([len*i/nUp - 25, fd, 50, tz, sz - tz, 'f']);
+  return P;
+}
 const SHAPES = ['상자','마운터','컨베이어','리플로우','프린터','검사기','랙','작업대'];
 const hx = c => parseInt(String(c || '#5B6B82').slice(1), 16);
 const normNm = v => String(v || '').trim().toLowerCase();
@@ -1613,6 +1636,7 @@ $('modalBox').addEventListener('click', e => {
     o = {id, name:nm, kind:addKind, x:Math.round(L/2 - lx/2), y:Math.round(W/2 - wy/2), lx, wy};
     if (addKind==='고정물') o.oh = n('addH') || 0;
   }
+  if (addKind==='창문'){ const pi = Number(($('addPre') || {}).value), pq = pi >= 0 ? ADD_PRESETS['창문'][pi] : null; if (pq && /^1-AW/.test(pq[0])) o.type = '1-AW'; }
   if (APP==='review') o.local = true;
   pushHist(); S.fixed.push(o); wallSnap(o); sel = {kind:'f', id}; closeModal(); renderAll();
   flash('추가했습니다 — 끌어서 위치를 맞추고, 노란 손잡이로 크기를 조절하세요');
@@ -2083,7 +2107,15 @@ window.V3 = (function(){
       if (OPEN_KINDS.includes(f.kind)){
         const s = sel && sel.kind==='f' && sel.id===f.id, isWin = f.kind==='창문', isSh = f.kind==='셔터';
         const sill = (Number(f.sill) || 0)*MM, oh = Math.min(H - sill, (Number(f.oh) || (isWin ? 1000 : isSh ? 3000 : 2100))*MM);
-        addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : isWin ? 0x5B9BD5 : isSh ? 0x9AA1AA : 0xC9A24A, {transparent:true, opacity:isWin ? 0.55 : 0.85}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
+        if (isWin){   // 창문: 건물 전체 보기와 같은 창틀·유리(winParts)
+          addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : 0xDDF0FC, {transparent:true, opacity:0.42}), s ? edgeSel : null, {kind:'f', id:f.id});
+          const along = f.lx >= f.wy, len = along ? f.lx : f.wy, dep = along ? f.wy : f.lx, fm = mat(s ? 0xF2B705 : 0x5A6068);
+          for (const [a, b, w, z0, h, k] of winParts(len, dep, oh/MM, f.type, 0)){
+            if (k==='g') continue;
+            if (along) addBox((f.x + a)*MM, sill + z0*MM, (f.y + (dep - b)/2)*MM, w*MM, h*MM, b*MM, fm);
+            else addBox((f.x + (dep - b)/2)*MM, sill + z0*MM, (f.y + a)*MM, b*MM, h*MM, w*MM, fm);
+          }
+        } else addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : isSh ? 0x9AA1AA : 0xC9A24A, {transparent:true, opacity:0.85}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
         if (!isWin){ const bz = BLK().find(q => q.id===f.id); plane(bz.lx*MM, bz.wy*MM, (bz.x + bz.lx/2)*MM, 0.005, (bz.y + bz.wy/2)*MM, new THREE.MeshBasicMaterial({color:0xF2D16B, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide})); }
         anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, sill + oh, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
         continue;
@@ -2513,19 +2545,13 @@ function bldDraw(fit){
   const M = 0.001, gap = Number($('bldGap').value) || 0, showIn = $('bldIn').checked, SLAB = 180;
   const box = (x, y, z, sx, sy, sz, c, op, edge) => { const geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:op >= 1})); m.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M); g.add(m);
     if (edge != null){ const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:edge, transparent:true, opacity:.55})); e.position.copy(m.position); g.add(e); } };
-  // 창문: 어두운 창틀 + 밝은 유리 + 창살(위 큰 유리 / 아래 여닫이 칸 2개, 커튼월은 격자)
-  const win = (x, y, z, sx, sy, sz, gc, panels) => {
-    const along = sx >= sy, len = along ? sx : sy, dep = along ? sy : sx, FR = 70, fc = 0x5A6068;
-    const part = (a, b, w, zz0, h, c, op) => along ? box(x + a, y + (dep - b)/2, zz0, w, b, h, c, op, null) : box(x + (dep - b)/2, y + a, zz0, b, w, h, c, op, null);
-    part(FR, Math.max(20, dep*0.25), len - FR*2, z + FR, sz - FR*2, gc, 0.42);                       // 유리
-    part(0, dep + 40, len, z, FR, fc, 1); part(0, dep + 40, len, z + sz - FR, FR, fc, 1);             // 아래·위 틀
-    part(0, dep + 40, FR, z, sz, fc, 1); part(len - FR, dep + 40, FR, z, sz, fc, 1);                  // 좌·우 틀
-    if (panels > 0){ for (let i = 1; i < panels; i++) part(len*i/panels - 30, dep + 40, 60, z, sz, fc, 1); return; }   // 폴딩도어: 세로 칸만
-    const tall = sz > 2200, tz = z + sz * (tall ? 0.5 : 0.3);                                         // 일반 창: 아래 30% 여닫이 칸
-    part(0, dep + 40, len, tz, 50, fc, 1);                                                            // 가로 창살
-    const nLow = tall ? Math.max(2, Math.round(len / 800)) : Math.max(2, Math.round(len / 1100)), nUp = tall ? nLow : Math.max(1, Math.round(len / 2400));
-    for (let i = 1; i < nLow; i++) part(len*i/nLow - 25, dep + 40, 50, z, tz - z, fc, 1);
-    for (let i = 1; i < nUp; i++) part(len*i/nUp - 25, dep + 40, 50, tz, z + sz - tz, fc, 1);
+  // 창문: 어두운 창틀 + 밝은 유리 (모양은 winParts — 층별 3D와 같은 기준)
+  const win = (x, y, z, sx, sy, sz, gc, panels, type) => {
+    const along = sx >= sy, len = along ? sx : sy, dep = along ? sy : sx, fc = 0x5A6068;
+    for (const [a, b, w, z0, h, k] of winParts(len, dep, sz, type, panels)){
+      const c = k==='g' ? gc : fc, op = k==='g' ? 0.42 : 1;
+      if (along) box(x + a, y + (dep - b)/2, z + z0, w, b, h, c, op, null); else box(x + (dep - b)/2, y + a, z + z0, b, w, h, c, op, null);
+    }
   };
   const {out, bl} = bldStack(); let maxX = 0, maxY = 0, maxZ = 0;
   const top = {}, nTop = {};
@@ -2543,7 +2569,7 @@ function bldDraw(fit){
       const oh = Number(o.oh) || 0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, 0x6B7585, 1, null);
       else if (o.kind==='방' || o.kind==='벽') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.kind==='벽' ? 0x8B95A5 : 0xB8C0CC, 0.55, 0x565C64);
-      else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC);
+      else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC, 0, o.type);
       else if (o.kind==='문' && Number(o.panels) > 0) win(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 2400, 0xDDF0FC, Number(o.panels));
       else if (o.kind==='문') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 2100, o.color ? hx(o.color) : 0xC9A24A, 0.95, null);
       else if (o.kind==='셔터') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, oh || 3000, o.color ? hx(o.color) : 0x9AA1AA, 0.95, null);
