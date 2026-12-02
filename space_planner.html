@@ -417,7 +417,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
       <h4>보기</h4>
       <label class="fl">층 펼치기 <input type="range" id="bldGap" min="0" max="8000" step="500" value="0" style="flex:1"></label>
       <label class="fl"><input type="checkbox" id="bldIn" checked> 기둥·창호 보기</label>
-      <div class="btns" style="margin-top:6px"><button class="btn sm" data-bv="se" data-perm="v">남동쪽</button><button class="btn sm" data-bv="nw" data-perm="v">북서쪽</button><button class="btn sm" data-bv="top" data-perm="v">위</button></div>
+      <div class="btns" style="margin-top:6px"><button class="btn sm" data-bv="se" data-perm="v">남서쪽</button><button class="btn sm" data-bv="nw" data-perm="v">북동쪽</button><button class="btn sm" data-bv="top" data-perm="v">위</button></div>
       <h4>동 위치 (건물 왼쪽 위 모서리 기준, mm)</h4><div id="bldPos"></div>
       <div class="btns" style="margin-top:6px"><button class="btn sm pri" id="bldPosSave" data-perm="u">위치 저장</button></div>
       <p class="note" style="margin-top:6px">각 층 크기·기둥·창호는 [건물 기준]에서 저장한 값을 그대로 씁니다. 지붕 용마루 높이는 맨 위층의 공간 설정 값을 씁니다.</p>
@@ -685,6 +685,9 @@ function wallSnap(o){
   if (o.wall==='북' || o.wall==='남'){ if (o.wy > o.lx){ const t = o.lx; o.lx = o.wy; o.wy = t; } o.y = o.wall==='북' ? 0 : W - o.wy; o.x = Math.max(0, Math.min(L - o.lx, o.x)); }
   else { if (o.lx > o.wy){ const t = o.lx; o.lx = o.wy; o.wy = t; } o.x = o.wall==='서' ? 0 : L - o.lx; o.y = Math.max(0, Math.min(W - o.wy, o.y)); }
 }
+// 실제 방위 표기: 내부 좌표(위=북)는 그대로, 화면 글자만 실제 방위로 (사무동 쪽=남, 현장동 끝=북, 창고동 긴 벽=동, 현장동 긴 벽=서)
+const REALDIR = {'북':'동', '남':'서', '서':'북', '동':'남'};
+const dirTxt = w => tr(REALDIR[w] || w);
 function guessWall(f){ const {L, W} = S.space; if (f.y <= 1) return '북'; if (f.y + f.wy >= W - 1) return '남'; if (f.x <= 1) return '서'; if (f.x + f.lx >= L - 1) return '동'; return ''; }
 // 수정 금지: 배치 검토에서는 건물 기준에서 온 요소, 건물 기준에서는 잠긴 층
 const isRO = f => !!f && (APP==='review' ? !!(S.space.baseId && !f.local) : APP==='floor' ? !!(curFloor && curFloor.locked) : false);
@@ -1276,7 +1279,7 @@ function renderDetail(){
     $('detailHint').textContent = '고정요소';
     if (isRO(f)){
       box.innerHTML = `<dl class="pinfo" style="background:#F6F8FB;border-color:var(--line-lt)"><dt>이름</dt><dd class="no-i18n">${esc(f.name || f.kind)}</dd><dt>종류</dt><dd>${esc(tr(f.kind))}</dd>${f.spec ? `<dt>사양</dt><dd class="no-i18n">${esc(f.spec)}</dd>` : ''}
-        <dt>위치</dt><dd>x ${fmt(f.x)} · y ${fmt(f.y)}</dd><dt>크기</dt><dd>${fmt(f.lx)} × ${fmt(f.wy)} mm</dd>${f.wall ? `<dt>벽</dt><dd>${esc(tr(f.wall))}</dd>` : ''}
+        <dt>위치</dt><dd>x ${fmt(f.x)} · y ${fmt(f.y)}</dd><dt>크기</dt><dd>${fmt(f.lx)} × ${fmt(f.wy)} mm</dd>${f.wall ? `<dt>벽</dt><dd>${esc(dirTxt(f.wall))}</dd>` : ''}
         ${OPEN_KINDS.includes(f.kind) ? `<dt>창턱·높이</dt><dd>${fmt(f.sill||0)} · H${fmt(f.oh||0)}</dd>` : ''}</dl>
         <p class="note" style="margin-top:6px">${APP==='review' ? '건물 기준에서 온 요소라 여기서는 고칠 수 없습니다. [건물 기준] 탭에서 고치세요.' : '잠긴 층입니다. [잠금]을 풀면 고칠 수 있습니다.'}</p>`;
       return;
@@ -1285,7 +1288,7 @@ function renderDetail(){
       <label class="f" style="grid-column:1/-1">이름<input data-fx="name" value="${esc(f.name)}"></label>
       <label class="f" style="grid-column:1/-1">사양<input data-fx="spec" value="${esc(f.spec || '')}" placeholder="예: 2-AW 알루미늄 미서기창 2,000×1,000"></label>
       <label class="f">종류<select data-fx="kind">${FKINDS.map(x=>`<option${x===f.kind?' selected':''}>${x}</option>`).join('')}</select></label>
-      <label class="f">벽에 붙이기<select data-fx="wall">${['','북','남','서','동'].map(x=>`<option value="${x}"${x===(f.wall||'')?' selected':''}>${x ? x + (x==='북'?' (위)':x==='남'?' (아래)':x==='서'?' (왼쪽)':' (오른쪽)') : '없음'}</option>`).join('')}</select></label>
+      <label class="f">벽에 붙이기<select data-fx="wall">${['','북','남','서','동'].map(x=>`<option value="${x}"${x===(f.wall||'')?' selected':''}>${x ? dirTxt(x) + (x==='북'?' (위)':x==='남'?' (아래)':x==='서'?' (왼쪽)':' (오른쪽)') : '없음'}</option>`).join('')}</select></label>
       <label class="f">x (mm)<input data-fx="x" type="number" value="${Math.round(f.x)}"></label>
       <label class="f">가로 (mm)<input data-fx="lx" type="number" value="${Math.round(f.lx)}"></label>
       <label class="f">y (mm)<input data-fx="y" type="number" value="${Math.round(f.y)}"></label>
@@ -1578,8 +1581,8 @@ function addForm(){
       <label class="f">가로·폭 (mm)<input id="addL" type="number" value="${ps[0][1] || ''}"></label>
       <label class="f">${wk ? '높이 (mm)' : '세로·깊이 (mm)'}<input id="addW" type="number" value="${ps[0][2]}"></label>
       ${wk ? `<label class="f">창턱 높이 (mm)<input id="addSill" type="number" value="${ps[0][3] || 0}"></label>
-      <label class="f">벽<select id="addWall"><option>북</option><option>남</option><option>서</option><option>동</option></select></label>
-      <label class="f" style="grid-column:1/-1">벽 시작점에서 거리 (mm) <span class="note">북·남 벽은 왼쪽 끝, 서·동 벽은 위쪽 끝 기준</span><input id="addPos" type="number" value="1000"></label>` : ''}
+      <label class="f">벽<select id="addWall">${['북','남','서','동'].map(x => `<option value="${x}">${dirTxt(x)} (${x==='북'?'위':x==='남'?'아래':x==='서'?'왼쪽':'오른쪽'})</option>`).join('')}</select></label>
+      <label class="f" style="grid-column:1/-1">벽 시작점에서 거리 (mm) <span class="note">위·아래 벽은 왼쪽 끝, 왼쪽·오른쪽 벽은 위쪽 끝 기준</span><input id="addPos" type="number" value="1000"></label>` : ''}
       ${addKind==='고정물' ? `<label class="f">높이 (mm, 0=천장까지)<input id="addH" type="number" value="${ps[0][3]}"></label>` : ''}
       <label class="f" style="grid-column:1/-1">이름<input id="addName" value="${esc(addKind==='창문' ? '창문' : addKind==='문' ? '문' : ps[0][0].split(' ')[0])}"></label>
     </div>
