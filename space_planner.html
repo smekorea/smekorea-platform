@@ -170,7 +170,7 @@ body.drawfs{overflow:hidden}
 .v3opts{position:absolute;right:8px;top:8px;display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center;pointer-events:auto}
 .v3opts .lbl{font-size:11.5px;color:var(--text-sub);background:rgba(255,255,255,.9);padding:2px 6px}
 .v3opts .btn{background:#fff}
-.v3tip{position:absolute;left:8px;bottom:8px;background:rgba(255,255,255,.92);border:1px solid var(--line-lt);padding:3px 8px;font-size:11.5px;color:var(--text-sub);pointer-events:none;max-width:calc(100% - 140px)}
+.v3tip{position:absolute;left:8px;bottom:24px;background:rgba(255,255,255,.92);border:1px solid var(--line-lt);padding:3px 8px;font-size:11.5px;color:var(--text-sub);pointer-events:none;max-width:calc(100% - 140px)}
 .v3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-sub);font-size:13px;text-align:center;padding:16px}
 .fig{position:relative;width:100%;background:var(--bg-sub);border:1px solid var(--line-lt);touch-action:none;user-select:none}
 .fig svg{display:block;width:100%;height:auto}
@@ -255,6 +255,11 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
 .elcard small{color:#6B7280}
 .elprev{border:1px solid var(--line-lt);display:flex;justify-content:center}
 .eldrag{cursor:move;user-select:none}
+/* 3D 좌우·앞뒤 이동 막대 */
+.v3pan{position:absolute;z-index:3;margin:0;accent-color:var(--point);opacity:.55;transition:opacity .15s}
+.v3pan:hover,.v3pan:focus{opacity:1}
+#v3panX{left:12px;right:42px;bottom:4px;width:auto;height:16px}
+#v3panY{right:4px;top:12px;bottom:42px;width:16px;height:auto;writing-mode:vertical-lr;direction:rtl}
 /* 설비 모양 편집기 */
 .shp{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;z-index:40;padding:10px}
 .shp.on{display:block}
@@ -406,6 +411,8 @@ body.el-armed #svg{cursor:crosshair}
       <div class="pane on" id="pane-v3">
         <div id="view3d">
           <div id="v3ov"></div>
+          <input type="range" class="v3pan" id="v3panX" min="-1000" max="1000" value="0" title="좌우로 이동 (방향키 ←→)" aria-label="3D 좌우 이동">
+          <input type="range" class="v3pan v" id="v3panY" min="-1000" max="1000" value="0" title="앞뒤로 이동 (방향키 ↑↓)" aria-label="3D 앞뒤 이동">
           <div class="v3opts">
             <span class="lbl">표시</span>
             <div class="seg" id="v3label">
@@ -418,7 +425,7 @@ body.el-armed #svg{cursor:crosshair}
             <button class="btn sm" id="bEqBox" data-perm="v" title="설비를 상세 모양 대신 외형 크기 사각형으로만 표시">설비 외형만</button>
             <button class="btn sm" id="bFull" data-perm="v" title="도면을 화면 전체로 — 다시 누르거나 Esc로 원래대로">전체화면</button>
           </div>
-          <div class="v3tip" id="v3tip">끌기: 회전 · 오른쪽 끌기: 이동 · 휠: 확대/축소 · 짐을 끌면 바닥을 따라 이동(입체·위 시점)</div>
+          <div class="v3tip" id="v3tip">끌기: 회전 · 오른쪽 끌기·아래/오른쪽 막대·방향키: 이동 · 휠: 확대/축소 · 짐을 끌면 바닥을 따라 이동(입체·위 시점)</div>
         </div>
       </div>
       <div class="pane" id="pane-plan">
@@ -2248,6 +2255,7 @@ document.addEventListener('keydown', e => {
   if (e.key==='Escape'){ if (elArmed){ elArmed = null; document.body.classList.remove('el-armed'); renderElBar(); flash('붙이기를 취소했습니다'); return; } closeModal(); if ($('drawCol').classList.contains('fs')){ setDrawFs(false); return; } if (multi.size){ multi.clear(); renderAll(); } return; }
   if (e.target.matches('input,textarea,select')) return;
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); undo(); return; }
+  if (!sel && tab==='v3' && e.key.startsWith('Arrow') && window.V3 && V3.panKey && !$('shpEd').classList.contains('on') && !$('modal').classList.contains('on')){ e.preventDefault(); V3.panKey(e.key, e.shiftKey); return; }   // 3D: 아무것도 고르지 않았으면 방향키로 화면 이동(Shift = 크게)
   if (!sel) return;
   if (e.key==='r' || e.key==='R') rotateSel();
   else if (e.key==='p' || e.key==='P') togglePin();
@@ -2903,7 +2911,36 @@ window.V3 = (function(){
     controls.screenSpacePanning = true;
     controls.maxPolarAngle = Math.PI / 2;      // 바닥 아래로 내려가지 않음
     controls.addEventListener('change', draw);
+    controls.addEventListener('change', panSync);
+    panHome = null; setTimeout(panSync, 0);
   }
+  // ── 좌우·앞뒤 이동(막대·방향키): 화면 기준 오른쪽 / 안쪽 방향을 바닥에 눕혀서 이동 ──
+  let panHome = null, panBusy = false;
+  function panAxes(){
+    const f = new THREE.Vector3(); cam.getWorldDirection(f); f.y = 0;
+    if (f.lengthSq() < 1e-6){ f.set(-cam.up.x, 0, -cam.up.z).negate(); }   // 위에서 볼 때는 화면 위쪽 = 안쪽
+    f.normalize(); const r = new THREE.Vector3(-f.z, 0, f.x);   // 오른쪽
+    return {r, f};
+  }
+  const panSpan = () => Math.max(S.space.L, S.space.W) * MM;
+  function panBy(dr, df){   // m 단위
+    if (!controls) return; const {r, f} = panAxes(), d = r.multiplyScalar(dr).add(f.multiplyScalar(df));
+    cam.position.add(d); controls.target.add(d); controls.update();
+  }
+  function panSync(){
+    if (panBusy || !controls) return; const sx = $('v3panX'), sy = $('v3panY'); if (!sx || !sy) return;
+    if (!panHome) panHome = controls.target.clone();
+    const {r, f} = panAxes(), d = controls.target.clone().sub(panHome), sp = panSpan() || 1;
+    sx.value = Math.round(Math.max(-1, Math.min(1, d.dot(r) / sp)) * 1000); sy.value = Math.round(Math.max(-1, Math.min(1, d.dot(f) / sp)) * 1000);
+  }
+  function panTo(){
+    if (!controls) return; if (!panHome) panHome = controls.target.clone();
+    const {r, f} = panAxes(), sp = panSpan(), d = controls.target.clone().sub(panHome);
+    const wr = Number($('v3panX').value) / 1000 * sp, wf = Number($('v3panY').value) / 1000 * sp;
+    panBusy = true; panBy(wr - d.dot(r), wf - d.dot(f)); panBusy = false;
+  }
+  $('v3panX').addEventListener('input', panTo); $('v3panY').addEventListener('input', panTo);
+  function panKey(k, big){ const st = panSpan() * (big ? 0.15 : 0.05); if (k==='ArrowLeft') panBy(-st, 0); if (k==='ArrowRight') panBy(st, 0); if (k==='ArrowUp') panBy(0, st); if (k==='ArrowDown') panBy(0, -st); }
   function size(){
     const w = box.clientWidth || 800, h = box.clientHeight || 520;
     renderer.setSize(w, h, false);
@@ -2931,7 +2968,7 @@ window.V3 = (function(){
     if (v==='iso'){
       const r = 0.5 * Math.hypot(L, W + trayDepth*0.5, H), d = r / Math.sin(persp.fov * Math.PI / 360) * 0.78;
       // 처음 시점(2026-12-02 상무님 지정): 긴 변이 화면 가로로, 도면 위쪽(-z)에서 약 32° 내려다봄 — 폭이 더 길면 도면 왼쪽(-x)에서. 컨테이너는 예전 시점
-      const dir = MODE()==='container' ? new THREE.Vector3(0.45, 0.41, 0.79).normalize() : L >= W ? new THREE.Vector3(0, 0.53, -0.85).normalize() : new THREE.Vector3(-0.85, 0.53, 0).normalize();
+      const dir = L >= W ? new THREE.Vector3(0, 0.53, -0.85).normalize() : new THREE.Vector3(-0.85, 0.53, 0).normalize();   // 컨테이너도 같은 시점(2026-12-02 상무님: 개선 내용 컨테이너에도 적용)
       c.set(L/2, H*0.3, (W + trayDepth*0.5)/2);
       cam.position.copy(c.clone().add(dir.multiplyScalar(d)));
     }
@@ -3278,6 +3315,7 @@ window.V3 = (function(){
   function setRay(e){ const r = renderer.domElement.getBoundingClientRect(); ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1, y:-(e.clientY-r.top)/r.height*2+1}, cam); }
   function floorPt(e){ setRay(e); return ray.ray.intersectPlane(floorPlane, fpV) ? {x:fpV.x/MM, y:fpV.z/MM} : null; }
   box.addEventListener('pointerdown', e => {
+    if (e.target.closest('.v3pan')) return;   // 이동 막대는 3D 끌기와 무관
     if (e.target !== renderer.domElement || e.button !== 0) return;
     setRay(e);
     const h = ray.intersectObjects(pickable)[0];
@@ -3366,7 +3404,7 @@ window.V3 = (function(){
     });
     return cv;
   }
-  return { schedule, build, snapshot, reset(){ setView('iso'); }, resize: size };
+  return { schedule, build, snapshot, reset(){ setView('iso'); }, resize: size, panKey };
 })();
 
 /* ---------- 오른쪽 높이를 왼쪽(버튼줄 + 도면)에 맞춤 ---------- */
