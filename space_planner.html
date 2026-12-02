@@ -391,6 +391,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <h3>플래너 리스트</h3>
           <div class="btns">
             <button class="btn sm" id="bAddRow" data-perm="v">+ 행 추가</button>
+            <button class="btn sm pri" id="bEqAdd" data-perm="v" style="display:none">설비 라이브러리에서 추가</button>
             <button class="btn sm" id="bPaste" data-perm="v">엑셀 붙여넣기</button>
             <button class="btn sm" id="bXlsUp" data-perm="v">엑셀 파일 올리기</button>
             <button class="btn sm" id="bXlsTpl" data-perm="v">양식 받기</button>
@@ -587,7 +588,12 @@ let EQUIP = [];
 const SHAPES = ['상자','마운터','컨베이어','리플로우','프린터','검사기','랙','작업대'];
 const hx = c => parseInt(String(c || '#5B6B82').slice(1), 16);
 const normNm = v => String(v || '').trim().toLowerCase();
-function equipOf(it){ if (!it) return null; const n = normNm(it.name); if (!n) return null; return EQUIP.find(e => normNm(e.name)===n || (e.model && normNm(e.model)===n)) || null; }
+// 설비 찾기: 규격(모델) 우선 → 「설비명 모델」 → 모델명 → 설비명(여러 모델이면 첫 번째)
+function equipOf(it){
+  if (!it) return null; const n = normNm(it.name), s = normNm(it.spec); if (!n && !s) return null;
+  if (s){ const m = EQUIP.filter(e => e.model && normNm(e.model)===s); if (m.length) return m.find(e => normNm(e.name)===n) || m[0]; }
+  return EQUIP.find(e => normNm(`${e.name} ${e.model || ''}`)===n) || EQUIP.find(e => e.model && normNm(e.model)===n) || EQUIP.find(e => normNm(e.name)===n) || null;
+}
 // 모양 부품: [x(가로), y(깊이), z(높이), 가로, 깊이, 높이, 색, 투명도] — mm, 설비 왼쪽 앞 바닥 기준
 function equipParts(e, L, W, H){
   const c1 = hx(e.color), c2 = hx(e.color2 || '#E8E6DF'), DK = 0x2A2E34, BL = 0x2F6FD0, P = [];
@@ -1417,6 +1423,7 @@ function renderSpace(){
   document.querySelectorAll('#modeSeg .btn').forEach(b => b.classList.toggle('on', b.dataset.mode===sp.mode));
   $('palSet').style.display = sp.mode==='pallet' ? '' : 'none';
   $('siteSet').style.display = sp.mode==='site' ? '' : 'none';
+  $('bEqAdd').style.display = sp.mode==='site' ? '' : 'none';
   document.querySelectorAll('[data-pal]').forEach(el => { el.value = sp.pal[el.dataset.pal]; });
   document.querySelectorAll('[data-site]').forEach(el => { el.value = sp.site[el.dataset.site]; });
 }
@@ -1692,7 +1699,7 @@ $('bAddRow').onclick = () => {
 const TPL_HEAD = ['품명','SPEC','포장형태','가로(mm)','세로(mm)','높이(mm)','수량','내품수량','개당중량(kg)','적재단수','혼적(Y/N)','회전(Y/N)','취급주의','비고'];
 $('bXlsTpl').onclick = () => {
   if (!window.XLSX){ flash('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요'); return; }
-  const ex = MODE()==='site' ? ['칩마운터 NPM-W2','파나소닉','완제품',1280,2465,1444,1,1,2470,1,'N','Y','',''] : ['예시 박스','SPEC','박스',400,300,250,120,10,8,1,'Y','Y','',''];
+  const ex = MODE()==='site' ? ['CHIP MOUNTER','NPM-W2','완제품',1280,2465,1444,1,1,2470,1,'N','Y','',''] : ['예시 박스','SPEC','박스',400,300,250,120,10,8,1,'Y','Y','',''];
   const ws = XLSX.utils.aoa_to_sheet([TPL_HEAD, ex]); ws['!cols'] = TPL_HEAD.map((h, i) => ({wch: i < 2 ? 22 : 11}));
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'LIST');
   XLSX.writeFile(wb, `스페이스플래너_${MODE()==='site' ? '설비' : '물품'}목록_양식.xlsx`);
@@ -1710,6 +1717,35 @@ $('bPaste').onclick = () => {
     <div class="btns" style="margin-top:8px"><button class="btn pri" id="bPasteReplace" data-perm="v">목록 교체</button><button class="btn" id="bPasteAppend" data-perm="v">아래에 추가</button><button class="btn" data-close data-perm="v">닫기</button><span class="note" id="pasteMsg"></span></div>`);
   setTimeout(() => { const ta = $('pasteTxt'); if (ta) ta.focus(); }, 50);
 };
+// 설비 라이브러리에서 추가: 설비명 → 모델 및 규격 → 수량
+$('bEqAdd').onclick = async () => {
+  if (!EQUIP.length) await loadEquip();
+  if (!EQUIP.length){ flash('설비 사양에 등록된 설비가 없습니다 — [설비 사양] 탭에서 먼저 등록하세요'); return; }
+  const names = [...new Set(EQUIP.map(e => e.name))].sort((a, b) => a.localeCompare(b, 'ko'));
+  modal(`<h3>설비 라이브러리에서 추가</h3><p class="note" style="margin-bottom:8px">설비명을 고르면 그 설비의 모델 및 규격만 나옵니다. 추가하면 도면 아래 대기열에 나열됩니다.</p>
+    <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;max-width:560px">
+      <span>설비명</span><select id="eqaName" class="no-i18n">${names.map(n => `<option>${esc(n)}</option>`).join('')}</select>
+      <span>모델 및 규격</span><select id="eqaModel" class="no-i18n"></select>
+      <span>수량</span><input id="eqaQty" type="number" min="1" value="1" style="width:90px">
+    </div>
+    <div class="note no-i18n" id="eqaInfo" style="margin-top:8px"></div>
+    <div class="btns" style="margin-top:10px"><button class="btn pri" id="bEqaAdd" data-perm="v">추가</button><button class="btn" data-close data-perm="v">닫기</button><span class="note" id="eqaMsg"></span></div>`);
+  eqaFill();
+};
+function eqaFill(){
+  const nm = $('eqaName').value, ms = EQUIP.filter(e => e.name===nm);
+  $('eqaModel').innerHTML = ms.map(e => `<option value="${esc(e.id)}">${esc(e.model || '-')}${e.maker ? ' · ' + esc(e.maker) : ''} · ${fmt(e.L)}×${fmt(e.W)}×H${fmt(e.H)}</option>`).join('');
+  eqaInfo();
+}
+function eqaInfo(){ const e = EQUIP.find(q => q.id===$('eqaModel').value); $('eqaInfo').textContent = e ? [e.note, e.clear ? `${tr('작업 여유')} ${fmt(e.clear)}` : ''].filter(Boolean).join(' · ') : ''; }
+function eqaAdd(){
+  const e = EQUIP.find(q => q.id===$('eqaModel').value); if (!e) return;
+  const q = Math.max(1, Math.round(Number($('eqaQty').value) || 1));
+  S.items.push(toItem([e.name, e.model || '', '완제품', e.L, e.W, e.H, q, 1, e.kg || 0, 1, 'N', 'Y', '', '']));
+  pushHist(); if (MANUAL()) buildPieces(true); else { buildPieces(); autoLayout(); } dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
+  renderHead(); renderTable(); renderListHead(); renderAll();
+  $('eqaMsg').textContent = `${e.name} ${e.model || ''} ${q}${tr('대 추가')}`; flash(`${e.name} ${e.model || ''} ${q}${tr('대를 대기열에 추가했습니다')}`);
+}
 let pasteMiss = [];
 function parsePaste(txt){
   const rows = []; pasteMiss = [];
@@ -1717,10 +1753,10 @@ function parsePaste(txt){
     if (!line.trim()) continue;
     let c = line.split('\t').map(s => s.trim());
     if (c.length >= 15 && /^\d+$/.test(c[0]) && isNaN(Number(c[1]))) c = c.slice(1);
-    const eq0 = MODE()==='site' ? equipOf({name:c[0]}) : null;
+    const eq0 = MODE()==='site' ? equipOf({name:c[0], spec:c[1]}) : null;
     if (eq0 && (c.length < 7 || [3,4,5].some(i => !(Number(String(c[i]).replace(/,/g,'')) > 0)))){
       const q = Number(String(c.length >= 7 ? c[6] : c[1] || 1).replace(/,/g,'')) || 1;
-      rows.push(toItem([c[0], eq0.model || '', '완제품', eq0.L, eq0.W, eq0.H, q, 1, eq0.kg || 0, 1, 'N', 'Y', '', '']));
+      rows.push(toItem([eq0.name, eq0.model || '', '완제품', eq0.L, eq0.W, eq0.H, q, 1, eq0.kg || 0, 1, 'N', 'Y', '', '']));
       continue;
     }
     if (c.length < 7){ if (MODE()==='site' && c[0] && isNaN(Number(c[0]))) pasteMiss.push(c[0]); continue; }
@@ -1766,6 +1802,7 @@ async function startFromBase(id){
   closeModal(); fullRender(); $('planName').focus();
   flash('베이스를 복사했습니다 — 건명을 넣고 물품·설비 목록을 올리세요');
 }
+$('modalBox').addEventListener('change', e => { if (e.target.id==='eqaName') eqaFill(); if (e.target.id==='eqaModel') eqaInfo(); });
 $('modalBox').addEventListener('click', e => {
   const fb = e.target.dataset.frombase; if (fb) startFromBase(fb);
   if (e.target.id==='mBlank'){ S = blankState(); savedId = null; savedInfo = null; hist = []; sel = null; closeModal(); fullRender(); $('planName').focus(); }
@@ -1773,6 +1810,7 @@ $('modalBox').addEventListener('click', e => {
   if (e.target.id==='mSample'){ S = sampleState(); savedId = null; savedInfo = null; hist = []; sel = null; buildPieces(); autoLayout(); closeModal(); fullRender(); }
   if (e.target.id==='bPasteReplace') doPaste(true);
   if (e.target.id==='bPasteAppend') doPaste(false);
+  if (e.target.id==='bEqaAdd') eqaAdd();
   const lid = e.target.dataset.load; if (lid) loadPlan(lid);
   const did = e.target.dataset.delplan; if (did) deletePlan(did);
 });
@@ -2353,7 +2391,7 @@ let APP = 'review', curFloor = null, FLOORS = [], reviewKeep = null;
 const flName = r => r ? `${r.bldg} ${r.floor}F` : '';
 const stCls = st => st==='확정' ? 's3' : st==='실측' ? 's2' : 's1';
 async function loadFloors(){ const {data} = await sb.from('space_floor').select('*').order('bldg').order('floor'); FLOORS = data || []; return FLOORS; }
-async function loadEquip(){ const {data} = await sb.from('space_equip').select('*').order('sort').order('name'); EQUIP = data || []; return EQUIP; }
+async function loadEquip(){ const {data} = await sb.from('space_equip').select('*').order('sort').order('name'); EQUIP = (data || []).map(r => ({...r, L:r.L ?? r.l, W:r.W ?? r.w, H:r.H ?? r.h})); return EQUIP; }
 async function switchApp(a){
   if (a===APP) return;
   if (APP==='floor' && hist.length && !confirm('저장하지 않은 건물 기준 변경이 있습니다. 탭을 옮길까요?')) return;
@@ -2607,17 +2645,17 @@ function eqEdit(e){
 $('eqForm').addEventListener('input', e => { const k = e.target.dataset.eq; if (!k || !eqCur) return; eqCur[k] = ['L','W','H','kg','clear'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value; eqPrev(); });
 $('eqForm').addEventListener('change', e => { const k = e.target.dataset.eq; if (k==='shape' && eqCur){ eqCur.shape = e.target.value; eqPrev(); } });
 $('eqNew').onclick = () => eqEdit({name:'', maker:'', model:'', shape:'상자', L:1000, W:1000, H:1500, kg:0, clear:500, color:'#5B6B82', color2:'#E8E6DF', note:''});
-$('eqCopy').onclick = () => { if (!eqCur) return; const c = {...eqCur}; delete c.id; c.name = (c.name || '') + ' (복사)'; eqEdit(c); flash('복사했습니다 — 설비명을 고친 뒤 저장하세요'); };
+$('eqCopy').onclick = () => { if (!eqCur) return; const c = {...eqCur}; delete c.id; c.model = (c.model || '') + ' (복사)'; eqEdit(c); flash('복사했습니다 — 모델을 고친 뒤 저장하세요'); };
 $('eqSave').onclick = async () => {
   if (!eqCur) return; eqCur.name = String(eqCur.name || '').trim();
   if (!eqCur.name){ flash('설비명을 넣으세요'); return; }
-  if (EQUIP.some(q => q.id!==eqCur.id && normNm(q.name)===normNm(eqCur.name))){ flash('같은 설비명이 이미 있습니다'); return; }
+  if (EQUIP.some(q => q.id!==eqCur.id && normNm(q.name)===normNm(eqCur.name) && normNm(q.model)===normNm(eqCur.model))){ flash('같은 설비명·모델이 이미 있습니다'); return; }
   if (!(eqCur.L > 0 && eqCur.W > 0 && eqCur.H > 0)){ flash('가로·깊이·높이를 넣으세요'); return; }
   const now = new Date().toISOString();
-  const body = {name:eqCur.name, maker:eqCur.maker || null, model:eqCur.model || null, L:Math.round(eqCur.L), W:Math.round(eqCur.W), H:Math.round(eqCur.H), kg:eqCur.kg || 0, clear:Math.round(eqCur.clear || 0), shape:eqCur.shape || '상자', color:eqCur.color, color2:eqCur.color2, note:eqCur.note || null, updated_by:USER || null, updated_at:now};
+  const body = {name:eqCur.name, maker:eqCur.maker || null, model:eqCur.model || null, l:Math.round(eqCur.L), w:Math.round(eqCur.W), h:Math.round(eqCur.H), kg:eqCur.kg || 0, clear:Math.round(eqCur.clear || 0), shape:eqCur.shape || '상자', color:eqCur.color, color2:eqCur.color2, note:eqCur.note || null, updated_by:USER || null, updated_at:now};
   const res = eqCur.id ? await sb.from('space_equip').update(body).eq('id', eqCur.id).select('*').single() : await sb.from('space_equip').insert({...body, created_by:USER || null, created_at:now, sort:EQUIP.length + 1}).select('*').single();
   if (res.error){ alert('저장하지 못했습니다.\n' + res.error.message); return; }
-  await loadEquip(); eqEdit(res.data); flash('저장했습니다');
+  await loadEquip(); eqEdit(EQUIP.find(q => q.id===res.data.id) || res.data); flash('저장했습니다');
 };
 $('eqDel').onclick = async () => {
   if (!eqCur || !eqCur.id) return;
