@@ -503,7 +503,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
         <p class="note" style="margin-top:6px">사내 배치에서 [설비·라인 불러오기]로 라인 전체를 이 순서대로 대기열에 올립니다.</p>
       </div>
       <div class="box">
-        <div class="boxh"><h3 id="lnTitle">공정 구성</h3>
+        <div class="boxh"><h3 id="lnTitle">공정 구성</h3><label style="font-size:12px;color:var(--text-sub);display:flex;align-items:center;gap:4px">흐름(정면 기준)<select id="lnFlow"><option value="RL">오른쪽 → 왼쪽</option><option value="LR">왼쪽 → 오른쪽</option></select></label>
           <div class="btns">
             <button class="btn sm" id="lnAdd" data-perm="c">+ 설비 추가</button>
             <button class="btn sm" id="lnUp" data-perm="u">▲ 위로</button>
@@ -689,7 +689,8 @@ function equipOf(it){
 function equipParts(e, L, W, H, ex){
   const c1 = hx(e.color), c2 = hx(e.color2 || '#E8E6DF'), DK = 0x2A2E34, BL = 0x2F6FD0, P = [], o = e.opt || {};
   const cin = Math.max(0, Number(ex && ex.cin) || 0), cout = Math.max(0, Number(ex && ex.cout) || 0);
-  const X0 = cin, LB = Math.max(100, L - cin - cout);          // 본체 시작·길이
+  const lr = !!o.drawnLR;                                         // 사진이 좌→우 라인에서 찍힌 설비(투입이 정면 기준 왼쪽 = x 큰 쪽)
+  const X0 = lr ? cout : cin, LB = Math.max(100, L - cin - cout);   // 본체 시작·길이
   const add = (x, y, z, sx, sy, sz, c, op, t) => P.push({b:[x, y, z, Math.max(1, sx), Math.max(1, sy), Math.max(1, sz)], c, op:op || 1, t});
   const A = (x, y, z, sx, sy, sz, c, op, t) => add(X0 + x, y, z, sx, sy, sz, c, op, t);   // 본체 기준
   const cyl = (x, y, z, r, h, c, ax) => P.push({cy:[X0 + x, y, z], r, h, c, ax:ax || 'z'});
@@ -703,10 +704,11 @@ function equipParts(e, L, W, H, ex){
   const belt = (x0, len, outEnd) => {   // 검은 벨트 콘베어 + 알루미늄 다리(바깥 끝)
     add(x0, W*0.3, 930, len, W*0.42, 40, 0x1E2225); const lx = outEnd ? x0 + len - 120 : x0 + 80;
     for (const y of [W*0.3, W*0.72 - 40]) add(lx, y, 0, 40, 40, 930, 0xC9CED4); add(lx, W*0.3, 300, 40, W*0.42, 40, 0xC9CED4); };
-  if (o.convStyle==='belt'){ if (cin > 0) belt(0, cin, false); if (cout > 0) belt(L - cout, cout, true); }
+  const xin = lr ? L - cin : 0, xout = lr ? 0 : L - cout;
+  if (o.convStyle==='belt'){ if (cin > 0) belt(xin, cin, lr); if (cout > 0) belt(xout, cout, !lr); }
   else {
-    if (cin > 0) add(0, W*0.3, 850, cin, W*0.4, 70, 0x9AA1AA, ghost ? 0.35 : 1);
-    if (cout > 0) add(L - cout, W*0.3, 850, cout, W*0.4, 70, 0x9AA1AA, ghost ? 0.35 : 1);
+    if (cin > 0) add(xin, W*0.3, 850, cin, W*0.4, 70, 0x9AA1AA, ghost ? 0.35 : 1);
+    if (cout > 0) add(xout, W*0.3, 850, cout, W*0.4, 70, 0x9AA1AA, ghost ? 0.35 : 1);
   }
   switch (e.shape){
     case '마운터': {
@@ -1001,10 +1003,17 @@ function equipParts(e, L, W, H, ex){
       A(tx, ty, tz + pole + 160, 60, 60, 20, WHt);
     }
   }
+  if (!!(ex && ex.flip) !== lr){   // 라인 흐름과 사진(그린) 방향이 다르면: 정면은 그대로 두고 좌우만 반전
+    for (const q of P){
+      if (q.b) q.b[0] = L - q.b[0] - q.b[3];
+      else if (q.cy) q.cy[0] = q.ax==='x' ? L - q.cy[0] - q.h : L - q.cy[0];
+      else if (q.p){ if (q.ax==='y') q.p = q.p.map(([a, z]) => [L - a, z]).reverse(); else q.o = L - q.o - q.d; }
+    }
+  }
   return P;
 }
 // 설비 투입·배출 콘베어: 품목에 저장된 값(라인 불러오기·한 대씩 추가 때 넣음), 없으면 0
-const itemConv = it => ({cin:Number(it && it.cin) || 0, cout:Number(it && it.cout) || 0});
+const itemConv = it => ({cin:Number(it && it.cin) || 0, cout:Number(it && it.cout) || 0, flip:!!(it && it.flip)});
 const equipConv = (e, r) => { const o = (e && e.opt) || {}; return {cin:r && r.conv_in != null ? Number(r.conv_in) : Number(o.cin) || 0, cout:r && r.conv_out != null ? Number(r.conv_out) : Number(o.cout) || 0}; };
 // 부품 → THREE.Group (m 단위, 설비 왼쪽 앞 바닥이 원점). 글자 재질·일반 재질 캐시
 const EQ_MAT = {};
@@ -2150,7 +2159,7 @@ function eqaLine(){
   const ln = $('eqaLine').value, rows = LINES.filter(r => r.line===ln).sort((a, b) => a.seq - b.seq);
   const miss = [];
   rows.forEach(r => { const e = EQUIP.find(q => q.id===r.equip_id); if (!e){ miss.push(`${r.name} ${r.model || ''}`); return; }
-    const cv = equipConv(e, r); S.items.push(Object.assign(toItem([e.name, e.model || '', '완제품', e.L + cv.cin + cv.cout, e.W, e.H, 1, 1, e.kg || 0, 1, 'N', 'Y', '', `${ln} #${r.seq}${r.note ? ' · ' + r.note : ''}`]), cv)); });
+    const cv = equipConv(e, r); if (r.flow==='LR') cv.flip = true; S.items.push(Object.assign(toItem([e.name, e.model || '', '완제품', e.L + cv.cin + cv.cout, e.W, e.H, 1, 1, e.kg || 0, 1, 'N', 'Y', '', `${ln} #${r.seq}${r.note ? ' · ' + r.note : ''}`]), cv)); });
   pushHist(); if (MANUAL()) buildPieces(true); else { buildPieces(); autoLayout(); } dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
   renderHead(); renderTable(); renderListHead(); renderAll();
   $('eqaLineMsg').textContent = `${ln} ${rows.length - miss.length}${tr('대 추가')}`;
@@ -2934,6 +2943,7 @@ function renderLines(){
   const ns = lineNames(); if (!lnCur || !ns.includes(lnCur)) lnCur = ns[0] || null;
   $('lnLines').innerHTML = ns.map(n => `<li class="${n===lnCur ? 'on' : ''}" data-ln="${esc(n)}"><span class="no-i18n">${esc(n)}</span><span class="note">${LINES.filter(r => r.line===n).length}${esc(tr('대'))}</span></li>`).join('') || `<li class="note">${esc(tr('라인이 없습니다'))}</li>`;
   $('lnTitle').textContent = lnCur ? `${tr('공정 구성')} — ${lnCur}` : tr('공정 구성');
+  const fr = LINES.find(r => r.line===lnCur); $('lnFlow').value = (fr && fr.flow) || 'RL';
   $('lnHead').innerHTML = LNCOLS.map(c => `<th class="sortable" data-lns="${c.k}">${c.h}${lnSort.k===c.k ? `<span class="sort-icon">${lnSort.asc ? '↑' : '↓'}</span>` : ''}</th>`).join('');
   const rows = LINES.filter(r => r.line===lnCur).map(lnRow);
   rows.sort((a, b) => { const va = a[lnSort.k], vb = b[lnSort.k]; const r0 = (typeof va==='number' && typeof vb==='number') ? va - vb : String(va ?? '').localeCompare(String(vb ?? ''), 'ko'); return lnSort.asc ? r0 : -r0; });
@@ -2994,6 +3004,12 @@ async function lnMove(d){
   await sb.from('space_line').update({seq:b.seq, updated_by:USER || null, updated_at:now}).eq('id', b.id);
   lnSort = {k:'seq', asc:true}; renderLines();
 }
+$('lnFlow').onchange = async e => {
+  if (!lnCur) return; const v = e.target.value;
+  const {error} = await sb.from('space_line').update({flow:v, updated_by:USER || null, updated_at:new Date().toISOString()}).eq('line', lnCur);
+  if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
+  LINES.filter(r => r.line===lnCur).forEach(r => { r.flow = v; }); flash('저장했습니다 — 이 라인을 새로 불러오면 반영됩니다');
+};
 $('lnUp').onclick = () => lnMove(-1); $('lnDown').onclick = () => lnMove(1);
 $('lnDel').onclick = async () => {
   if (!lnSel) return flash('줄을 먼저 고르세요');
