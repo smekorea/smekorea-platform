@@ -482,11 +482,12 @@ body.el-armed #svg{cursor:crosshair}
         <div class="setsec" id="siteSet">
           <h4>현장 설비 설정</h4>
           <div class="grid2">
+            <label class="f">같은 라인 안 설비 간격 (mm, 이내)<input data-site="inLine" type="number"></label>
             <label class="f">라인과 라인 사이 간격 (mm)<input data-site="line" type="number"></label>
             <label class="f">단독 설비 간 최소 간격 (mm)<input data-site="gap" type="number"></label>
             <label class="f">벽과의 최소 간격 (mm)<input data-site="wall" type="number"></label>
           </div>
-          <p class="note" style="margin-top:6px">같은 라인 안 설비는 콘베어로 붙으므로 간격 0으로 봅니다. 라인과 라인, 라인과 단독 설비 사이는 「라인과 라인 사이 간격」, 단독 설비끼리는 「단독 설비 간 최소 간격」과 설비 사양의 작업 여유 중 큰 값. 이보다 가까우면 빨간색으로 표시됩니다.</p>
+          <p class="note" style="margin-top:6px">같은 라인 안 설비는 「같은 라인 안 설비 간격」 이내로 붙어야 합니다(한 줄로 놓을 때 이 간격으로 놓고, 바로 옆 설비와 더 벌어지면 빨간색). 라인과 라인, 라인과 단독 설비 사이는 「라인과 라인 사이 간격」, 단독 설비끼리는 「단독 설비 간 최소 간격」과 설비 사양의 작업 여유 중 큰 값. 이보다 가까우면 빨간색으로 표시됩니다.</p>
           <p class="note" style="margin-top:6px">통로·금지구역은 [+ 고정요소]로 그려 넣으면 겹침을 점검합니다.</p>
         </div>
         </div>
@@ -1364,7 +1365,7 @@ function doorOK(it){
 /* ---------- 배치 모드 · 파렛트 환산 · 설비 간격 ---------- */
 const MODES = {container:'컨테이너 적재', pallet:'창고 파렛트', site:'현장 설비'};
 const PAL_DEF = {pl:1100, pw:1100, ph:150, maxH:1500, maxKg:1000, tiers:1, aisle:3000, wall:300, gap:100};
-const SITE_DEF = {gap:500, wall:300, line:1200};
+const SITE_DEF = {gap:500, wall:300, line:1200, inLine:2};
 const WH_SPACE = {preset:'직접 입력 (현장·창고)', L:20000, W:10000, H:5000, dW:0, dH:0, kg:0};
 function normSpace(sp){
   sp.mode = MODES[sp.mode] ? sp.mode : 'container';
@@ -1589,6 +1590,7 @@ function layoutPallet(pinned){
 const clrOf = p => { const e = equipOf(S.items[p.item]); return e ? (Number(e.clear) || 0) : 0; };
 const lineKeyOf = p => { if (p.grp) return 'g:' + p.grp; const it = S.items[p.item], m = /^(.*) #\d+/.exec((it && it.note) || ''); return m ? 'n:' + m[1] : null; };
 const lineGap = () => { const v = Number(S.space.site.line); return Number.isFinite(v) && S.space.site.line !== '' ? v : SITE_DEF.line; };
+const inLineGap = () => { const v = Number(S.space.site.inLine); return Number.isFinite(v) && S.space.site.inLine !== '' && v >= 0 ? v : SITE_DEF.inLine; };
 const gapPair = (a, b) => { const ka = lineKeyOf(a), kb = lineKeyOf(b); if (ka && ka===kb) return 0; if (ka || kb) return lineGap(); return Math.max(S.space.site.gap, clrOf(a), clrOf(b)); };
 function layoutSite(pinned){
   const {L, W} = S.space, G = S.space.site.gap, Wc = S.space.site.wall;
@@ -1640,7 +1642,10 @@ function resolve(){
     for (const p of ps){
       if (p.bad) continue;
       const near = ps.filter(q => q !== p && !ov(p, q) && rectDist(p, q) < gapPair(p, q) - 0.5);
+      const lk = lineKeyOf(p), mates = lk ? ps.filter(q => q !== p && q.placed !== false && lineKeyOf(q)===lk) : [];
+      const mateD = mates.length ? Math.min(...mates.map(q => rectDist(p, q))) : 0;
       if (near.length){ const q = near.sort((a, b) => rectDist(p, a) - rectDist(p, b))[0], ln = lineKeyOf(p) || lineKeyOf(q); p.bad = `${ln ? '라인 간격 부족' : '간격 부족'} (${fmt(rectDist(p, q))} / ${fmt(gapPair(p, q))} mm)`; }
+      else if (mates.length && mateD > inLineGap() + 0.5) p.bad = `라인 안 간격 초과 (${fmt(Math.round(mateD))} / ${fmt(inLineGap())} mm 이내)`;
       else if (Math.min(p.x, p.y, L - (p.x + p.lx), W - (p.y + p.wy)) < Wc - 0.5) p.bad = `벽 간격 부족 (${fmt(Wc)} mm 미만)`;
     }
   }
@@ -1707,7 +1712,7 @@ function renderKpis(m){
   } else if (mode==='site'){
     html = vcard + floorK +
       k('설비 배치', `${fmt(m.on)} / ${fmt(m.n)}`, '배치 / 전체', pct(m.on, m.n)) +
-      k('간격 위반', `${fmt(m.gapBad)}건`, `라인 ${fmt(lineGap())} · 설비 ${fmt(S.space.site.gap)} · 벽 ${fmt(S.space.site.wall)} mm 기준`, null) +
+      k('간격 위반', `${fmt(m.gapBad)}건`, `라인 안 ${fmt(inLineGap())} 이내 · 라인 간 ${fmt(lineGap())} · 설비 ${fmt(S.space.site.gap)} · 벽 ${fmt(S.space.site.wall)} mm 기준`, null) +
       k('사용 길이', fmt(m.usedLen/1000,1)+'m', `전체 ${fmt(S.space.L/1000,1)}m`, null);
   } else {
     html = vcard + floorK +
@@ -2715,13 +2720,13 @@ function eqaAdd(){
 function placeRow(ps, lr){
   if (!ps.length) return false;
   const seq = ps.slice().sort((a, b) => a.item - b.item); if (lr) seq.reverse();
-  const T = seq.reduce((a, q) => a + q.lx, 0), Wm = Math.max(...seq.map(q => q.wy)), {L, W} = S.space, m = (S.space.site && S.space.site.wall) || 300, G = (S.space.site && S.space.site.gap) || 500;
+  const IG = inLineGap(), T = seq.reduce((a, q) => a + q.lx, 0) + IG * Math.max(0, seq.length - 1), Wm = Math.max(...seq.map(q => q.wy)), {L, W} = S.space, m = (S.space.site && S.space.site.wall) || 300, G = (S.space.site && S.space.site.gap) || 500;
   const placed = S.pieces.filter(q => q.placed && !ps.includes(q)), blk = BLK();
   const free = c => !placed.some(q => rectDist(c, q) < G - 0.5 || ov(c, q)) && !blk.some(f => ov(c, f));
   for (let y = m; y + Wm <= W - m; y += 250) for (let x = m; x + T <= L - m; x += 250){
     if (!free({x, y, lx:T, wy:Wm})) continue;
     const gid = 'g' + Date.now().toString(36); let cx = x;
-    for (const q of seq){ q.x = cx; q.y = Math.round(y + (Wm - q.wy)/2); q.placed = true; q.grp = gid; cx += q.lx; }
+    for (const q of seq){ q.x = cx; q.y = Math.round(y + (Wm - q.wy)/2); q.placed = true; q.grp = gid; cx += q.lx + IG; }
     multi = new Set(seq.map(q => q.id)); sel = {kind:'p', id:seq[0].id};
     return true;
   }
