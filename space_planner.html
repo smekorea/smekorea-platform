@@ -348,6 +348,7 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
           <label class="f">길이 L (mm)<input id="sL" type="number"></label>
           <label class="f">폭 W (mm)<input id="sW" type="number"></label>
           <label class="f">높이 H (mm)<input id="sH" type="number"></label>
+          <label class="f" title="창고·현장: 보·배관 아래 높이. 적재 높이 판정에 사용 (비우면 천장 높이)">보 아래 높이 (mm)<input id="sBeam" type="number" placeholder="없음"></label>
           <label class="f">최대중량 (kg)<input id="sKg" type="number" placeholder="없음"></label>
           <label class="f">문 폭 (mm)<input id="sDW" type="number" placeholder="없음"></label>
           <label class="f">문 높이 (mm)<input id="sDH" type="number" placeholder="없음"></label>
@@ -654,7 +655,9 @@ function colorOf(it){
   return c;
 }
 const noTop = it => /상단적재금지|유리/.test(it.care || '');
-function stackOf(it){ const H = S.space.H || 1e9; return Math.max(1, Math.min(it.stack||1, Math.floor(H / Math.max(1,it.H)) || 1)); }
+// 적재 한계 높이: 보 아래 높이(space.beam)가 있으면 그 값과 천장 중 낮은 쪽
+const stackH = () => { const H = Number(S.space.H) || 0, b = Number(S.space.beam) || 0; return (b > 0 && (!H || b < H)) ? b : (H || 1e9); };
+function stackOf(it){ const H = stackH(); return Math.max(1, Math.min(it.stack||1, Math.floor(H / Math.max(1,it.H)) || 1)); }
 function doorOK(it){
   const {dW, dH} = S.space; if (!dW || !dH) return true;
   const up = it.H <= dH && Math.min(it.L, it.W) <= dW;
@@ -762,7 +765,7 @@ function fillLayout(filter){
 }
 function buildPieces(keepAll){
   const ps = [];
-  const P = S.space.pal, Hs = S.space.H || 1e9;
+  const P = S.space.pal, Hs = stackH();
   S.items.forEach((it, i) => {
     if (!(it.L>0 && it.W>0 && it.H>0)) return;
     if (MODE()==='pallet'){
@@ -808,7 +811,7 @@ function stackZ(c, list){
   if (under.some(q => noTop(S.items[q.item]))) return null;
   if (!supportOK(c, under)) return null;
   const z = Math.max(...under.map(q => q.z+q.h));
-  return z + c.h > (S.space.H||1e9) + 0.5 ? null : z;
+  return z + c.h > stackH() + 0.5 ? null : z;
 }
 function autoLayout(){
   const pinned = S.pieces.filter(p => p.pin && p.placed);
@@ -912,7 +915,7 @@ function layoutSite(pinned){
 }
 function resolve(){
   const it = p => S.items[p.item];
-  const H = S.space.H || 1e9, mode = MODE();
+  const H = stackH(), mode = MODE();
   const g = mode==='pallet' ? palletGrid() : null;
   const ps = S.pieces.filter(p => p.placed).sort((a,b) => a.z - b.z || (b.lx*b.wy - a.lx*a.wy));
   const done = [];
@@ -1333,7 +1336,7 @@ function renderDetail(){
     html += `<dl class="pinfo"><dt>선택 짐</dt><dd>${p.cnt>1?`${p.cnt}단 스택`:'단품'} · ${p.placed?'배치됨':'미배치'}</dd>
       <dt>바닥 크기</dt><dd>${fmt(p.lx)} × ${fmt(p.wy)} mm</dd>
       <dt>위치</dt><dd>${p.placed?`x ${fmt(p.x)} · y ${fmt(p.y)} · z ${fmt(p.z)}`:'-'}</dd>
-      <dt>상단 높이</dt><dd>${fmt(p.z+p.h)} / ${fmt(S.space.H)} mm</dd>
+      <dt>상단 높이</dt><dd>${fmt(p.z+p.h)} / ${fmt(Math.min(stackH(), S.space.H || 1e9))} mm${Number(S.space.beam) > 0 ? ' (' + esc(tr('보 아래')) + ')' : ''}</dd>
       <dt>상태</dt><dd style="color:${p.bad?'var(--st-danger)':'var(--st-ok)'}">${p.bad?esc(p.bad):(p.placed?'정상':'미배치')}${p.pin?' · 고정':''}</dd></dl>`;
   }
   html += `<div class="btns" style="margin-top:8px">${p?`<button class="btn sm${p.pin?' pri':''}" data-act="pin" data-perm="v">${p.pin?'고정 해제':'고정'}</button><button class="btn sm" data-act="rot" data-perm="v">회전</button><button class="btn sm" data-act="out" data-perm="v">빼기</button>`:''}<button class="btn sm" data-act="idel" data-perm="d">품목 삭제</button></div>`;
@@ -1381,7 +1384,7 @@ function renderIssues(m){
   if (dirtyItems) bad.push(`품목이 바뀌었습니다 — [자동 배치]를 눌러 다시 배치하세요.`);
   m.door.forEach(i => bad.push(`${nm(i)}: 문 통과 불가`));
   (m.noPal || []).forEach(i => bad.push(`${nm(i)}: 파렛트에 올릴 수 없음 (크기·높이·중량 초과)`));
-  S.items.forEach((it,i) => { if (S.space.H && it.H > S.space.H) bad.push(`${nm(i)}: 높이가 공간보다 큼`); });
+  S.items.forEach((it,i) => { if (S.space.H && it.H > stackH()) bad.push(`${nm(i)}: 높이가 공간보다 큼`); });
   S.pieces.filter(p => p.placed && p.bad).forEach(p => bad.push(`${nm(p.item)}: ${esc(p.bad)}`));
   if (m.un) bad.push(`미배치 ${m.un}개 — 공간 부족이거나 직접 배치가 필요합니다.`);
   if (m.over) bad.push(`총중량 초과 (${fmt(m.wt)} / ${fmt(S.space.kg)} kg)`);
@@ -1406,7 +1409,7 @@ function renderLegend(){
 function renderSpace(){
   const sp = S.space;
   $('sPreset').innerHTML = Object.keys(PRESETS).map(k => `<option value="${esc(k)}"${k===sp.preset?' selected':''}>${esc(k)}</option>`).join('');
-  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||''; $('sGroup').value = sp.group||''; $('sFloor').value = sp.floor||''; $('sBase').checked = !!sp.isBase;
+  $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sBeam').value = sp.beam||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||''; $('sGroup').value = sp.group||''; $('sFloor').value = sp.floor||''; $('sBase').checked = !!sp.isBase;
   $('spaceSum').textContent = `${sp.preset} · ${fmt(sp.L)}×${fmt(sp.W)}×H${fmt(sp.H)}`;
   document.querySelectorAll('#modeSeg .btn').forEach(b => b.classList.toggle('on', b.dataset.mode===sp.mode));
   $('palSet').style.display = sp.mode==='pallet' ? '' : 'none';
@@ -1652,9 +1655,9 @@ function spaceChanged(){ pushHist(); if (MANUAL()) buildPieces(true); else { bui
 $('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset = e.target.value;
   if (p) Object.assign(S.space, p); else { S.space.dW = 0; S.space.dH = 0; S.space.kg = 0; }
   spaceChanged(); };
-[['sL','L'],['sW','W'],['sH','H'],['sKg','kg'],['sDW','dW'],['sDH','dH'],['sTile','tile']].forEach(([id,key]) => $(id).onchange = e => {
+[['sL','L'],['sW','W'],['sH','H'],['sBeam','beam'],['sKg','kg'],['sDW','dW'],['sDH','dH'],['sTile','tile']].forEach(([id,key]) => $(id).onchange = e => {
   S.space[key] = Math.max(0, Number(e.target.value)||0);
-  if (key!=='kg' && key!=='tile' && PRESETS[S.space.preset]) S.space.preset = '직접 입력 (현장·창고)';
+  if (key!=='kg' && key!=='tile' && key!=='beam' && PRESETS[S.space.preset]) S.space.preset = '직접 입력 (현장·창고)';
   spaceChanged(); });
 $('sBase').onchange = e => { if (e.target.checked) S.space.isBase = true; else delete S.space.isBase; renderMeta(); };
 $('sGroup').onchange = e => { S.space.group = e.target.value.trim(); renderFloors(); };
@@ -2123,6 +2126,7 @@ window.V3 = (function(){
     // 바닥 · 천장 · 방향 표시
     marks.push({pos:new THREE.Vector3(Math.min(1.2, L*0.12), 0.01, W - 0.3), text:tr('바닥'), cls:'v3tag floor'});
     marks.push({pos:new THREE.Vector3(L*0.5, H, 0), text:`${tr('천장')} H${fmt(S.space.H)}`, cls:'v3tag ceil'});
+    if (Number(S.space.beam) > 0 && Number(S.space.beam) < S.space.H) marks.push({pos:new THREE.Vector3(L*0.5, S.space.beam*MM, W), text:`${tr('보 아래')} H${fmt(S.space.beam)}`, cls:'v3tag ceil'});
     if (view!=='door' && view!=='back'){
       marks.push({pos:new THREE.Vector3(-0.55, H*0.55, W/2), text:tr('안쪽'), cls:'v3tag inner'});
       if (isCont) marks.push({pos:new THREE.Vector3(L + 0.55, H*0.55, W/2), text:tr('문'), cls:'v3tag door'});
@@ -2214,7 +2218,7 @@ window.V3 = (function(){
         ['혼적/회전', `${it.mix} / ${it.rot}`],
         ['취급주의', `<span class="no-i18n">${esc(it.care || '-')}</span>`],
         ['위치', p.placed ? `x ${fmt(p.x)} · y ${fmt(p.y)}` : '미배치'],
-        ['상단높이', `${fmt(p.z + p.h)} / ${fmt(S.space.H)}`],
+        ['상단높이', `${fmt(p.z + p.h)} / ${fmt(Math.min(stackH(), S.space.H || 1e9))}`],
         ['상태', (p.bad ? `<b style="color:#B3261E">${esc(p.bad)}</b>` : (p.placed ? '정상' : '미배치')) + (p.pin ? ' · 고정' : '')]
       ];
       co.innerHTML = `<div class="ch" title="${esc(tr('끌어서 옮기기 · 두 번 누르면 원래 위치'))}"><span class="no-i18n">${p.item+1}. ${esc(it.name)}</span><button type="button" data-cclose aria-label="닫기">×</button></div><table><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
@@ -2399,7 +2403,7 @@ async function saveFloor(quiet){
   if (!curFloor) return;
   if (curFloor.locked && !quiet) return roMsg();
   const now = new Date().toISOString();
-  const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site};
+  const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, beam:Number(S.space.beam) || 0, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site};
   const body = {space:sp, fixed:S.fixed, axes:S.space.axes || {}, use:curFloor.use, status:curFloor.status, updated_by:USER || null, updated_at:now};
   const {error} = await sb.from('space_floor').update(body).eq('id', curFloor.id);
   if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
@@ -2549,7 +2553,7 @@ $('modalBox').addEventListener('click', async e => {
   if (e.target.id!=='baseApply') return;
   const {data:r} = await sb.from('space_floor').select('*').eq('id', e.target.dataset.base).single(); if (!r) return;
   pushHist();
-  Object.assign(S.space, {L:r.space.L, W:r.space.W, H:r.space.H, tile:r.space.tile || 0, axes:r.axes || {}, baseAt:r.updated_at, baseStatus:r.status});
+  Object.assign(S.space, {L:r.space.L, W:r.space.W, H:r.space.H, beam:r.space.beam || 0, tile:r.space.tile || 0, axes:r.axes || {}, baseAt:r.updated_at, baseStatus:r.status});
   S.fixed = (r.fixed || []).map(o => ({...o})).concat(S.fixed.filter(f => f.local));
   closeModal(); fullRender(); flash('새 건물 기준을 적용했습니다');
 });
