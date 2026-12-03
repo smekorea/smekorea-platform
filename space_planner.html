@@ -866,7 +866,7 @@ function glassTex(c1, c2, n){
 const glassN = (f, len) => f && f.ws ? Math.max(1, Number(f.ws.n) || 1) : Math.max(1, Math.round(len / 1000));
 const GLASS_C2 = '#F2FAFF';
 // 기본 템플릿 — DB(space_element)가 비었거나 못 읽을 때도 씀. 치수 mm: L 가로(폭), D 깊이(창호는 벽 두께), H 높이(0=천장까지), sill 창턱
-const EL_CATS = ['창문','문','자동문','셔터·대형문','계단·승강','기둥·벽체','기타'];
+const EL_CATS = ['창문','문','자동문','셔터·대형문','계단·승강','기둥·벽체','기타','마당'];
 const EL_DEF = (() => {
   const W = (n, op, glass, dir) => ({n, op, glass:glass !== false, dir:dir || 'h'});
   const R = [];
@@ -921,6 +921,10 @@ const EL_DEF = (() => {
   a('기타', '덕트 (천장까지)', {kind:'고정물', L:600, D:600, H:0});
   a('기타', '도크 레벨러 (하역장)', {kind:'고정물', L:2000, D:2500, H:50, color:'#565C64'});
   a('기타', '난간', {kind:'고정물', L:3000, D:50, H:1100, color:'#565C64'});
+  a('마당', '주차칸 2,500×5,000', {kind:'고정물', L:2500, D:5000, H:10, sym:'park', color:'#FFFFFF'});
+  a('마당', '주차칸 (트럭) 3,500×10,000', {kind:'고정물', L:3500, D:10000, H:10, sym:'park', color:'#FFFFFF'});
+  a('마당', '차선 (흰 선)', {kind:'고정물', L:5000, D:120, H:10, color:'#FFFFFF'});
+  a('마당', '경비실 2,500×3,000', {kind:'고정물', L:2500, D:3000, H:2600, color:'#3A3D42'});
   return R;
 })();
 // 평면 창호 기호: 짝 나눔 선, 여닫이 문은 안쪽으로 열리는 호, 미닫이는 겹친 선
@@ -995,7 +999,12 @@ function elSvg(p, big){
   return s + '</svg>';
 }
 // 평면 기호: 계단 = 디딤판 선 + 오름 화살표, 승강기 = X
+// 주차칸: 양 긴 변 + 안쪽 짧은 변(흰 선 120mm), 들어오는 쪽(긴 변 기준 시작 쪽)은 열림
+function parkStrips(o){ const t = 120, along = o.wy >= o.lx;
+  return along ? [{x:o.x, y:o.y, lx:t, wy:o.wy}, {x:o.x + o.lx - t, y:o.y, lx:t, wy:o.wy}, {x:o.x, y:o.y + o.wy - t, lx:o.lx, wy:t}]
+               : [{x:o.x, y:o.y, lx:o.lx, wy:t}, {x:o.x, y:o.y + o.wy - t, lx:o.lx, wy:t}, {x:o.x + o.lx - t, y:o.y, lx:t, wy:o.wy}]; }
 function elSym(sym, x, y, lx, wy, sw){
+  if (sym==='park') return parkStrips({x, y, lx, wy}).map(q => `<rect x="${q.x}" y="${q.y}" width="${q.lx}" height="${q.wy}" fill="#2A2E34"/>`).join('');
   if (sym==='stair'){
     const along = wy >= lx, len = along ? wy : lx; let s = '';
     for (let d = 280; d < len; d += 280) s += along ? `<line x1="${x}" y1="${y + d}" x2="${x + lx}" y2="${y + d}" stroke="#565C64" stroke-width="${sw*0.6}"/>` : `<line x1="${x + d}" y1="${y}" x2="${x + d}" y2="${y + wy}" stroke="#565C64" stroke-width="${sw*0.6}"/>`;
@@ -3340,7 +3349,7 @@ window.V3 = (function(){
     // 외벽(2026-12-03): 회청색 — 카메라 반대편 벽은 진하게, 카메라 쪽 벽은 옅게(안이 가려지지 않게), 진하기 3단계
     walls = [];
     [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]].forEach(([a, b, x, y, z, v, n]) => {
-      const m = plane(a, b, x, y, z, new THREE.MeshBasicMaterial({color:0x5F7896, transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false}), v);
+      const m = plane(a, b, x, y, z, new THREE.MeshBasicMaterial({color:S.space.yard ? 0x8B95A5 : 0x3A3D42, transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false}), v);
       walls.push({m, n:new THREE.Vector3(...n), c:new THREE.Vector3(x, y, z)}); });
     wallShade();
     // 문 (컨테이너)
@@ -3380,6 +3389,13 @@ window.V3 = (function(){
       }
       const hgt = f.kind==='방' || f.kind==='벽' ? (Number(f.oh) > 0 ? Math.min(H, Number(f.oh)*MM) : H) : f.kind==='기둥' ? H : f.kind==='설비' ? H*0.6 : f.kind==='고정물' ? (f.oh===0 ? H : Math.min(H, (Number(f.oh) || 1800)*MM)) : 0.012;
       const s = sel && sel.kind==='f' && sel.id===f.id;
+      if (f.sym==='park'){   // 주차칸: 바닥 흰 선
+        const pm = mat(s ? 0xF2B705 : f.color ? parseInt(f.color.slice(1), 16) : 0xFFFFFF);
+        for (const q of parkStrips(f)) addBox(q.x*MM, 0, q.y*MM, q.lx*MM, 0.012, q.wy*MM, pm, s ? edgeSel : null, {kind:'f', id:f.id});
+        plane(f.lx*MM, f.wy*MM, (f.x + f.lx/2)*MM, 0.003, (f.y + f.wy/2)*MM, new THREE.MeshBasicMaterial({color:s ? 0xF2B705 : 0x8B95A5, transparent:true, opacity:s ? 0.25 : 0.08, depthWrite:false, side:THREE.DoubleSide}));
+        anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, 0.02, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
+        continue;
+      }
       if (isPartition(f)){   // 파티션: 판넬 벽만, 위는 뚫림 + 바닥 영역 옅게 + 출입구 앞 비움
         const pm = s ? mat(0xF2B705, {transparent:true, opacity:0.75}) : mat(f.color ? parseInt(f.color.slice(1), 16) : 0xC9D1DC, {transparent:true, opacity:0.62});
         for (const q of roomSegs(f, S.space.L, S.space.W)) addBox(q.x*MM, 0, q.y*MM, q.lx*MM, hgt, q.wy*MM, pm, s ? edgeSel : edgeN, {kind:'f', id:f.id});
@@ -4064,6 +4080,11 @@ function bldRender(){
   for (const L of bldR.labels){ const v = L.p.clone().project(cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
     const d = document.createElement('div'); d.className = 'lb' + (L.b ? ' b' : ''); if (L.id) d.dataset.blf = L.id; d.textContent = L.t; d.style.left = ((v.x + 1)/2*w) + 'px'; d.style.top = ((1 - v.y)/2*h) + 'px'; box.appendChild(d); }
 }
+// 외벽 판넬 텍스처: 진회색 바탕 + 300mm마다 가는 가로줄
+const PANEL_TEX = {};
+function panelTex(h){ const k = Math.round(h); if (PANEL_TEX[k]) return PANEL_TEX[k]; const cv = document.createElement('canvas'); cv.width = 8; cv.height = 32; const g = cv.getContext('2d');
+  g.fillStyle = '#3A3D43'; g.fillRect(0, 0, 8, 32); g.fillStyle = '#2A2C31'; g.fillRect(0, 0, 8, 3); g.fillStyle = '#45484F'; g.fillRect(0, 3, 8, 2);
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, Math.max(1, h / 300)); PANEL_TEX[k] = t; return t; }
 function bldStack(){
   // 동마다 층을 아래부터 쌓아 바닥 높이 계산
   const out = [], bl = [...new Set(FLOORS.map(f => f.bldg))];
@@ -4097,8 +4118,23 @@ function bldDraw(fit){
     if (bldHide.has(f.id)) continue;
     const sp = f.space || {}, ox = Number(sp.ox) || 0, oy = Number(sp.oy) || 0, L = sp.L || 0, Wd = sp.W || 0, H = sp.H || 4000;
     const zz = z + (f.floor - 1) * gap, c = hx(BCOL[0]);
+    if (sp.yard){   // 마당(2026-12-03): 아스팔트 바닥 + 주차선·경비실 등
+      box(ox, oy, -40, L, Wd, 40, 0x4A4E55, 1, null);
+      for (const o of (f.fixed || [])){
+        if (o.sym==='park'){ for (const q of parkStrips(o)) box(ox + q.x, oy + q.y, 0, q.lx, q.wy, 10, o.color ? hx(o.color) : 0xFFFFFF, 1, null); }
+        else if (o.kind==='고정물' && Number(o.oh) > 0 && Number(o.oh) <= 20) box(ox + o.x, oy + o.y, 0, o.lx, o.wy, 10, o.color ? hx(o.color) : 0xFFFFFF, 1, null);
+        else if (o.kind!=='창문' && o.kind!=='문' && o.kind!=='셔터' && o.kind!=='통로') box(ox + o.x, oy + o.y, 0, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : 2600, o.color ? hx(o.color) : 0x3A3D42, 0.95, 0x1E2023);
+      }
+      bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, 3, (oy + Wd/2)*M), t:f.bldg, id:f.id});
+      maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); continue;
+    }
     box(ox, oy, zz, L, Wd, SLAB, 0xD3D9E1, 1, 0x8B95A5);
-    box(ox, oy, zz + SLAB, L, Wd, H - SLAB, c, 0.10, c);
+    {   // 외벽: 검은 계열 가로줄 판넬(2026-12-03 상무님 — 실제 외관) + 모서리 빨간 테두리
+      const wm = new THREE.MeshLambertMaterial({color:0xffffff, map:panelTex(H - SLAB), transparent:true, opacity:showIn ? 0.32 : 0.9, depthWrite:!showIn});
+      const geo = new THREE.BoxGeometry(L*M, (H - SLAB)*M, Wd*M), wmesh = new THREE.Mesh(geo, wm); wmesh.position.set((ox + L/2)*M, (zz + SLAB + (H - SLAB)/2)*M, (oy + Wd/2)*M); g.add(wmesh);
+      const we = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x1E2023})); we.position.copy(wmesh.position); g.add(we);
+      const T = 140; [[ox - 20, oy - 20], [ox + L - T + 20, oy - 20], [ox - 20, oy + Wd - T + 20], [ox + L - T + 20, oy + Wd - T + 20]].forEach(([x, y]) => box(x, y, zz, T, T, H, 0xD7281E, 1, null));
+    }
     const cur = $('bldCur').checked && CURS[f.id];
     if (cur){   // 현황 배치: 놓인 짐(설비는 설비 사양 색, 물품은 분류 색)
       const its = cur.items || [];
@@ -4125,6 +4161,7 @@ function bldDraw(fit){
     // 지붕: 맨 위층 위
     const t = top[f.bldg];
     if (!(t && t.f.id===f.id) && !covered(f)) box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
+    if (!covered(f)){ const T = 160; box(ox - 30, oy - 30, zz + H, L + 60, T, 220, 0xD7281E, 1, null); box(ox - 30, oy + Wd - T + 30, zz + H, L + 60, T, 220, 0xD7281E, 1, null); box(ox - 30, oy - 30, zz + H, T, Wd + 60, 220, 0xD7281E, 1, null); box(ox + L - T + 30, oy - 30, zz + H, T, Wd + 60, 220, 0xD7281E, 1, null); }   // 지붕 끝 빨간 테두리
     if (t && t.f.id===f.id){
       box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
       const ridge = Number(sp.ridge) || 0;
