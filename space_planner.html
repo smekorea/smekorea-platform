@@ -85,6 +85,17 @@ body:not(.app-line) #linePane{display:none!important}
 .cmptbl td:first-child,.cmptbl th:first-child{text-align:left}
 .bldwrap{position:fixed;inset:0;background:rgba(17,24,39,.45);z-index:60;display:none}
 .bldwrap.on{display:block}
+/* 건물 전체 = 탭 화면(2026-12-03) */
+body.app-bld .bldwrap{position:static;display:block;background:none;margin-top:10px;z-index:auto}
+body:not(.app-bld) .bldwrap{display:none!important}
+body.app-bld .bldbox{position:relative;inset:auto;height:clamp(600px,calc(100vh - 170px),980px)}
+body.app-bld .bldbox.fs{position:fixed;inset:0;z-index:70;height:auto}
+body.app-bld #bldClose{display:none}
+body.app-bld .planbar,body.app-bld #kpis,body.app-bld #alertBox,body.app-bld .main,body.app-bld #fullBox,body.app-bld #floorBar,body.app-bld .foot-note{display:none!important}
+#bldView .v3pan{position:absolute;z-index:3;margin:0;accent-color:var(--point);opacity:.55}
+#bldView .v3pan:hover{opacity:1}
+#bldPanX{left:12px;right:42px;bottom:4px;width:auto;height:16px}
+#bldPanY{right:4px;top:12px;bottom:42px;width:16px;height:auto;writing-mode:vertical-lr;direction:rtl}
 .bldbox{position:absolute;inset:24px;background:#fff;border:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) 270px}
 #bldView{position:relative;background:#F3F5F8;overflow:hidden}
 #bldView .lb{position:absolute;transform:translate(-50%,-50%);font-size:11.5px;font-weight:700;padding:1px 6px;background:#fff;border:1px solid #98A0AB;color:#1E2225;white-space:nowrap;cursor:pointer}
@@ -543,11 +554,12 @@ body.el-armed #svg{cursor:crosshair}
     </aside>
   </div>
 
-  <div class="bldwrap" id="bldWrap"><div class="bldbox">
-    <div id="bldView"></div>
+  <div class="bldwrap" id="bldWrap"><div class="bldbox" id="bldBox">
+    <div id="bldView"><input type="range" class="v3pan" id="bldPanX" min="-1000" max="1000" value="0" title="좌우로 이동 (방향키 ←→)"><input type="range" class="v3pan" id="bldPanY" min="-1000" max="1000" value="0" title="앞뒤로 이동 (방향키 ↑↓)"></div>
     <div class="bldside">
       <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px;color:var(--point)">건물 전체</b><button class="btn sm" id="bldClose" data-perm="v">닫기</button></div>
-      <p class="note" style="margin-top:4px">층 이름을 누르면 그 층으로 갑니다(사내 배치에서 열면 현황, 기준정보에서 열면 건물 기준). 끌기로 회전, 휠로 확대.</p>
+      <p class="note" style="margin-top:4px">층 이름을 누르면 그 층으로 갑니다(사내 배치에서 오면 현황, 기준정보에서 오면 건물 기준). 끌기: 회전 · 휠: 확대 · 오른쪽 끌기·막대·방향키: 이동.</p>
+      <div class="btns" style="margin-top:4px"><button class="btn sm" id="bldFs" data-perm="v" title="화면 전체로 — 다시 누르거나 Esc로 원래대로">전체화면</button></div>
       <h4>층 표시</h4><div id="bldFloors"></div>
       <h4>보기</h4>
       <label class="fl">층 펼치기 <input type="range" id="bldGap" min="0" max="8000" step="500" value="0" style="flex:1"></label>
@@ -2523,6 +2535,7 @@ function delFixed(){
 document.addEventListener('keydown', e => {
   if (e.key==='Escape'){ if (elArmed){ elArmed = null; document.body.classList.remove('el-armed'); renderElBar(); flash('붙이기를 취소했습니다'); return; } closeModal(); if ($('drawCol').classList.contains('fs')){ setDrawFs(false); return; } if (multi.size){ multi.clear(); renderAll(); } return; }
   if (e.target.matches('input,textarea,select')) return;
+  if (APP==='bld') return;   // 건물 전체 화면에서는 배치 단축키를 쓰지 않음
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='z'){ e.preventDefault(); if (e.shiftKey) redo(); else undo(); return; }
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='y'){ e.preventDefault(); redo(); return; }
   if ((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='d'){ if ($('shpEd').classList.contains('on') || $('modal').classList.contains('on')) return; e.preventDefault(); dupSel(); return; }
@@ -3751,7 +3764,7 @@ async function loadEquip(){ const {data} = await sb.from('space_equip').select('
 let containerKeep = null, baseSub = 'floor';
 const BASE_APPS = ['floor', 'equip', 'line', 'rack'];
 function setAppClass(a){
-  ['floor','equip','line','rack','review','container'].forEach(k => document.body.classList.toggle('app-' + k, a===k));
+  ['floor','equip','line','rack','review','container','bld'].forEach(k => document.body.classList.toggle('app-' + k, a===k));
   document.body.classList.toggle('app-base', BASE_APPS.includes(a));
   document.querySelectorAll('#appTabs [data-app]').forEach(b => b.classList.toggle('on', b.dataset.app===(BASE_APPS.includes(a) ? 'base' : a)));
   document.querySelectorAll('#baseTabs [data-base]').forEach(b => b.classList.toggle('on', b.dataset.base===a));
@@ -3759,11 +3772,14 @@ function setAppClass(a){
   if (a!=='floor'){ elArmed = null; document.body.classList.remove('el-armed'); }
   if (a==='floor') loadEls().then(renderElBar).catch(() => {}); else if ($('elBar')) $('elBar').innerHTML = '';
 }
+let floorKeep = null;   // 건물 기준 → 건물 전체로 갈 때 고치던 내용(저장 전) 보관, 돌아오면 그대로
 async function switchApp(a){
-  if (a==='bld'){ openBld('tab'); return; }
   if (a==='base') a = baseSub;
   if (a===APP) return;
-  if (APP==='floor' && hist.length && !confirm('저장하지 않은 건물 기준 변경이 있습니다. 탭을 옮길까요?')) return;
+  const prev = APP;
+  if (APP==='floor' && a!=='bld' && hist.length && !confirm('저장하지 않은 건물 기준 변경이 있습니다. 탭을 옮길까요?')) return;
+  if (APP==='floor') floorKeep = a==='bld' ? {S, hist, sel, fid:curFloor && curFloor.id} : null;
+  if (APP==='bld') $('bldBox').classList.remove('fs');
   if (APP==='review') reviewKeep = {S, savedId, savedInfo, hist, sel};
   if (APP==='container') containerKeep = {S, savedId, savedInfo, hist, sel};
   APP = a; if (BASE_APPS.includes(a)) baseSub = a; setAppClass(a);
@@ -3776,7 +3792,8 @@ async function switchApp(a){
   if (a==='review'){ if (reviewKeep){ ({S, savedId, savedInfo, hist, sel} = reviewKeep); fullRender(); renderLayBar(); } else await layInit(); }
   if (a==='line'){ await loadEquip(); await loadLines(); renderLines(); }
   if (a==='rack'){ await loadRacks(); renderRacks(); if (!rkCur && RACKS.length) rkPick(RACKS[0].id); else rkForm(); }
-  if (a==='floor'){ await loadFloors(); openFloor(curFloor ? curFloor.id : (FLOORS[0] || {}).id); }
+  if (a==='floor'){ if (floorKeep && curFloor && floorKeep.fid===curFloor.id){ ({S, hist, sel} = floorKeep); floorKeep = null; renderFloorBar(); fullRender(); } else { floorKeep = null; await loadFloors(); openFloor(curFloor ? curFloor.id : (FLOORS[0] || {}).id); } }
+  if (a==='bld') await openBld(BASE_APPS.includes(prev) ? 'floor' : prev==='bld' ? bldFrom : 'review');
   if (a==='equip'){ await loadEquip(); renderEquip(); if (!eqCur && EQUIP.length) eqEdit(EQUIP[0]); else if (eqCur) eqEdit(eqCur); eqPrev(); }
   if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply(document.body);
 }
@@ -4071,7 +4088,7 @@ function bldInit(){
   const cam = new THREE.PerspectiveCamera(32, 1, 0.1, 600), grp = new THREE.Group(); sc.add(grp);
   const ctl = new THREE.OrbitControls(cam, r.domElement); ctl.maxPolarAngle = Math.PI/2;
   bldR = {box, r, sc, cam, grp, ctl, labels:[]};
-  ctl.addEventListener('change', bldRender);
+  ctl.addEventListener('change', bldRender); ctl.addEventListener('change', () => bldPanSync());
   new ResizeObserver(() => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); bldRender(); }).observe(box);
   box.addEventListener('click', e => { const l = e.target.closest('[data-blf]'); if (l) bldGoFloor(l.dataset.blf); });
 }
@@ -4193,7 +4210,7 @@ function bldView(v){
   if (v==='se') cam.position.set(cx + R*1.0, R*0.75, cy + R*1.05);
   if (v==='nw') cam.position.set(cx - R*1.0, R*0.75, cy - R*0.95);
   if (v==='top') cam.position.set(cx, R*1.7, cy + 0.01);
-  ctl.target.set(cx, 3, cy); ctl.update(); bldRender();
+  ctl.target.set(cx, 3, cy); bldPanHome = ctl.target.clone(); ctl.update(); bldRender();
 }
 async function bldGoFloor(fid){
   $('bldWrap').classList.remove('on');
@@ -4216,10 +4233,25 @@ async function loadCurs(){
 async function openBld(from){
   bldFrom = from; await loadFloors(); try { await loadEquip(); await loadCurs(); } catch(e) {}
   // 건물 기준에서 열면 지금 고치고 있는(저장 전) 층 내용으로 그림
-  if (APP==='floor' && curFloor && S && S.space){ const r = FLOORS.find(q => q.id===curFloor.id); if (r){ r.fixed = JSON.parse(JSON.stringify(S.fixed || [])); r.space = {...(r.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, beam:Number(S.space.beam) || 0}; } }
-  $('bldWrap').classList.add('on'); bldSide(); setTimeout(() => bldDraw(true), 30);
+  const fk = floorKeep && floorKeep.S; if (fk && fk.space){ const r = FLOORS.find(q => q.id===floorKeep.fid); if (r){ r.fixed = JSON.parse(JSON.stringify(fk.fixed || [])); r.space = {...(r.space || {}), L:fk.space.L, W:fk.space.W, H:fk.space.H, beam:Number(fk.space.beam) || 0, ...(fk.space.ext ? {ext:fk.space.ext} : {})}; } }
+  bldSide(); setTimeout(() => bldDraw(true), 30);
 }
-$('fbBld').onclick = () => openBld('floor');
+$('fbBld').onclick = () => switchApp('bld');
+$('bldFs').onclick = () => { const b = $('bldBox'); b.classList.toggle('fs'); $('bldFs').textContent = tr(b.classList.contains('fs') ? '원래대로' : '전체화면'); };
+// 건물 전체 이동 막대·방향키 (화면 기준 오른쪽·안쪽을 바닥에 눕혀 이동)
+let bldPanHome = null, bldPanBusy = false;
+function bldAxes(){ const f = new THREE.Vector3(); bldR.cam.getWorldDirection(f); f.y = 0; if (f.lengthSq() < 1e-6) f.set(-bldR.cam.up.x, 0, -bldR.cam.up.z).negate(); f.normalize(); return {r:new THREE.Vector3(-f.z, 0, f.x), f}; }
+function bldPanBy(dr, df){ if (!bldR) return; const {r, f} = bldAxes(), d = r.multiplyScalar(dr).add(f.multiplyScalar(df)); bldR.cam.position.add(d); bldR.ctl.target.add(d); bldR.ctl.update(); }
+function bldPanSync(){ if (!bldR || bldPanBusy) return; if (!bldPanHome) bldPanHome = bldR.ctl.target.clone(); const {r, f} = bldAxes(), d = bldR.ctl.target.clone().sub(bldPanHome), sp = Math.max(10, bldR.R || 60); $('bldPanX').value = Math.round(Math.max(-1, Math.min(1, d.dot(r)/sp))*1000); $('bldPanY').value = Math.round(Math.max(-1, Math.min(1, d.dot(f)/sp))*1000); }
+function bldPanTo(){ if (!bldR) return; if (!bldPanHome) bldPanHome = bldR.ctl.target.clone(); const {r, f} = bldAxes(), sp = Math.max(10, bldR.R || 60), d = bldR.ctl.target.clone().sub(bldPanHome); bldPanBusy = true; bldPanBy(Number($('bldPanX').value)/1000*sp - d.dot(r), Number($('bldPanY').value)/1000*sp - d.dot(f)); bldPanBusy = false; }
+$('bldPanX').addEventListener('input', bldPanTo); $('bldPanY').addEventListener('input', bldPanTo);
+['pointerdown', 'wheel'].forEach(t => $('bldPanX').addEventListener(t, e => e.stopPropagation())); ['pointerdown', 'wheel'].forEach(t => $('bldPanY').addEventListener(t, e => e.stopPropagation()));
+document.addEventListener('keydown', e => {
+  if (APP!=='bld' || !bldR || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName || '') || $('modal').classList.contains('on')) return;
+  if (e.key==='Escape' && $('bldBox').classList.contains('fs')){ $('bldFs').click(); return; }
+  if (!e.key.startsWith('Arrow')) return; e.preventDefault(); const st = Math.max(10, bldR.R || 60) * (e.shiftKey ? 0.15 : 0.05);
+  if (e.key==='ArrowLeft') bldPanBy(-st, 0); if (e.key==='ArrowRight') bldPanBy(st, 0); if (e.key==='ArrowUp') bldPanBy(0, st); if (e.key==='ArrowDown') bldPanBy(0, -st);
+});
 $('bldClose').onclick = () => $('bldWrap').classList.remove('on');
 $('bldCur').onchange = () => bldDraw(false);
 $('bldFloors').addEventListener('click', e => { const t = e.target.closest('[data-blf2]'); if (t){ e.preventDefault(); bldGoFloor(t.dataset.blf2); } });
