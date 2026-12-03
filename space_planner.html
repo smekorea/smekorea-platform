@@ -378,6 +378,7 @@ body.el-armed #svg{cursor:crosshair}
     <span class="meta" id="fbMeta"></span>
     <div class="btns">
       <button class="btn" id="fbNewFloor" data-perm="c">동·층 추가</button>
+      <button class="btn" id="fbExt" data-perm="u" title="이 동의 외벽 색·테두리·판넬 줄">외벽 설정</button>
       <button class="btn" id="fbBld" data-perm="v">건물 전체</button>
       <button class="btn" id="fbLog" data-perm="v">변경 이력</button>
       <button class="btn pri" id="fbSave" data-perm="u">저장</button>
@@ -551,6 +552,7 @@ body.el-armed #svg{cursor:crosshair}
       <h4>보기</h4>
       <label class="fl">층 펼치기 <input type="range" id="bldGap" min="0" max="8000" step="500" value="0" style="flex:1"></label>
       <label class="fl"><input type="checkbox" id="bldIn" checked> 기둥·창호 보기</label>
+      <label class="fl">외벽 진하기 <input type="range" id="bldWallOp" min="0.05" max="1" step="0.05" value="0.32" style="flex:1"> <span class="note" id="bldWallOpV">32%</span></label>
       <label class="fl"><input type="checkbox" id="bldCur" checked> 현황 배치(물품·설비) 보기</label>
       <div class="btns" style="margin-top:6px"><button class="btn sm" data-bv="se" data-perm="v">남서쪽</button><button class="btn sm" data-bv="nw" data-perm="v">북동쪽</button><button class="btn sm" data-bv="top" data-perm="v">위</button></div>
       <h4>동 위치 (건물 왼쪽 위 모서리 기준, mm)</h4><div id="bldPos"></div>
@@ -3349,7 +3351,7 @@ window.V3 = (function(){
     // 외벽(2026-12-03): 회청색 — 카메라 반대편 벽은 진하게, 카메라 쪽 벽은 옅게(안이 가려지지 않게), 진하기 3단계
     walls = [];
     [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]].forEach(([a, b, x, y, z, v, n]) => {
-      const m = plane(a, b, x, y, z, new THREE.MeshBasicMaterial({color:S.space.yard ? 0x8B95A5 : 0x3A3D42, transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false}), v);
+      const m = plane(a, b, x, y, z, new THREE.MeshBasicMaterial({color:S.space.yard ? 0x8B95A5 : hx(extOf(S.space).wall), transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false}), v);
       walls.push({m, n:new THREE.Vector3(...n), c:new THREE.Vector3(x, y, z)}); });
     wallShade();
     // 문 (컨테이너)
@@ -4082,9 +4084,14 @@ function bldRender(){
 }
 // 외벽 판넬 텍스처: 진회색 바탕 + 300mm마다 가는 가로줄
 const PANEL_TEX = {};
-function panelTex(h){ const k = Math.round(h); if (PANEL_TEX[k]) return PANEL_TEX[k]; const cv = document.createElement('canvas'); cv.width = 8; cv.height = 32; const g = cv.getContext('2d');
-  g.fillStyle = '#3A3D43'; g.fillRect(0, 0, 8, 32); g.fillStyle = '#2A2C31'; g.fillRect(0, 0, 8, 3); g.fillStyle = '#45484F'; g.fillRect(0, 3, 8, 2);
-  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, Math.max(1, h / 300)); PANEL_TEX[k] = t; return t; }
+// 외벽 설정(동별, space.ext): 외벽 색·테두리 색·모서리/지붕 끝/층 경계 띠·판넬 줄(간격)
+const EXT_DEF = {wall:'#2E3035', trim:'#D7281E', corner:true, roof:true, band:false, stripe:true, sp:300};
+const extOf = sp => ({...EXT_DEF, ...((sp && sp.ext) || {})});
+function shadeHex(hex, k){ const n = parseInt(String(hex).slice(1), 16) || 0, f = c => Math.max(0, Math.min(255, Math.round(c * k))); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(c => f(c).toString(16).padStart(2, '0')).join(''); }
+function panelTex(h, col, stripe, sp){ col = col || EXT_DEF.wall; sp = Math.max(50, Number(sp) || 300); const k = `${Math.round(h)}|${col}|${stripe ? 1 : 0}|${sp}`; if (PANEL_TEX[k]) return PANEL_TEX[k];
+  const cv = document.createElement('canvas'); cv.width = 8; cv.height = 32; const g = cv.getContext('2d');
+  g.fillStyle = col; g.fillRect(0, 0, 8, 32); if (stripe !== false){ g.fillStyle = shadeHex(col, 0.72); g.fillRect(0, 0, 8, 3); g.fillStyle = shadeHex(col, 1.22); g.fillRect(0, 3, 8, 2); }
+  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1, Math.max(1, h / sp)); PANEL_TEX[k] = t; return t; }
 function bldStack(){
   // 동마다 층을 아래부터 쌓아 바닥 높이 계산
   const out = [], bl = [...new Set(FLOORS.map(f => f.bldg))];
@@ -4129,11 +4136,14 @@ function bldDraw(fit){
       maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); continue;
     }
     box(ox, oy, zz, L, Wd, SLAB, 0xD3D9E1, 1, 0x8B95A5);
-    {   // 외벽: 검은 계열 가로줄 판넬(2026-12-03 상무님 — 실제 외관) + 모서리 빨간 테두리
-      const wm = new THREE.MeshLambertMaterial({color:0xffffff, map:panelTex(H - SLAB), transparent:true, opacity:showIn ? 0.32 : 0.9, depthWrite:!showIn});
+    const ext = extOf(sp), trim = hx(ext.trim || EXT_DEF.trim);
+    {   // 외벽: 동별 외벽 설정(기본 검은 계열 가로줄 판넬 + 모서리 빨간 테두리) — 진하기는 건물 전체 [외벽 진하기]
+      const wop = showIn ? (Number($('bldWallOp').value) || 0.32) : Math.max(0.9, Number($('bldWallOp').value) || 0.9);
+      const wm = new THREE.MeshLambertMaterial({color:0xffffff, map:panelTex(H - SLAB, ext.wall, ext.stripe, ext.sp), transparent:wop < 1, opacity:wop, depthWrite:wop >= 0.95});
       const geo = new THREE.BoxGeometry(L*M, (H - SLAB)*M, Wd*M), wmesh = new THREE.Mesh(geo, wm); wmesh.position.set((ox + L/2)*M, (zz + SLAB + (H - SLAB)/2)*M, (oy + Wd/2)*M); g.add(wmesh);
       const we = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x1E2023})); we.position.copy(wmesh.position); g.add(we);
-      const T = 140; [[ox - 20, oy - 20], [ox + L - T + 20, oy - 20], [ox - 20, oy + Wd - T + 20], [ox + L - T + 20, oy + Wd - T + 20]].forEach(([x, y]) => box(x, y, zz, T, T, H, 0xD7281E, 1, null));
+      const T = 140; if (ext.corner) [[ox - 20, oy - 20], [ox + L - T + 20, oy - 20], [ox - 20, oy + Wd - T + 20], [ox + L - T + 20, oy + Wd - T + 20]].forEach(([x, y]) => box(x, y, zz, T, T, H, trim, 1, null));
+      if (ext.band && f.floor > 1){ const B = 120; box(ox - 25, oy - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy + Wd - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); box(ox + L - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); }   // 층 경계 띠
     }
     const cur = $('bldCur').checked && CURS[f.id];
     if (cur){   // 현황 배치: 놓인 짐(설비는 설비 사양 색, 물품은 분류 색)
@@ -4161,7 +4171,7 @@ function bldDraw(fit){
     // 지붕: 맨 위층 위
     const t = top[f.bldg];
     if (!(t && t.f.id===f.id) && !covered(f)) box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
-    if (!covered(f)){ const T = 160; box(ox - 30, oy - 30, zz + H, L + 60, T, 220, 0xD7281E, 1, null); box(ox - 30, oy + Wd - T + 30, zz + H, L + 60, T, 220, 0xD7281E, 1, null); box(ox - 30, oy - 30, zz + H, T, Wd + 60, 220, 0xD7281E, 1, null); box(ox + L - T + 30, oy - 30, zz + H, T, Wd + 60, 220, 0xD7281E, 1, null); }   // 지붕 끝 빨간 테두리
+    if (!covered(f) && extOf(sp).roof){ const T = 160, tr0 = hx(extOf(sp).trim); box(ox - 30, oy - 30, zz + H, L + 60, T, 220, tr0, 1, null); box(ox - 30, oy + Wd - T + 30, zz + H, L + 60, T, 220, tr0, 1, null); box(ox - 30, oy - 30, zz + H, T, Wd + 60, 220, tr0, 1, null); box(ox + L - T + 30, oy - 30, zz + H, T, Wd + 60, 220, tr0, 1, null); }   // 지붕 끝 테두리
     if (t && t.f.id===f.id){
       box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
       const ridge = Number(sp.ridge) || 0;
@@ -4215,6 +4225,9 @@ $('bldCur').onchange = () => bldDraw(false);
 $('bldFloors').addEventListener('click', e => { const t = e.target.closest('[data-blf2]'); if (t){ e.preventDefault(); bldGoFloor(t.dataset.blf2); } });
 $('bldFloors').addEventListener('change', e => { const id = e.target.dataset.blh; if (!id) return; if (e.target.checked) bldHide.delete(id); else bldHide.add(id); bldDraw(false); });
 $('bldGap').oninput = () => bldDraw(false); $('bldIn').onchange = () => bldDraw(false);
+try { const v = localStorage.getItem('spaceplan_bldwallop'); if (v) $('bldWallOp').value = v; } catch(e) {}
+$('bldWallOpV').textContent = Math.round(Number($('bldWallOp').value) * 100) + '%';
+$('bldWallOp').oninput = () => { $('bldWallOpV').textContent = Math.round(Number($('bldWallOp').value) * 100) + '%'; try { localStorage.setItem('spaceplan_bldwallop', $('bldWallOp').value); } catch(e) {} bldDraw(false); };
 document.querySelectorAll('[data-bv]').forEach(b => b.onclick = () => bldView(b.dataset.bv));
 $('bldPos').addEventListener('change', e => {
   const b = e.target.dataset.box || e.target.dataset.boy; if (!b) return; const k = e.target.dataset.box ? 'ox' : 'oy', v = Number(e.target.value) || 0;
@@ -4767,6 +4780,33 @@ document.addEventListener('click', e => {
 }, true);
 document.addEventListener('keydown', e => { if (e.key==='Escape' && $('cpPop') && $('cpPop').classList.contains('on')){ cpClose(); e.stopPropagation(); } }, true);
 window.addEventListener('scroll', e => { if (cpTarget && !(e.target && e.target.closest && e.target.closest('#cpPop'))) cpClose(); }, true);
+// 외벽 설정(건물 기준 [외벽 설정]) — 기본은 이 동 전체 층에 바로 저장
+$('fbExt').onclick = () => {
+  if (!curFloor) return flash('층을 먼저 여세요'); if (S.space.yard) return flash('마당은 외벽이 없습니다');
+  const e = extOf(S.space);
+  modal(`<h3>${tr('외벽 설정')} — <span class="no-i18n">${esc(curFloor.bldg)}</span></h3>
+    <div class="grid2" style="max-width:520px">
+      <label class="f">외벽 색 (판넬)<input type="color" id="exWall" value="${esc(e.wall)}" style="height:32px;padding:0"></label>
+      <label class="f">테두리 색<input type="color" id="exTrim" value="${esc(e.trim)}" style="height:32px;padding:0"></label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="exCorner" style="width:auto"${e.corner ? ' checked' : ''}> 모서리 테두리</label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="exRoof" style="width:auto"${e.roof ? ' checked' : ''}> 지붕 끝 테두리</label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="exBand" style="width:auto"${e.band ? ' checked' : ''}> 층 경계 띠</label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="exStripe" style="width:auto"${e.stripe ? ' checked' : ''}> 판넬 가로줄</label>
+      <label class="f">판넬 줄 간격 (mm)<input type="number" id="exSp" value="${e.sp}"></label>
+      <label class="f">적용 범위<select id="exScope"><option value="bldg">이 동 전체 층</option><option value="floor">이 층만</option></select></label>
+    </div>
+    <div class="btns" style="margin-top:10px"><button class="btn pri" id="exOk" data-perm="u">적용·저장</button><button class="btn" id="exDef" data-perm="u">기본값으로</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
+};
+$('modalBox').addEventListener('click', async e => {
+  if (e.target.id!=='exOk' && e.target.id!=='exDef') return; if (!curFloor) return;
+  const ext = e.target.id==='exDef' ? {...EXT_DEF} : {wall:$('exWall').value, trim:$('exTrim').value, corner:$('exCorner').checked, roof:$('exRoof').checked, band:$('exBand').checked, stripe:$('exStripe').checked, sp:Math.max(50, Number($('exSp').value) || 300)};
+  const scope = e.target.id==='exDef' ? $('exScope').value : $('exScope').value;
+  const {data: rows, error: er1} = scope==='bldg' ? await sb.from('space_floor').select('id,space').eq('bldg', curFloor.bldg) : await sb.from('space_floor').select('id,space').eq('id', curFloor.id);
+  if (er1) return flash('불러오지 못했습니다: ' + er1.message);
+  for (const r of rows || []){ const sp = {...(r.space || {}), ext}; const {error} = await sb.from('space_floor').update({space:sp, updated_by:USER || null, updated_at:new Date().toISOString()}).eq('id', r.id); if (error) return flash('저장하지 못했습니다: ' + error.message); }
+  S.space.ext = ext; if (curFloor.space) curFloor.space.ext = ext; await loadFloors(); closeModal(); renderAll();
+  flash(`${curFloor.bldg} ${scope==='bldg' ? tr('전체 층') : curFloor.floor + 'F'} ${tr('외벽 설정을 저장했습니다')}`);
+});
 /* ---------- 시작: 최근 저장 건, 없으면 예시 ---------- */
 (async () => {
   setAppClass('review');
