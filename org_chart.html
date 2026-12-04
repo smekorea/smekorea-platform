@@ -11,6 +11,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <style>
 /* ══════════════════════════════════════════════════════════════
+   V20261205-01 — 순서 편집(✏️): 본사 부서 순서·소속 줄(org_dept.grp·sort_no), 부서 안 인원 순서(employees.org_order, 팀장 고정), 해외법인 부서·인원 순서 — 끌어서 이동 + ◀▶▲▼, org_history 자동기록
    org_chart.html v2.0 (2026-11-17) — 조직도 (법인 버튼: 글로벌·SMEKR·SMECN·SMETH·SMEIN) + 업무분장 + 조직 이력
    ── v2.0: 상단 탭 [조직도 | 업무분장 | 조직 이력], 조직도 안 법인 선택 버튼, 해외법인 단독 조직도,
             업무분장(부서·이름 선택 한 화면: R&R·업무분장·담당 거래처·월간 달력·변경점, 엑셀 SM-MP05-200-02) — duty_* 테이블
@@ -281,6 +282,34 @@ details.dt-fold>summary small{font-size:11.5px;font-weight:500;color:var(--muted
 .dt-fold-in{padding:0 14px 12px;}
 a.dt-nm{color:var(--point);cursor:pointer;text-decoration:underline;text-underline-offset:2px;} a.dt-nm:hover{color:var(--brand);}
 #krChart .box[data-eid], #krChart .unit-hd[data-dept]{cursor:pointer;}
+/* V20261205-01 순서 편집 (끌어서 이동) */
+.ed-hint{background:#fff7e6;border:1px solid #f5c26b;color:#7a4b00;font-size:12px;padding:7px 10px;margin:0 0 10px;border-radius:2px;}
+.ed-col{cursor:grab;}
+.ed-col .unit{display:flex;flex-direction:column;align-items:center;}
+.ed-ctl{display:flex;gap:2px;align-items:center;justify-content:center;margin-top:2px;}
+.ed-sel{font:11px 'Noto Sans KR',sans-serif;height:20px;padding:0 2px;border:1px solid #c9d2e0;}
+.ed-b{font:10px 'Noto Sans KR',sans-serif;line-height:1;padding:2px 4px;border:1px solid #c9d2e0;background:#fff;color:#1B3A6B;cursor:pointer;border-radius:2px;}
+.ed-b:hover{background:#eef3fb;}
+.grip{color:#9aa4b2;margin-right:3px;cursor:grab;}
+.ed-p{position:relative;width:104px;margin-bottom:-1px;}
+.ed-p[draggable]{cursor:grab;}
+.ed-p.fixed{cursor:default;}
+#krChart .ed-p:not(.ed-head) .box{height:auto;}
+.ed-p:not(.ed-head){margin-top:0;}
+.ed-p.ed-head + .ed-p{margin-top:10px;}
+.ed-ud{position:absolute;right:100%;top:0;display:flex;flex-direction:column;gap:1px;margin-right:2px;}
+.ed-ud .ed-b{padding:1px 3px;font-size:9px;}
+.ed-ud-in{float:right;display:inline-flex;gap:1px;margin-left:2px;}
+.ed-ud-in .ed-b{padding:0 3px;font-size:9px;}
+.ovrow[draggable], .ed-sec{cursor:grab;}
+.ed-reset{margin-top:6px;font:11px 'Noto Sans KR',sans-serif;padding:2px 8px;border:1px dashed #9aa4b2;background:#fff;color:#565c64;cursor:pointer;}
+.ed-dragging{opacity:.45;}
+[data-pid].ed-b4, [data-osec].ed-b4{box-shadow:0 -3px 0 #1a56db;}
+[data-pid].ed-af, [data-osec].ed-af{box-shadow:0 3px 0 #1a56db;}
+[data-ddept].ed-b4{box-shadow:-5px 0 0 #1a56db;}
+[data-ddept].ed-af{box-shadow:5px 0 0 #1a56db;}
+[data-gdrop].ed-gd{outline:2px dashed #1a56db;outline-offset:3px;}
+
 #krChart .box[data-eid]:hover{outline:2px solid var(--point);} #krChart .unit-hd[data-dept]:hover{color:var(--point);}
 .fr2{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 /* V20261123 거래처관리 — 거래처 자동완성 · 업무 항목 선택 */
@@ -398,6 +427,7 @@ tr.dp-add td{background:#fafbfd;padding:6px 8px;}
     <div class="toolbar">
       <div class="kpi" id="krKpi"></div>
       <div class="tb-right">
+        <button class="btn" id="edBtnKr" onclick="toggleEdit('kr')" style="display:none;" title="부서 순서·소속 줄, 부서 안 인원 순서를 끌어서 변경 (대표·상무·조직도 승인 권한)">✏️ 순서 편집</button>
         <button class="btn" id="tenBtnKr" onclick="toggleTenure()" title="이름 옆 근무연수(1Y3M) 표시/숨김">근무연수 표시</button>
         <button class="btn" onclick="loadAll()">🔄 새로고침</button>
         <button class="btn btn-green" onclick="downloadKrExcel()">⬇ 엑셀 다운로드</button>
@@ -409,7 +439,7 @@ tr.dp-add td{background:#fafbfd;padding:6px 8px;}
         <div id="krChart"><div class="loading">조직도를 불러오는 중...</div></div>
       </div>
     </div>
-    <div class="note">💡 본사 인원은 관리자 설정 › 직원 관리의 「부서」 기준으로 배치됩니다. 연구소 산하: 개발기획팀·영업팀 / CFO 산하: 재경팀 / 그 외 부서는 상무이사 직속으로 표시됩니다. 부서 안 순서는 팀장 → 직급 → 입사일 순입니다.</div>
+    <div class="note">💡 본사 인원은 관리자 설정 › 직원 관리의 「부서」 기준으로 배치됩니다. 부서 순서와 소속 줄(연구소 · 상무 직속 · CFO), 부서 안 인원 순서는 「✏️ 순서 편집」에서 끌어서 바꿀 수 있고 글로벌 조직도·엑셀·업무분장에도 같이 적용됩니다. 순서를 정하지 않은 부서는 팀장 → 직급 → 입사일 순, 새로 들어온 사람은 맨 아래에 붙습니다.</div>
   </div>
 
   <!-- v2.0 해외법인 단독 조직도 -->
@@ -417,6 +447,7 @@ tr.dp-add td{background:#fafbfd;padding:6px 8px;}
     <div class="toolbar">
       <div class="kpi" id="ovKpi"></div>
       <div class="tb-right">
+        <button class="btn" id="edBtnOv" onclick="toggleEdit('ov')" style="display:none;" title="부서 순서, 부서 안 인원 순서를 끌어서 변경 (대표·상무·조직도 승인 권한)">✏️ 순서 편집</button>
         <button class="btn" id="tenBtnOv" onclick="toggleTenure()" title="이름 옆 근무연수(1Y3M) 표시/숨김">근무연수 표시</button>
         <button class="btn" onclick="loadAll()">🔄 새로고침</button>
         <button class="btn btn-green" onclick="downloadExcel()" title="해외법인이 포함된 글로벌 조직도 엑셀">⬇ 엑셀 다운로드</button>
@@ -613,7 +644,7 @@ const ENT = {
 };
 const OVERSEAS_ORDER = ['GSMEIN','SMECN','SMETH'];           // 엑셀 좌→우 순서
 const DEPT_ORDER = ['개발기획팀','개발구매팀','자재구매팀','제조팀','출하팀','재경팀'];
-const EMP_COLS = 'id,emp_no,entity,name,name_local,rank,dept,title,reports_to,sort_no,join_date,phone'; // 비밀번호 미조회 (연락처는 비상연락망용)
+const EMP_COLS = 'id,emp_no,entity,name,name_local,rank,dept,title,reports_to,sort_no,org_order,join_date,phone'; // 비밀번호 미조회 (연락처는 비상연락망용)
 
 let EMPS = [], HC = [], HIST = [], DEPTS = [], ENTS = [];
 let byId = {}, kids = {};
@@ -695,8 +726,10 @@ function cmpEmp(a,b){
 // v2026-11-09 — 부서 박스 안 인원 순서: 팀장 → 직급 높은 순 → 동일 직급은 입사일 빠른 순 → 사번 (정렬순번 sort_no는 쓰지 않음, A안 / 해외법인도 적용)
 const RANK_ORDER=['대표이사','부사장','전무','상무','이사','부장','차장','책임','과장','선임','대리','주임','사원'];
 function rankIdx(r){ const i=RANK_ORDER.indexOf(String(r||'').trim()); return i<0?99:i; }
+// V20261205-01 — 순서 편집으로 지정한 부서 안 순서(employees.org_order)가 있으면 우선, 비어 있는 사람(신규 입사 등)은 맨 아래
+function ordCmp(a,b){ const oa=a.org_order, ob=b.org_order; if(oa==null && ob==null) return 0; return (oa??1e9)-(ob??1e9); }
 function cmpMember(a,b){
-  return ((a.title==='팀장'?0:1)-(b.title==='팀장'?0:1)) ||
+  return ((a.title==='팀장'?0:1)-(b.title==='팀장'?0:1)) || ordCmp(a,b) ||
     (rankIdx(a.rank)-rankIdx(b.rank)) ||
     String(a.join_date||'9999-12-31').localeCompare(String(b.join_date||'9999-12-31')) ||
     ((a.emp_no||0)-(b.emp_no||0));
@@ -725,7 +758,7 @@ function buildOverseas(ent){
   ];
   const secs = regs.map(d=>({ dept:d.dept, label:d.label||d.dept, rows:[] }));
   const misc = { dept:null, label:'미분류', rows:[], misc:true };
-  staff.sort((a,b)=>((a.title?0:1)-(b.title?0:1)) || cmpMember(a,b))
+  staff.sort((a,b)=>((a.title==='팀장'?0:1)-(b.title==='팀장'?0:1)) || ordCmp(a,b) || ((a.title?0:1)-(b.title?0:1)) || cmpMember(a,b))
        .forEach(e=>{ const s = secs.find(x=>x.dept===e.dept); (s||misc).rows.push({emp:e}); });
   HC.filter(h=>h.entity===ent).sort(byHcSort).forEach(h=>{
     const s = secs.find(x=>x.dept===(h.dept||''));
@@ -787,7 +820,7 @@ function boxHtml(e, badge, ov){
   return `<div class="box${ov?' ov':''}"${e.entity==='KOREA'?` data-eid="${e.id}"`:''} title=""${esc([e.rank,e.dept,e.join_date?('입사 '+e.join_date):''].filter(Boolean).join(' · '))}">
     ${badge?`<div class="bd">${esc(badge)}</div>`:''}<div class="nm">${esc(dispName(e))}${loc}</div>${sub}${tenSpan(e)}</div>`;
 }
-function unitHtml(u){
+function unitHtml(u, edit){
   let h = `<div class="unit${u.ov?' ov-unit':''}">`;
   if(u.ov){
     const E = ENT[u.entity]||{code:u.entity,country:''};
@@ -795,8 +828,12 @@ function unitHtml(u){
     u.cats.forEach((c,ci)=>{
       if(ci) h += `<div class="vline"></div>`;
       const rows = c.rows.length ? c.rows : [{blank:true}];
-      h += `<div class="ovbox${c.misc?' misc':''}"><div class="ovhd">${esc(c.label)}</div>` +
-        rows.map(r=>`<div class="ovrow${r.blank?' blank':''}"${r.blank&&r.label?` title="${esc(r.label)}"`:''}${r.emp?` title="${esc([r.emp.rank,r.emp.dept,r.emp.join_date?('입사 '+r.emp.join_date):''].filter(Boolean).join(' · '))}"`:''}>${esc(ovRowText(r))+(r.emp?tenSpan(r.emp):'')||'&nbsp;'}</div>`).join('') +
+      const ed = edit && c.dept;   // V20261205-01 순서 편집: 등록 부서 묶음만 (법인장·총괄·미분류 제외)
+      const pAttr = r => (ed && r.emp && r.emp.title!=='팀장') ? ` draggable="true" data-pid="${r.emp.id}" data-pent="${esc(u.entity)}" data-pdept="${esc(c.dept)}"` : '';
+      const pBtn = r => (ed && r.emp && r.emp.title!=='팀장') ? `<span class="ed-ud-in"><button class="ed-b" data-act="pu" data-pid="${r.emp.id}" title="위로">▲</button><button class="ed-b" data-act="pd" data-pid="${r.emp.id}" title="아래로">▼</button></span>` : '';
+      h += `<div class="ovbox${c.misc?' misc':''}${ed?' ed-sec':''}"${ed?` draggable="true" data-osec="${esc(c.dept)}" data-ent="${esc(u.entity)}"`:''}><div class="ovhd">${ed?'<span class="grip">⠿</span>':''}${esc(c.label)}${ed?`<span class="ed-ud-in"><button class="ed-b" data-act="su" data-osec="${esc(c.dept)}" data-ent="${esc(u.entity)}" title="위로">▲</button><button class="ed-b" data-act="sd" data-osec="${esc(c.dept)}" data-ent="${esc(u.entity)}" title="아래로">▼</button></span>`:''}</div>` +
+        rows.map(r=>`<div class="ovrow${r.blank?' blank':''}"${pAttr(r)}${r.blank&&r.label?` title="${esc(r.label)}"`:''}${r.emp?` title="${esc([r.emp.rank,r.emp.dept,r.emp.join_date?('입사 '+r.emp.join_date):''].filter(Boolean).join(' · '))}"`:''}>${esc(ovRowText(r))+(r.emp?tenSpan(r.emp):'')||'&nbsp;'}${pBtn(r)}</div>`).join('') +
+        (ed && c.rows.some(r=>r.emp && r.emp.org_order!=null) ? `<button class="ed-reset" data-act="reset" data-dept="${esc(c.dept)}" data-ent="${esc(u.entity)}">기본 순서</button>` : '') +
         `</div>`;
     });
   } else {
@@ -1209,13 +1246,20 @@ const KR_LAYOUT = [
   { key:'cfo', cap:'CFO',    pick:e=>e.title==='CFO',    depts:['재경팀'] }
 ];
 const KR_TOP_DEPTS = ['대표이사','상무이사','연구소'];
+const KR_GRP_LABEL = {lab:'연구소', hq:'상무 직속', cfo:'CFO'};
+// V20261205-01 — 부서 순서·소속 줄은 org_dept(grp·sort_no)에서 읽음 (순서 편집으로 변경). grp가 하나도 없으면 KR_LAYOUT 기본값
+function krLayoutDef(){
+  const kd = DEPTS.filter(d=>d.entity==='KOREA');
+  if(!kd.some(d=>d.grp)) return KR_LAYOUT.map(c=>({...c, depts:[...c.depts]}));
+  return KR_LAYOUT.map(c=>({...c, depts: kd.filter(d=>d.grp===c.key).sort((a,b)=>(a.sort_no??99)-(b.sort_no??99)).map(d=>d.dept)}));
+}
 let krModel = null;
 function buildKr(){
   const kr = EMPS.filter(e=>e.entity==='KOREA');
   const root = kr.find(e=>e.title==='대표이사') || null;
   const hq = kr.find(e=>e.title==='상무이사') || null;
   const used = new Set([root,hq].filter(Boolean).map(e=>e.id));
-  const cols = KR_LAYOUT.map(c=>{
+  const cols = krLayoutDef().map(c=>{
     const head = c.pick ? (kr.filter(c.pick).sort(cmpMember)[0] || null) : null;
     if(head) used.add(head.id);
     return { key:c.key, cap:c.cap, head, depts:[...c.depts], units:[] };
@@ -1236,7 +1280,8 @@ function buildKr(){
   });
   const rest = kr.filter(e=>!used.has(e.id));   // 연구소 소장 외 연구소 소속 등 — 미배치 인원
   const n = kr.length + hcSum(HC.filter(h=>h.entity==='KOREA'));
-  krModel = { root, hq, cols: cols.filter(c=>c.head || c.units.length), rest, n };
+  const groups = {}; cols.forEach(c=>{ groups[c.key]=[...c.depts]; });   // 빈 부서 포함 전체 순서 (순서 편집 저장용)
+  krModel = { root, hq, cols: cols.filter(c=>c.head || c.units.length), rest, n, groups };
 }
 const krUnitN = u => 1 + u.members.length + hcSum(u.hc);
 // v1.8 (2026-11-10) — 엑셀 원본(SMEKR조직도) 연결선: 대표이사 → 가로선 → [연구소 · 상무이사 · CFO]
@@ -1261,7 +1306,7 @@ function krLayout(){
     width: (cfo && (cfo.head || cfoU.length)) ? cfoX0 + Math.max(cfoU.length,1)*(KR_W+KR_G) - KR_G : busN*(KR_W+KR_G) - KR_G };
 }
 function renderKr(){
-  buildKr(); applyTenureUI();
+  buildKr(); applyTenureUI(); edBtnUI();
   const M = krModel, el = document.getElementById('krChart');
   document.getElementById('krAsof').innerHTML = `기준일 ${new Date().toISOString().slice(0,10)}<br>SMEKR: ${M.n}명`;
   document.getElementById('krKpi').innerHTML = `<span>본사 인원<b>${M.n}</b></span>` + M.cols.map(c=>`<span>${esc(c.cap||'상무 직속')}<b>${c.n}</b></span>`).join('');
@@ -1277,7 +1322,7 @@ function renderKr(){
   const hl = (x1,x2,y) => parts.push(`<div class="kr-l h" style="left:${R(Math.min(x1,x2))}px;top:${R(y)}px;width:${R(Math.abs(x2-x1))+1}px;"></div>`);
   const vl = (x,y1,y2) => parts.push(`<div class="kr-l v" style="left:${R(x)}px;top:${R(y1)}px;height:${R(y2-y1)}px;"></div>`);
   const num = () => {};
-  const node = (x,y,cap,e,badge) => parts.push(`<div class="kr-node" style="left:${R(x-KR_BOX/2)}px;top:${y}px;">${cap?`<div class="cap">${esc(cap)}</div>`:''}${boxHtml(e,badge,false)}</div>`);
+  const node = (x,y,cap,e,badge,gd) => parts.push(`<div class="kr-node"${EDIT_KR&&gd?` data-gdrop="${gd}" title="여기에 놓으면 이 줄 맨 뒤로 이동"`:''} style="left:${R(x-KR_BOX/2)}px;top:${y}px;">${cap?`<div class="cap">${esc(cap)}</div>`:''}${boxHtml(e,badge,false)}</div>`);
   // 대표이사
   num(Lo.hqX, Y.rootN, M.n);
   node(Lo.hqX, Y.root, '', M.root, M.root.title||M.root.rank);
@@ -1289,21 +1334,21 @@ function renderKr(){
   if(M.hq){
     num(Lo.hqX, Y.bus1+3, M.n-1);
     vl(Lo.hqX, Y.bus1, Y.hq);
-    node(Lo.hqX, Y.hq, 'KOREA H.Q', M.hq, M.hq.title||M.hq.rank);
+    node(Lo.hqX, Y.hq, 'KOREA H.Q', M.hq, M.hq.title||M.hq.rank, 'hq');
     vl(Lo.hqX, Y.hq+16+BOXH, Y.bus2);
   } else vl(Lo.hqX, Y.bus1, Y.bus2);
   // 연구소
   if(hasLab){
     num(Lo.labX, Y.bus1+3, Lo.lab.n);
     vl(Lo.labX, Y.bus1, Y.sub);
-    node(Lo.labX, Y.sub, Lo.lab.cap, Lo.lab.head, Lo.lab.head.title||Lo.lab.head.rank);
+    node(Lo.labX, Y.sub, Lo.lab.cap, Lo.lab.head, Lo.lab.head.title||Lo.lab.head.rank, 'lab');
     vl(Lo.labX, Y.sub+16+BOXH, Y.bus2);
   }
   // CFO
   if(hasCfo){
     num(Lo.cfoX, Y.bus1+3, Lo.cfo.n);
     vl(Lo.cfoX, Y.bus1, Y.sub);
-    node(Lo.cfoX, Y.sub, Lo.cfo.cap, Lo.cfo.head, Lo.cfo.head.rank||'');
+    node(Lo.cfoX, Y.sub, Lo.cfo.cap, Lo.cfo.head, Lo.cfo.head.rank||'', 'cfo');
     if(Lo.cfoU.length) vl(Lo.cfoX, Y.sub+16+BOXH, Y.team+6);
   }
   // 부서 가로선 (연구소 부서 + 상무 직속 부서)
@@ -1315,12 +1360,16 @@ function renderKr(){
   Lo.cfoU.forEach((u,j)=>{ if(j) vl(Lo.cfoCx(j), Y.sub+16+BOXH, Y.team+6); num(Lo.cfoCx(j), Y.bus2+3, krUnitN(u)); });
   // 부서 줄
   let row = `<div class="kr-row" style="top:${Y.team}px;">`;
-  Lo.busU.forEach((u,i)=>{ row += `<div class="kr-col" style="left:${i*(KR_W+KR_G)}px;width:${KR_W}px;">${unitHtml(u)}</div>`; });
-  Lo.cfoU.forEach((u,j)=>{ row += `<div class="kr-col" style="left:${Lo.cfoX0 + j*(KR_W+KR_G)}px;width:${KR_W}px;">${unitHtml(u)}</div>`; });
+  const colH = (u,grp,left) => EDIT_KR
+    ? `<div class="kr-col ed-col" draggable="true" data-ddept="${esc(u.dept)}" data-grp="${grp}" style="left:${left}px;width:${KR_W}px;">${unitHtmlEditKr(u,grp)}</div>`
+    : `<div class="kr-col" style="left:${left}px;width:${KR_W}px;">${unitHtml(u)}</div>`;
+  Lo.busU.forEach((u,i)=>{ row += colH(u, i<Lo.labU.length?'lab':'hq', i*(KR_W+KR_G)); });
+  Lo.cfoU.forEach((u,j)=>{ row += colH(u, 'cfo', Lo.cfoX0 + j*(KR_W+KR_G)); });
   row += `</div>`;
   const maxMembers = Math.max(0, ...Lo.busU.concat(Lo.cfoU).map(u=>u.members.length + u.hc.length));
-  const height = Y.team + 110 + maxMembers*26;
-  let h = `<div class="kr-canvas" style="width:${Lo.width+60}px;height:${height}px;">${parts.join('')}${row}</div>`;
+  const height = Y.team + 110 + maxMembers*26 + (EDIT_KR ? 60 + maxMembers*6 : 0);
+  let h = (EDIT_KR ? `<div class="ed-hint">✏️ 순서 편집 중 — 부서 박스를 끌어 순서와 소속 줄(연구소 · 상무 직속 · CFO)을 바꾸고, 사람 박스를 위아래로 끌어 부서 안 순서를 바꿉니다. 바뀐 내용은 바로 저장됩니다. (팀장은 맨 위 고정)</div>` : '') +
+    `<div class="kr-canvas" style="width:${Lo.width+60}px;height:${height}px;">${parts.join('')}${row}</div>`;
   if(M.rest.length) h += `<div class="orphans">⚠ 부서에 배치되지 않은 본사 재직자 <b>${M.rest.length}명</b>: ${M.rest.map(e=>esc(`${dispName(e)} (${e.dept||'부서 없음'})`)).join(', ')} — 관리자 설정 › 직원 관리에서 부서를 확인해 주세요.</div>`;
   el.innerHTML = h;
 }
@@ -1457,7 +1506,7 @@ function canEditDept(dept){ if(hasHq()) return true; const me=dutyMe(); return !
 
 // 부서 순서 = 조직도 순서 (연구소 → 연구소 부서 → 상무 직속 → CFO 부서 → 그 외)
 function dutyDeptList(){
-  const lay = ['상무이사', '연구소', ...KR_LAYOUT.flatMap(c=>c.depts)];
+  const lay = ['상무이사', '연구소', ...krLayoutDef().flatMap(c=>c.depts)];
   const fromMaster = DEPTS.filter(d=>d.entity===DUTY_ENT).sort((a,b)=>(a.sort_no??99)-(b.sort_no??99)).map(d=>d.dept);
   const used = EMPS.filter(e=>e.entity===DUTY_ENT).map(e=>e.dept);
   const all = [...new Set([...fromMaster, ...used])].filter(d=>d && !DUTY_SKIP_DEPTS.includes(d) && dutyCanViewDept(d));
@@ -2308,8 +2357,196 @@ function renderOvOne(ent){
   const u = buildOverseas(ent);
   const n = EMPS.filter(e=>e.entity===ent).length + hcSum(HC.filter(h=>h.entity===ent));
   document.getElementById('ovKpi').innerHTML = `<span>${esc(E.code)} 인원<b>${n}</b></span>`;
-  document.getElementById('ovChart').innerHTML = `<div style="display:flex;justify-content:center;padding:24px 0 10px;"><div style="width:${SHOW_TEN?149:119}px;">${unitHtml(u)}</div></div>`;
+  document.getElementById('ovChart').innerHTML = (EDIT_OV ? `<div class="ed-hint">✏️ 순서 편집 중 — 부서 묶음을 끌거나 ▲▼로 부서 순서를, 사람 줄을 끌거나 ▲▼로 부서 안 순서를 바꿉니다. 바뀐 내용은 바로 저장됩니다.</div>` : '') +
+    `<div style="display:flex;justify-content:center;padding:24px 0 10px;"><div style="width:${SHOW_TEN?149:119}px;">${unitHtml(u, EDIT_OV)}</div></div>`;
+  edBtnUI();
   document.getElementById('ovChart').classList.toggle('no-ten',!SHOW_TEN);
+}
+
+/* ══ V20261205-01 조직도 순서 편집 — 부서 순서·소속 줄(본사), 부서 안 인원 순서 (끌어서 이동 + ◀▶ ▲▼) ══
+   저장: org_dept.grp·sort_no(부서) / employees.org_order(부서 안 순서, NULL=기본 규칙) / org_history 자동기록
+   편집: 대표·상무(직책) 또는 권한 관리 조직도 「승인」 */
+let EDIT_KR = false, EDIT_OV = false, ED_BUSY = false, DRAG = null;
+const canEditOrder = () => hasHq() || isBoss(dutyMe());
+function edBtnUI(){
+  const ok = EMPS.length && canEditOrder();
+  [['edBtnKr',EDIT_KR],['edBtnOv',EDIT_OV]].forEach(([id,on])=>{ const b=document.getElementById(id); if(!b) return;
+    b.style.display = ok ? '' : 'none'; b.textContent = on ? '✔ 편집 완료' : '✏️ 순서 편집'; b.classList.toggle('btn-primary', on); });
+}
+function toggleEdit(k){
+  if(!canEditOrder()){ alert('조직도 순서 편집 권한이 없습니다. (대표·상무 또는 조직도 승인 권한)'); return; }
+  if(k==='kr'){ EDIT_KR=!EDIT_KR; renderKr(); } else { EDIT_OV=!EDIT_OV; if(OVERSEAS_ORDER.includes(ORG_VIEW)) renderOvOne(ORG_VIEW); }
+  edBtnUI();
+}
+function unitHtmlEditKr(u, grp){
+  const d = esc(u.dept), ppl = [u.head, ...u.members];
+  const opts = Object.keys(KR_GRP_LABEL).map(k=>`<option value="${k}"${k===grp?' selected':''}>${KR_GRP_LABEL[k]}</option>`).join('');
+  let h = `<div class="unit"><div class="ed-ctl"><button class="ed-b" data-act="dl" data-dept="${d}" title="왼쪽으로">◀</button><select class="ed-sel" data-dept="${d}" title="소속 줄">${opts}</select><button class="ed-b" data-act="dr" data-dept="${d}" title="오른쪽으로">▶</button></div>`;
+  h += `<div class="unit-hd" title="끌어서 부서 이동"><span class="grip">⠿</span>${d}</div>`;
+  ppl.forEach((p,i)=>{
+    const fixed = p.title==='팀장';
+    h += `<div class="ed-p${i===0?' ed-head':''}${fixed?' fixed':''}"${fixed?'':` draggable="true" data-pid="${p.id}" data-pent="KOREA" data-pdept="${d}"`}>${boxHtml(p, i===0?(p.rank||p.title):'', false)}` +
+      (fixed ? '' : `<div class="ed-ud"><button class="ed-b" data-act="pu" data-pid="${p.id}" title="위로">▲</button><button class="ed-b" data-act="pd" data-pid="${p.id}" title="아래로">▼</button></div>`) + `</div>`;
+  });
+  u.hc.forEach(x=>{ h += `<div class="hc">${esc(x.label)} ${esc(x.cnt)}명</div>`; });
+  if(ppl.some(p=>p.org_order!=null)) h += `<button class="ed-reset" data-act="reset" data-dept="${d}" data-ent="KOREA">기본 순서</button>`;
+  return h + `</div>`;
+}
+const kstToday = () => new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);
+async function edLog(kind, ent, dept, from, to, content){
+  try{ await sbSend('POST','org_history','',{ eff_date:kstToday(), status:'적용', kind, entity:ent, dept, from_value:from, to_value:to,
+    content, origin:'자동기록', is_deleted:false, created_by:curUser }); }catch(e){ console.warn('조직 이력 기록 실패', e); }
+}
+async function edRun(fn){
+  if(ED_BUSY) return; ED_BUSY = true;
+  try{ await fn(); }catch(e){ alert('저장 실패: '+e.message); }
+  try{ [EMPS, DEPTS] = await Promise.all([ sbGet('employees', `select=${EMP_COLS}&active=eq.true&order=emp_no`), sbGet('org_dept', 'select=*&active=eq.true&order=sort_no') ]); }catch(e){}
+  ED_BUSY = false;
+  buildModel(); renderChart(); renderKr();
+  if(curTab==='org' && OVERSEAS_ORDER.includes(ORG_VIEW)) renderOvOne(ORG_VIEW);
+  if(DUTY.loaded){ try{ fillDutySelects(); }catch(e){} }
+  reloadHist();
+}
+/* 본사 부서: 순서·소속 줄 */
+const krHasPeople = d => EMPS.some(e=>e.entity==='KOREA' && e.dept===d);
+const krOrderText = G => Object.keys(KR_GRP_LABEL).map(k=>`${KR_GRP_LABEL[k]}[${(G[k]||[]).filter(krHasPeople).join(', ')}]`).join(' / ');
+const krGrpOf = d => Object.keys(KR_GRP_LABEL).find(k=>(krModel.groups[k]||[]).includes(d)) || 'hq';
+function moveKrDept(dept, grp, before){ edRun(async ()=>{
+  const G0 = krModel.groups, G = {}; Object.keys(KR_GRP_LABEL).forEach(k=>{ G[k] = (G0[k]||[]).filter(x=>x!==dept); });
+  const from = krGrpOf(dept), L = G[grp], bi = before ? L.indexOf(before) : -1;
+  if(bi<0) L.push(dept); else L.splice(bi,0,dept);
+  const t0 = krOrderText(G0), t1 = krOrderText(G); if(t0===t1 && from===grp) return;
+  let seq = 1; const ops = [];
+  Object.keys(KR_GRP_LABEL).forEach(k=>G[k].forEach(d=>{
+    const row = DEPTS.find(x=>x.entity==='KOREA' && x.dept===d), n = seq++;
+    if(row){ if(row.sort_no!==n || row.grp!==k) ops.push(sbSend('PATCH','org_dept',`id=eq.${row.id}`,{sort_no:n, grp:k})); }
+    else ops.push(sbSend('POST','org_dept','',{entity:'KOREA', dept:d, sort_no:n, grp:k, active:true}));
+  }));
+  await Promise.all(ops);
+  await edLog('조직변경','KOREA',dept,t0,t1, from!==grp ? `소속 줄 변경: ${KR_GRP_LABEL[from]} → ${KR_GRP_LABEL[grp]} (조직도 순서 편집)` : '부서 순서 변경 (조직도 순서 편집)');
+}); }
+function krVisible(grp){ const c = krModel.cols.find(x=>x.key===grp); return c ? c.units.map(u=>u.dept) : []; }
+function krArrow(dept, dir){
+  const keys = Object.keys(KR_GRP_LABEL), grp = krGrpOf(dept), vis = krVisible(grp), i = vis.indexOf(dept);
+  if(dir<0){
+    if(i>0) return moveKrDept(dept, grp, vis[i-1]);
+    const pg = keys[keys.indexOf(grp)-1]; if(pg) moveKrDept(dept, pg, null);          // 맨 왼쪽 → 앞 줄 맨 뒤
+  } else {
+    if(i>=0 && i<vis.length-1){ const L=krModel.groups[grp].filter(x=>x!==dept), j=L.indexOf(vis[i+1]); return moveKrDept(dept, grp, L[j+1]||null); }
+    const ng = keys[keys.indexOf(grp)+1]; if(ng) moveKrDept(dept, ng, (krModel.groups[ng]||[])[0]||null);   // 맨 오른쪽 → 다음 줄 맨 앞
+  }
+}
+/* 해외법인 부서 순서 */
+function ovDeptList(ent){ return DEPTS.filter(d=>d.entity===ent && !EXEC_DEPTS.includes(d.dept)).sort((a,b)=>(a.sort_no??99)-(b.sort_no??99)); }
+function moveOvDept(ent, dept, before){ edRun(async ()=>{
+  const rows = ovDeptList(ent), t0 = rows.map(r=>r.label||r.dept).join(', ');
+  const L = rows.filter(r=>r.dept!==dept), me = rows.find(r=>r.dept===dept); if(!me) return;
+  const bi = before ? L.findIndex(r=>r.dept===before) : -1; if(bi<0) L.push(me); else L.splice(bi,0,me);
+  const t1 = L.map(r=>r.label||r.dept).join(', '); if(t0===t1) return;
+  await Promise.all(L.map((r,i)=> r.sort_no!==i+1 ? sbSend('PATCH','org_dept',`id=eq.${r.id}`,{sort_no:i+1}) : null).filter(Boolean));
+  await edLog('조직변경', ent, dept, t0, t1, '부서 순서 변경 (조직도 순서 편집)');
+}); }
+function ovArrow(ent, dept, dir){
+  const L = ovDeptList(ent).map(r=>r.dept), i = L.indexOf(dept); if(i<0) return;
+  if(dir<0 && i>0) moveOvDept(ent, dept, L[i-1]);
+  if(dir>0 && i<L.length-1) moveOvDept(ent, dept, L[i+2]||null);
+}
+/* 부서 안 인원 순서 (팀장 고정) */
+function movableList(ent, dept){
+  if(ent==='KOREA'){ const u = krModel.cols.flatMap(c=>c.units).find(x=>x.dept===dept); return u ? [u.head, ...u.members].filter(p=>p.title!=='팀장') : []; }
+  const sec = buildOverseas(ent).cats.find(c=>c.dept===dept); return sec ? sec.rows.filter(r=>r.emp && r.emp.title!=='팀장').map(r=>r.emp) : [];
+}
+function savePeople(ent, dept, ids){ edRun(async ()=>{
+  const old = movableList(ent, dept); if(old.map(p=>p.id).join()===ids.join() && old.every(p=>p.org_order!=null)) return;
+  const nm = id => { const e=EMPS.find(x=>x.id===id); return e?dispName(e):''; };
+  await Promise.all(ids.map((id,i)=>{ const e=EMPS.find(x=>x.id===id); return (e && e.org_order===i+1) ? null : sbSend('PATCH','employees',`id=eq.${id}`,{org_order:i+1}); }).filter(Boolean));
+  await edLog('기타', ent, dept, old.map(p=>dispName(p)).join(' → '), ids.map(nm).join(' → '), '부서 안 인원 순서 변경 (조직도 순서 편집)');
+}); }
+function personArrow(pid, dir){
+  const e = EMPS.find(x=>x.id===pid); if(!e) return;
+  const ids = movableList(e.entity, e.dept).map(p=>p.id), i = ids.indexOf(pid), j = i+dir;
+  if(i<0 || j<0 || j>=ids.length) return;
+  [ids[i], ids[j]] = [ids[j], ids[i]]; savePeople(e.entity, e.dept, ids);
+}
+function resetPeople(ent, dept){
+  if(!confirm('부서 안 순서를 기본 순서(팀장 → 직급 → 입사일)로 되돌릴까요?')) return;
+  edRun(async ()=>{
+    await sbSend('PATCH','employees',`entity=eq.${encodeURIComponent(ent)}&dept=eq.${encodeURIComponent(dept)}&active=eq.true`,{org_order:null});
+    await edLog('기타', ent, dept, '', '팀장 → 직급 → 입사일', '부서 안 인원 순서 기본값으로 되돌림 (조직도 순서 편집)');
+  });
+}
+/* 끌어서 이동 (krChart · ovChart 공용) */
+function edClear(){ document.querySelectorAll('.ed-b4,.ed-af,.ed-gd,.ed-dragging').forEach(x=>x.classList.remove('ed-b4','ed-af','ed-gd','ed-dragging')); }
+function edTarget(ev){
+  if(!DRAG) return null;
+  if(DRAG.k==='p'){
+    const p = ev.target.closest('[data-pid][draggable]');
+    if(!p || p.dataset.pent!==DRAG.ent || p.dataset.pdept!==DRAG.dept || +p.dataset.pid===DRAG.pid) return null;
+    const r = p.getBoundingClientRect(); return { el:p, pid:+p.dataset.pid, after: ev.clientY > r.top + r.height/2 };
+  }
+  if(DRAG.k==='d'){
+    const c = ev.target.closest('[data-ddept]');
+    if(c){ if(c.dataset.ddept===DRAG.dept) return null; const r=c.getBoundingClientRect(); return { el:c, dept:c.dataset.ddept, grp:c.dataset.grp, after: ev.clientX > r.left + r.width/2 }; }
+    const g = ev.target.closest('[data-gdrop]'); return g ? { el:g, grp:g.dataset.gdrop, append:true } : null;
+  }
+  if(DRAG.k==='s'){
+    const s = ev.target.closest('[data-osec][draggable]');
+    if(!s || s.dataset.ent!==DRAG.ent || s.dataset.osec===DRAG.dept) return null;
+    const r = s.getBoundingClientRect(); return { el:s, dept:s.dataset.osec, after: ev.clientY > r.top + r.height/2 };
+  }
+  return null;
+}
+function edDrop(d, tg){
+  if(d.k==='p'){
+    const ids = movableList(d.ent, d.dept).map(p=>p.id).filter(id=>id!==d.pid), i = ids.indexOf(tg.pid); if(i<0) return;
+    ids.splice(tg.after ? i+1 : i, 0, d.pid); savePeople(d.ent, d.dept, ids);
+  } else if(d.k==='d'){
+    if(tg.append) return moveKrDept(d.dept, tg.grp, null);
+    const L = (krModel.groups[tg.grp]||[]).filter(x=>x!==d.dept), i = L.indexOf(tg.dept);
+    moveKrDept(d.dept, tg.grp, tg.after ? (L[i+1]||null) : tg.dept);
+  } else if(d.k==='s'){
+    const L = ovDeptList(d.ent).map(r=>r.dept).filter(x=>x!==d.dept), i = L.indexOf(tg.dept);
+    moveOvDept(d.ent, d.dept, tg.after ? (L[i+1]||null) : tg.dept);
+  }
+}
+function edInit(){
+  ['krChart','ovChart'].forEach(id=>{
+    const el = document.getElementById(id); if(!el) return;
+    const on = () => id==='krChart' ? EDIT_KR : EDIT_OV;
+    el.addEventListener('dragstart', ev=>{
+      if(!on() || ED_BUSY) return;
+      const src = ev.target.closest('[draggable]'); if(!src) return;
+      if(src.dataset.pid) DRAG = { k:'p', pid:+src.dataset.pid, ent:src.dataset.pent, dept:src.dataset.pdept };
+      else if(src.dataset.ddept) DRAG = { k:'d', dept:src.dataset.ddept };
+      else if(src.dataset.osec) DRAG = { k:'s', dept:src.dataset.osec, ent:src.dataset.ent };
+      else return;
+      ev.stopPropagation(); ev.dataTransfer.effectAllowed = 'move';
+      try{ ev.dataTransfer.setData('text/plain', 'smerp'); }catch(e){}
+      setTimeout(()=>src.classList.add('ed-dragging'), 0);
+    });
+    el.addEventListener('dragover', ev=>{
+      const tg = edTarget(ev); if(!tg) return;
+      ev.preventDefault(); ev.dataTransfer.dropEffect = 'move';
+      document.querySelectorAll('.ed-b4,.ed-af,.ed-gd').forEach(x=>{ if(x!==tg.el) x.classList.remove('ed-b4','ed-af','ed-gd'); });
+      if(tg.append) tg.el.classList.add('ed-gd'); else { tg.el.classList.toggle('ed-af', tg.after); tg.el.classList.toggle('ed-b4', !tg.after); }
+    });
+    el.addEventListener('drop', ev=>{ const tg = edTarget(ev); if(!tg) return; ev.preventDefault(); const d = DRAG; DRAG = null; edClear(); edDrop(d, tg); });
+    el.addEventListener('dragend', ()=>{ DRAG = null; edClear(); });
+    el.addEventListener('click', ev=>{
+      if(!on()) return;
+      const b = ev.target.closest('[data-act]'); if(!b) return;
+      ev.stopPropagation(); if(ED_BUSY) return;
+      const a = b.dataset.act;
+      if(a==='dl' || a==='dr') krArrow(b.dataset.dept, a==='dl'?-1:1);
+      else if(a==='pu' || a==='pd') personArrow(+b.dataset.pid, a==='pu'?-1:1);
+      else if(a==='su' || a==='sd') ovArrow(b.dataset.ent, b.dataset.osec, a==='su'?-1:1);
+      else if(a==='reset') resetPeople(b.dataset.ent, b.dataset.dept);
+    }, true);
+    el.addEventListener('change', ev=>{
+      const s = ev.target.closest('.ed-sel'); if(!s || !on()) return;
+      const d = s.dataset.dept, g = s.value; if(krGrpOf(d)!==g) moveKrDept(d, g, null);
+    });
+  });
 }
 
 /* ── 초기화 ── */
@@ -2320,9 +2557,11 @@ function renderOvOne(ent){
   switchTab(curTab);
   // v2.0 — SMEKR 조직도에서 부서명·이름 누르면 업무분장으로
   document.getElementById('krChart').addEventListener('click', ev=>{
+    if(EDIT_KR) return;   // 순서 편집 중에는 업무분장으로 이동하지 않음
     const b=ev.target.closest('[data-eid]'); if(b){ openDutyFor(+b.dataset.eid); return; }
     const d=ev.target.closest('[data-dept]'); if(d){ openDutyFor(null, d.dataset.dept); }
   });
+  edInit();
   loadAll();
 })();
 </script>
