@@ -863,7 +863,7 @@ body.ts-vresizing{cursor:row-resize;user-select:none;}
 #luMonTable th.we{color:#C8001E;}
 #luMonTable tbody td{padding:6px 4px;border-bottom:1px solid #e8edf5;border-right:1px solid #e8edf5;color:#111827;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #luMonTable tbody td:last-child{border-right:none;} #luMonTable td.l{text-align:left;} #luMonTable td.r{text-align:right;}
-#luMonTable td.dot{color:#E8711A;font-weight:700;}
+#luMonTable td.dot{color:#E8711A;font-weight:700;} #luMonTable td.dot.past{color:#111827;}
 #luMonTable tfoot td{background:#FFF8F2;font-weight:700;padding:6px 4px;border-right:1px solid #e8edf5;text-align:center;color:#111827;position:sticky;bottom:0;}
 /* V20261125-11: 워크플로우 기존 화면과 틀·색 통일 (달력 머리 #34557F, 테두리 var(--border), 버튼 높이 32·모서리 8, 전체 폭) */
 #lunch-view{padding:10px 12px 16px;max-width:none;}
@@ -7352,6 +7352,8 @@ async function lunchUnclose(){
 // 월집계 — 직원 × 일자 (정산 처리는 이후)
 function lunchMonMove(n){ const a=lunchMonth2.split('-'); const d=new Date(Date.UTC(+a[0],+a[1]-1+n,1)); lunchMonth2=d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1); lunchMonRender(); }
 const LU_GRP=['개인중식','손님중식','석식','석식손님'], LU_GRP_LB={개인중식:'개인 중식',손님중식:'손님 중식',석식:'석식',석식손님:'석식 손님'};
+// V20261205-02: 식사시간이 지난 예약 ●는 검은색 — 지난 날짜 전부, 당일은 중식 13:20·석식 18:00 이후
+function luMealPast(ds,gp){ const k=luKstNow(); if(ds<k.ymd) return true; if(ds>k.ymd) return false; return k.min>=(String(gp).indexOf('석식')>=0?18*60:13*60+20); }
 async function lunchMonRender(){
   const a=lunchMonth2.split('-'), y=+a[0], m=+a[1], last=new Date(Date.UTC(y,m,0)).getUTCDate();
   document.getElementById('luMonLbl2').textContent=y+'년 '+m+'월'; luTopLabel();
@@ -7390,7 +7392,7 @@ function lunchMonDraw(){
     const rows=srt(luMonRows.filter(r=>r.grp===gp)); if(!rows.length) return;
     const sd=new Array(last+1).fill(0); let sc=0, sa=0; const T=gp==='개인중식'?tot.me:tot.co;
     rows.forEach((r,i)=>{
-      let tds=''; for(let d=1;d<=last;d++){ const v=r.days[d]||0; sd[d]+=v; tds+=v?(r.guest||v>1?`<td class="q">${v}</td>`:'<td class="dot">●</td>'):'<td></td>'; }
+      let tds=''; for(let d=1;d<=last;d++){ const v=r.days[d]||0; sd[d]+=v; tds+=v?(r.guest||v>1?`<td class="q">${v}</td>`:`<td class="dot${luMealPast(y+'-'+p2(m)+'-'+p2(d),gp)?' past':''}">●</td>`):'<td></td>'; }
       sc+=r.cnt; sa+=r.amt;
       // V20261130-13: 구분은 묶음 전체, 부서는 연달아 같은 값끼리 세로 병합
       let dSpan=0; if(i===0||rows[i-1].dept!==r.dept){ dSpan=1; while(i+dSpan<rows.length&&rows[i+dSpan].dept===r.dept) dSpan++; }
@@ -7461,7 +7463,7 @@ async function lunchMonExcel(){
       for(let d=1;d<=last;d++){ const v=x.days[d]||0; sd[d]+=v; vals.push(v?((x.guest||v>1)?v:'●'):''); }
       vals.forEach((v,j)=>{ const c=row.getCell(j+1); c.value=v; c.font=fnt(); c.alignment={horizontal:(j===2||j===3)?'left':'center',vertical:'middle'};
         if(j===0) c.font=fnt({bold:true,color:{argb:C.grp}});
-        if(v==='●') c.font=fnt({color:{argb:C.dot}}); else if(j>=4&&typeof v==='number') c.font=fnt({bold:true,color:{argb:C.q}});
+        if(v==='●') c.font=fnt({color:{argb:luMealPast(ymd(j-3),gp)?C.tx:C.dot}}); else if(j>=4&&typeof v==='number') c.font=fnt({bold:true,color:{argb:C.q}});
         if(j>=4&&luOffName(ymd(j-3))) c.fill=fill('FFF7F7F5'); });
       money(row,5+last,x.cnt,x.amt);
       for(let j=1;j<=NC;j++) row.getCell(j).border={top:ln(C.bd),left:ln(C.bd),right:ln(C.bd),bottom:ln((inRun&&j!==1&&j!==3)?C.light:C.bd)};   // 같은 부서 안쪽 가로선은 연하게
