@@ -383,7 +383,18 @@ body.el-armed #svg{cursor:crosshair}
   <div class="floorbar" id="layBar">
     <label for="lyBldg">동</label><select id="lyBldg"></select>
     <span class="lbl2" style="font-size:12px;color:var(--text-sub)">층</span><div class="seg" id="lyFloors"></div>
-    <span class="lbl2" style="font-size:12px;color:var(--text-sub);margin-left:6px">뷰</span><div class="seg" id="lyView"><button class="btn" data-lyv="all" data-perm="v">전체</button><button class="btn" data-lyv="floor" data-perm="v" title="3D에서 외벽·천장·벽의 창호를 숨겨 안쪽 배치를 봅니다 (기둥·방 등은 그대로)">벽 숨김</button></div>
+    <span style="position:relative;display:inline-flex"><button class="btn" id="lyViewBtn" data-perm="v" title="3D에서 숨길 것을 고릅니다">VIEW ▾</button>
+      <div id="lyViewPop" style="display:none;position:absolute;top:100%;left:0;z-index:50;background:#fff;border:1px solid var(--line-lt);box-shadow:0 4px 14px rgba(0,0,0,.15);padding:8px 10px;min-width:150px;font-size:12.5px">
+        <div style="font-weight:700;color:#1B3A6B;margin-bottom:4px">숨기기</div>
+        <label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-hv="wall" style="width:auto"> 외벽</label>
+        <label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-hv="ceil" style="width:auto"> 천장</label>
+        <label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-hv="win" style="width:auto"> 창문</label>
+        <label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-hv="door" style="width:auto"> 문·셔터</label>
+        <label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-hv="col" style="width:auto"> 기둥</label>
+        <label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-hv="beam" style="width:auto"> H빔·보</label>
+        <label style="display:flex;gap:6px;align-items:center;padding:2px 0"><input type="checkbox" data-hv="room" style="width:auto"> 방·칸막이벽</label>
+        <div class="btns" style="margin-top:6px"><button class="btn sm" data-hvall="1" data-perm="v">모두 보기</button></div>
+      </div></span>
     <label class="lbl2" style="font-size:12px;color:var(--text-sub);display:flex;align-items:center;gap:4px">바닥 색<input type="color" id="lyFloorC" style="width:34px;height:24px;padding:0"></label>
     <span class="stbadge" id="lyState"></span><span class="meta no-i18n" id="lyMeta"></span><span id="lyStg" style="display:flex;align-items:center;gap:6px;font-size:12px"></span>
     <div class="btns">
@@ -3629,7 +3640,7 @@ window.V3 = (function(){
     trayDepth = trayLayout();
     // 바닥: 진한 회색 + 1m 격자
     const tile = S.space.tile >= 100 ? S.space.tile*MM : 0;   // 바닥 타일 격자 (5칸마다 진하게, 칸 번호 표시)
-    const FO = floorOnly();   // 벽 숨김 보기 (2026-12-05): 외벽·천장·벽의 창호만 숨김, 기둥·방·고정물·설비는 표시
+    const HV = viewHide();   // VIEW 숨기기 (2026-12-05)
     addBox(0, -0.04, 0, L, 0.04, W, mat(S.space.floorC ? parseInt(S.space.floorC.slice(1), 16) : (tile ? 0xC4CCD7 : 0xA9B3C1)), null, null);
     const gs = tile || 1, gC = S.space.gridC ? parseInt(S.space.gridC.slice(1), 16) : null, gO = S.space.gridOp != null ? S.space.gridOp : 1;
     const gCol = n => gC != null ? gC : (tile && n%5 ? 0xAFB8C5 : 0x8B95A5), gOp = n => gC != null && tile && n%5 ? gO*0.55 : gO;
@@ -3648,14 +3659,14 @@ window.V3 = (function(){
       areaOverlaps(A).forEach(r => plane(r.lx*MM, r.wy*MM, (r.x + r.lx/2)*MM, 0.0045, (r.y + r.wy/2)*MM, om));
     }
     // 천장: 옅은 파랑 면 + 점선 테두리
-    if (!FO){ plane(L, W, L/2, H, W/2, new THREE.MeshBasicMaterial({color:0x9CC3EB, transparent:true, opacity:0.13, side:THREE.DoubleSide, depthWrite:false}));
+    if (!HV.has('ceil')){ plane(L, W, L/2, H, W/2, new THREE.MeshBasicMaterial({color:0x9CC3EB, transparent:true, opacity:0.13, side:THREE.DoubleSide, depthWrite:false}));
     line([[0,H,0],[L,H,0],[L,H,W],[0,H,W],[0,H,0]], 0x2C6BB0, true); }
     // 세로 모서리 + 바닥 테두리
     line([[0,0,0],[L,0,0],[L,0,W],[0,0,W],[0,0,0]], 0x1B3A6B);
-    if (!FO) [[0,0],[L,0],[L,W],[0,W]].forEach(([x,z]) => line([[x,0,z],[x,H,z]], 0x1B3A6B));
+    if (!HV.has('wall')) [[0,0],[L,0],[L,W],[0,W]].forEach(([x,z]) => line([[x,0,z],[x,H,z]], 0x1B3A6B));
     // 외벽(2026-12-03): 회청색 — 카메라 반대편 벽은 진하게, 카메라 쪽 벽은 옅게(안이 가려지지 않게), 진하기 3단계
     walls = [];
-    (FO ? [] : [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]]).forEach(([a, b, x, y, z, v, n]) => {
+    (HV.has('wall') ? [] : [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]]).forEach(([a, b, x, y, z, v, n]) => {
       const m = plane(a, b, x, y, z, new THREE.MeshBasicMaterial({color:S.space.yard ? 0x8B95A5 : hx(extOf(S.space).wall), transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false}), v);
       walls.push({m, n:new THREE.Vector3(...n), c:new THREE.Vector3(x, y, z)}); });
     wallShade();
@@ -3667,7 +3678,7 @@ window.V3 = (function(){
     }
     // 고정요소
     for (const f of S.fixed){
-      if (FO && elWall(f.kind) && f.wall) continue;   // 벽 숨김 보기: 벽에 붙은 창·문·셔터만 숨기고 기둥·방·설비 등은 그대로 (2026-12-05 상무님)
+      if (vHidden(f, HV)) continue;   // VIEW에서 고른 종류 숨김
       if (f.kind==='다리') continue;   // 연결 다리는 지붕 위라 층 안 3D에는 안 그림(건물 전체에 표시)
       if (f.sym==='car' || f.sym==='truck'){ const s = sel && sel.kind==='f' && sel.id===f.id; vehObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 1500)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue; }
       if (f.sym==='porch'){ const s = sel && sel.kind==='f' && sel.id===f.id; porchObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 2900)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || '현관', fixed:true, sel:s}); continue; }
@@ -3798,8 +3809,8 @@ window.V3 = (function(){
     }
     // 바닥 · 천장 · 방향 표시
     marks.push({pos:new THREE.Vector3(Math.min(1.2, L*0.12), 0.01, W - 0.3), text:tr('바닥'), cls:'v3tag floor'});
-    marks.push({pos:new THREE.Vector3(L*0.5, H, 0), text:`${tr('천장')} H${fmt(S.space.H)}`, cls:'v3tag ceil'});
-    if (Number(S.space.beam) > 0 && Number(S.space.beam) < S.space.H) marks.push({pos:new THREE.Vector3(L*0.5, S.space.beam*MM, W), text:`${tr('보 아래')} H${fmt(S.space.beam)}`, cls:'v3tag ceil'});
+    if (!HV.has('ceil')) marks.push({pos:new THREE.Vector3(L*0.5, H, 0), text:`${tr('천장')} H${fmt(S.space.H)}`, cls:'v3tag ceil'});
+    if (!HV.has('beam') && Number(S.space.beam) > 0 && Number(S.space.beam) < S.space.H) marks.push({pos:new THREE.Vector3(L*0.5, S.space.beam*MM, W), text:`${tr('보 아래')} H${fmt(S.space.beam)}`, cls:'v3tag ceil'});
     if (view!=='door' && view!=='back'){
       marks.push({pos:new THREE.Vector3(-0.55, H*0.55, W/2), text:tr('안쪽'), cls:'v3tag inner'});
       if (isCont) marks.push({pos:new THREE.Vector3(L + 0.55, H*0.55, W/2), text:tr('문'), cls:'v3tag door'});
@@ -4108,8 +4119,10 @@ async function layInit(){
   if (f) await layOpenCur(f.id); else { renderLayBar(); fullRender(); }
 }
 // 바닥만 보기 (2026-12-05) — 사내 배치에서만, PC에 기억
-var FLOOR_ONLY = (() => { try { return localStorage.getItem('spaceplan_flooronly')==='1'; } catch(e){ return false; } })();
-function floorOnly(){ return APP==='review' && !!FLOOR_ONLY; }
+// VIEW 숨기기 (2026-12-05 상무님): 외벽·천장·창문·문·기둥·H빔(보)·방을 골라 3D에서 숨김 — 사내 배치에서만, PC에 기억
+var VIEW_HIDE = (() => { try { return new Set(JSON.parse(localStorage.getItem('spaceplan_viewhide') || '[]')); } catch(e){ return new Set(); } })();
+function viewHide(){ return APP==='review' ? VIEW_HIDE : new Set(); }
+function vHidden(f, HV){ if (!HV.size) return false; const k = f.kind==='창문' ? 'win' : (f.kind==='문' || f.kind==='셔터') ? 'door' : f.kind==='기둥' ? 'col' : (f.kind==='방' || f.kind==='벽') ? 'room' : /H빔|H-?BEAM|^보/i.test(f.name || '') ? 'beam' : null; return !!k && HV.has(k); }
 function renderLayBar(){
   const bl = [...new Set(FLOORS.map(r => r.bldg))], cb = layFloor ? layFloor.bldg : bl[0];
   $('lyBldg').innerHTML = bl.map(b => `<option${b===cb ? ' selected' : ''}>${esc(b)}</option>`).join('');
@@ -4118,7 +4131,7 @@ function renderLayBar(){
   $('lyState').className = 'stbadge ' + (cur ? 'cur' : 'rev'); $('lyState').textContent = tr(cur ? '현황' : pt==='검토안' ? '검토안' : '이전 저장 건');
   $('lyMeta').textContent = cur ? (S.space.desc || '') : (S.name || '');
   $('lyAdopt').style.display = pt==='현황' ? 'none' : '';
-  document.querySelectorAll('#lyView [data-lyv]').forEach(b => b.classList.toggle('on', (b.dataset.lyv==='floor')===FLOOR_ONLY));
+  document.querySelectorAll('#lyViewPop [data-hv]').forEach(c => { c.checked = VIEW_HIDE.has(c.dataset.hv); }); $('lyViewBtn').classList.toggle('on', VIEW_HIDE.size > 0); $('lyViewBtn').textContent = VIEW_HIDE.size ? `VIEW (${VIEW_HIDE.size}) ▾` : 'VIEW ▾';
   $('lyFloorC').value = (S && S.space && S.space.floorC || '#ffffff').toLowerCase();
   if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('layBar'));
 }
@@ -4132,7 +4145,12 @@ async function layOpenCur(fid){
 }
 $('lyBldg').onchange = e => { const r = FLOORS.find(q => q.bldg===e.target.value); if (!r) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')){ renderLayBar(); return; } layOpenCur(r.id); };
 $('lyFloors').addEventListener('click', e => { const b = e.target.closest('[data-lyf]'); if (!b) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return; layOpenCur(b.dataset.lyf); });
-$('lyView').addEventListener('click', e => { const b = e.target.closest('[data-lyv]'); if (!b) return; FLOOR_ONLY = b.dataset.lyv==='floor'; try { localStorage.setItem('spaceplan_flooronly', FLOOR_ONLY ? '1' : '0'); } catch(err) {} renderLayBar(); if (window.V3) V3.schedule(); });
+const hvSave = () => { try { localStorage.setItem('spaceplan_viewhide', JSON.stringify([...VIEW_HIDE])); } catch(err) {} renderLayBar(); if (window.V3) V3.schedule(); };
+$('lyViewBtn').onclick = e => { e.stopPropagation(); const p = $('lyViewPop'); p.style.display = p.style.display==='none' ? 'block' : 'none'; };
+$('lyViewPop').addEventListener('click', e => e.stopPropagation());
+$('lyViewPop').addEventListener('change', e => { const k = e.target.dataset.hv; if (!k) return; if (e.target.checked) VIEW_HIDE.add(k); else VIEW_HIDE.delete(k); hvSave(); });
+$('lyViewPop').querySelector('[data-hvall]').onclick = () => { VIEW_HIDE.clear(); hvSave(); };
+document.addEventListener('click', () => { const p = $('lyViewPop'); if (p) p.style.display = 'none'; });
 $('lyFloorC').onchange = e => setFloorLook('floorC', e.target.value.toUpperCase());
 $('lyCur').onclick = () => { if (!layFloor) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 현황으로 이동할까요?')) return; layOpenCur(layFloor.id); };
 $('lyNew').onclick = () => {
