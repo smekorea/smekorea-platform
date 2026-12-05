@@ -599,7 +599,7 @@ body.el-armed #svg{cursor:crosshair}
           <label class="f">보조 색상<input data-eq="color2" type="color" style="height:30px;padding:0"></label>
           <label class="f" style="grid-column:1/-1">비고<input data-eq="note"></label>
         </div>
-        <div class="btns" style="margin-top:8px"><button class="btn pri" id="eqSave" data-perm="u">저장</button><button class="btn" id="eqCopy" data-perm="c">복사</button><button class="btn" id="eqDel" data-perm="d">삭제</button><button class="btn" id="eqShape" data-perm="u" title="정면·측면·윗면에 도형을 그려 모양을 직접 고칩니다">모양 편집기</button></div>
+        <div class="btns" style="margin-top:8px"><button class="btn pri" id="eqSave" data-perm="u">저장</button><button class="btn" id="eqCopy" data-perm="c" title="지금 화면의 내용(모양 편집 포함)을 새 설비로 저장합니다 — 원래 설비는 바뀌지 않습니다">다른 이름으로 저장</button><button class="btn" id="eqDel" data-perm="d">삭제</button><button class="btn" id="eqShape" data-perm="u" title="정면·측면·윗면에 도형을 그려 모양을 직접 고칩니다">모양 편집기</button></div>
         <p class="note" id="eqShapeNote" style="margin-top:4px;color:var(--point);font-weight:700"></p>
         <div id="eqView" style="height:380px;margin-top:8px;border:1px solid var(--line-lt);background:#F3F5F8;position:relative"></div>
         <p class="note" style="margin-top:4px">미리보기: 바닥 60×60 격자 · 점선은 작업 여유. 끌기로 회전, 휠로 확대.</p>
@@ -2371,10 +2371,12 @@ function fullRender(){ lSortKey = null; pzReset(); renderSpace(); renderHead(); 
 
 /* ---------- 되돌리기 ---------- */
 const snap = withItems => JSON.stringify(withItems ? {p:S.pieces, f:S.fixed, i:S.items} : {p:S.pieces, f:S.fixed});
-function pushHist(withItems){ hist.push(snap(withItems)); if (hist.length > 40) hist.shift(); hist.redo = []; }   // 다시 실행 목록은 hist 배열에 붙여 둠(층·건을 바꿔 hist = []가 되면 같이 사라짐)
+function pushHist(withItems){ hist.push(snap(withItems)); if (hist.length > 40) hist.shift(); hist.redo = []; hist.saved = false; }
+// 저장하지 않은 변경 여부 (2026-12-05): 저장해도 되돌리기 기록은 남기고 '저장됨' 표시만 함
+function isDirty(){ return !!hist && !hist.saved && (hist.length > 0 || !!(hist.redo && hist.redo.length)); }   // 다시 실행 목록은 hist 배열에 붙여 둠(층·건을 바꿔 hist = []가 되면 같이 사라짐)
 function histApply(o){ S.pieces = o.p; S.fixed = o.f; if (o.i){ S.items = o.i; renderHead(); renderTable(); renderListHead(); } sel = sel && ((sel.kind==='f' && S.fixed.some(q => q.id===sel.id)) || (sel.kind==='p' && S.pieces.some(q => q.id===sel.id))) ? sel : null; multi.clear(); renderAll(); renderDetail(); }
-function undo(){ const h = hist.pop(); if (!h) return flash('되돌릴 작업이 없습니다'); const o = JSON.parse(h); (hist.redo = hist.redo || []).push(snap(!!o.i)); histApply(o); }
-function redo(){ const h = (hist.redo || []).pop(); if (!h) return flash('다시 실행할 작업이 없습니다'); const o = JSON.parse(h); hist.push(snap(!!o.i)); if (hist.length > 40) hist.shift(); histApply(o); }
+function undo(){ const h = hist.pop(); if (!h) return flash('되돌릴 작업이 없습니다'); const o = JSON.parse(h); (hist.redo = hist.redo || []).push(snap(!!o.i)); hist.saved = false; histApply(o); }
+function redo(){ const h = (hist.redo || []).pop(); if (!h) return flash('다시 실행할 작업이 없습니다'); const o = JSON.parse(h); hist.push(snap(!!o.i)); if (hist.length > 40) hist.shift(); hist.saved = false; histApply(o); }
 // ---------- 복사·붙여넣기 (2026-12-03): 고정요소(건물 기준)·짐/설비/랙(현장 설비) ----------
 let clip = null;
 function copySel(){
@@ -2429,9 +2431,9 @@ const ridersOf = p => p.placed ? S.pieces.filter(r => r!==p && r.placed && r.z >
 const groupRiders = p => (multi.size > 1 && multi.has(p.id) && p.placed) ? S.pieces.filter(r => r!==p && multi.has(r.id) && r.placed).map(r => ({r, rx:r.x-p.x, ry:r.y-p.y})) : [];
 function finishDrag(d){
   const o = d.obj;
-  if (d.kind==='h'){ if (d.moved){ hist.push(d.start); if (hist.length > 40) hist.shift(); hist.redo = []; } return; }
+  if (d.kind==='h'){ if (d.moved){ hist.push(d.start); if (hist.length > 40) hist.shift(); hist.redo = []; hist.saved = false; } return; }
   if (d.moved){
-    hist.push(d.start); if (hist.length > 40) hist.shift(); hist.redo = [];
+    hist.push(d.start); if (hist.length > 40) hist.shift(); hist.redo = []; hist.saved = false;
     if (d.kind==='p'){
       const cx = o.x + o.lx/2, cy = o.y + o.wy/2;
       if (!(cx > 0 && cx < S.space.L && cy > 0 && cy < S.space.W)){ o.placed = false; d.riders.forEach(x => x.r.placed = false); }
@@ -2527,6 +2529,24 @@ function unplaceSel(){
   if (gs.some(q => q.pin)) return pinnedMsg();
   pushHist(); gs.forEach(q => { q.placed = false; }); renderAll();
 }
+// 선택한 짐·설비를 이 건에서 삭제 (2026-12-05) — 라이브러리(설비 사양·랙)는 그대로, 품목 수량만 줄이고 0이면 품목 줄을 지움
+function delSelPieces(){
+  if (sel && sel.kind==='f') return delFixed();
+  const gs = grpPieces(); if (!gs.length) return flash('지울 것을 먼저 선택하세요');
+  if (gs.some(q => q.pin)) return pinnedMsg();
+  if (!confirm('정말 삭제하시겠습니까?')) return;
+  pushHist(true);
+  const ids = new Set(gs.map(q => q.id)), dec = {};
+  gs.forEach(q => { const n = q.pals ? q.pals.reduce((a, x) => a + (Number(x.b) || 0), 0) : (q.cnt || 1); dec[q.item] = (dec[q.item] || 0) + n; });
+  Object.keys(dec).forEach(k => { const it = S.items[k]; if (it) it.qty = Math.max(0, (Number(it.qty) || 0) - dec[k]); });
+  const map = {}, items = [];
+  S.items.forEach((it, i) => { if (dec[i] !== undefined && !(Number(it.qty) > 0)) return; map[i] = items.length; items.push(it); });
+  const cnt = {};
+  S.items = items;
+  S.pieces = S.pieces.filter(q => !ids.has(q.id) && map[q.item] !== undefined).map(q => { const ni = map[q.item]; cnt[ni] = cnt[ni] === undefined ? 0 : cnt[ni] + 1; return {...q, item:ni, id:ni + '-' + cnt[ni]}; });
+  sel = null; multi.clear(); renderHead(); renderTable(); renderListHead(); renderAll(); renderDetail();
+  flash(`${gs.length}개를 이 건에서 삭제했습니다 — 라이브러리는 그대로입니다`);
+}
 function delFixed(){
   const f0 = S.fixed.find(f => f.id===sel.id); if (isRO(f0)) return roMsg();
   if (!confirm('정말 삭제하시겠습니까?')) return;
@@ -2545,7 +2565,7 @@ document.addEventListener('keydown', e => {
   if (!sel) return;
   if (e.key==='r' || e.key==='R') rotateSel();
   else if (e.key==='p' || e.key==='P') togglePin();
-  else if (e.key==='Delete'){ e.preventDefault(); unplaceSel(); }
+  else if (e.key==='Delete'){ if ($('shpEd').classList.contains('on') || $('modal').classList.contains('on')) return; e.preventDefault(); delSelPieces(); }   // 2026-12-05: Delete = 이 건에서 삭제(확인창), 대기열로 빼기는 [빼기] 버튼
   else if (e.key.startsWith('Arrow')){
     const o = sel.kind==='p' ? selPiece() : sel.kind==='f' ? S.fixed.find(q=>q.id===sel.id) : null;
     if (!o || o.placed===false) return; e.preventDefault(); if (o.pin) return pinnedMsg(); if (sel.kind==='f' && isRO(o)) return roMsg(); const d = e.shiftKey ? 100 : 10; pushHist();
@@ -2555,6 +2575,9 @@ document.addEventListener('keydown', e => {
     renderAll();
   }
 });
+
+// 창 닫기·새로고침 때 저장하지 않은 변경 경고 (2026-12-05)
+window.addEventListener('beforeunload', e => { if (isDirty() || ($('shpEd') && $('shpEd').classList.contains('on'))){ e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- 탭 · 버튼 ---------- */
 $('tabs').addEventListener('click', e => {
@@ -2908,7 +2931,7 @@ async function renderFloors(){
 }
 $('floorSeg').addEventListener('click', e => {
   const b = e.target.closest('[data-floor]'); if (!b || b.dataset.floor===savedId) return;
-  if (hist.length && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return;
+  if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return;
   loadPlan(b.dataset.floor);
 });
 $('tbody').addEventListener('change', e => { const el = e.target; if (!el.dataset.k) return; updateItem(+el.dataset.i, el.dataset.k, el.value); });
@@ -3087,14 +3110,18 @@ async function savePlan(){
   const now = new Date().toISOString();
   if (S.space.planType==='현황' && !savedId && S.space.baseId){
     const {data:ex} = await sb.from('space_plan').select('id').eq('space->>planType', '현황').eq('space->>baseId', S.space.baseId).limit(1);
-    if (ex && ex.length) savedId = ex[0].id;
+    if (ex && ex.length){ if (!confirm('이 층의 현황을 다른 사용자가 먼저 저장했습니다.\n지금 내용으로 덮어쓸까요?')) return; savedId = ex[0].id; savedInfo = null; }
+  }
+  if (savedId && savedInfo && savedInfo.raw){   // 다른 사람이 먼저 저장했는지 (2026-12-05)
+    const {data:cur} = await sb.from('space_plan').select('updated_at,updated_by').eq('id', savedId).single();
+    if (cur && cur.updated_at && Date.parse(cur.updated_at) !== Date.parse(savedInfo.raw) && !confirm(`${cur.updated_by || '다른 사용자'}님이 ${kst(cur.updated_at)}에 먼저 저장했습니다.\n지금 내용으로 덮어쓸까요? (취소하면 저장하지 않습니다)`)) return;
   }
   const body = {name:S.name, space:S.space, items:S.items, pieces:packPieces(), fixed:S.fixed, updated_by:USER || null, updated_at:now};
   let res;
   if (savedId) res = await sb.from('space_plan').update(body).eq('id', savedId).select('id').single();
   else res = await sb.from('space_plan').insert({...body, created_by:USER || null, created_at:now}).select('id').single();
   if (res.error){ alert('저장하지 못했습니다.\n' + res.error.message); return; }
-  savedId = res.data.id; savedInfo = {by:USER, at:kst(now)}; renderMeta(); if (APP==='review') renderLayBar(); flash(S.space.planType==='현황' ? '현황을 저장했습니다 — 건물 전체 보기에 반영됩니다' : '저장했습니다');
+  savedId = res.data.id; savedInfo = {by:USER, at:kst(now), raw:now}; hist.saved = true; renderMeta(); if (APP==='review') renderLayBar(); flash(S.space.planType==='현황' ? '현황을 저장했습니다 — 건물 전체 보기에 반영됩니다' : '저장했습니다');
 }
 let planRows = [];
 async function openLoad(){
@@ -3109,7 +3136,7 @@ async function loadPlan(id){
   const {data:r, error} = await sb.from('space_plan').select('*').eq('id', id).single();
   if (error || !r){ flash('불러오지 못했습니다'); return; }
   S = {name:r.name, space:normSpace({...SAMPLE.space, ...(r.space||{})}), items:(r.items||[]).map(o => ({...o})), pieces:(r.pieces||[]).map(o => ({...o, z:0})), fixed:(r.fixed||[]).map(o => ({...o}))};
-  savedId = r.id; savedInfo = {by:r.updated_by, at:kst(r.updated_at)}; hist = []; sel = null; dirtyItems = false; sortKey = null;
+  savedId = r.id; savedInfo = {by:r.updated_by, at:kst(r.updated_at), raw:r.updated_at}; hist = []; sel = null; dirtyItems = false; sortKey = null;
   if (!S.pieces.length && S.items.length){ buildPieces(); if (!MANUAL()) autoLayout(); }
   closeModal(); fullRender(); flash('불러왔습니다'); checkBaseChange();
 }
@@ -3777,7 +3804,7 @@ async function switchApp(a){
   if (a==='base') a = baseSub;
   if (a===APP) return;
   const prev = APP;
-  if (APP==='floor' && a!=='bld' && hist.length && !confirm('저장하지 않은 건물 기준 변경이 있습니다. 탭을 옮길까요?')) return;
+  if (APP==='floor' && a!=='bld' && isDirty() && !confirm('저장하지 않은 건물 기준 변경이 있습니다. 탭을 옮길까요?')) return;
   if (APP==='floor') floorKeep = a==='bld' ? {S, hist, sel, fid:curFloor && curFloor.id} : null;
   if (APP==='bld') $('bldBox').classList.remove('fs');
   if (APP==='review') reviewKeep = {S, savedId, savedInfo, hist, sel};
@@ -3826,9 +3853,9 @@ async function layOpenCur(fid){
   else { await startFromBase(fid, '현황'); flash('이 층의 현황이 아직 없습니다 — 물품·설비를 올려 배치하고 [저장]하면 현황이 됩니다'); }
   renderLayBar();
 }
-$('lyBldg').onchange = e => { const r = FLOORS.find(q => q.bldg===e.target.value); if (!r) return; if (hist.length && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')){ renderLayBar(); return; } layOpenCur(r.id); };
-$('lyFloors').addEventListener('click', e => { const b = e.target.closest('[data-lyf]'); if (!b) return; if (hist.length && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return; layOpenCur(b.dataset.lyf); });
-$('lyCur').onclick = () => { if (!layFloor) return; if (hist.length && !confirm('저장하지 않은 변경이 있습니다. 현황으로 이동할까요?')) return; layOpenCur(layFloor.id); };
+$('lyBldg').onchange = e => { const r = FLOORS.find(q => q.bldg===e.target.value); if (!r) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')){ renderLayBar(); return; } layOpenCur(r.id); };
+$('lyFloors').addEventListener('click', e => { const b = e.target.closest('[data-lyf]'); if (!b) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return; layOpenCur(b.dataset.lyf); });
+$('lyCur').onclick = () => { if (!layFloor) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 현황으로 이동할까요?')) return; layOpenCur(layFloor.id); };
 $('lyNew').onclick = () => {
   if (!layFloor) return; const d = new Date(), p = n => String(n).padStart(2, '0');
   modal(`<h3>검토안 만들기</h3><p class="note" style="margin-bottom:8px">지금 화면(${esc(tr(PT() || '이전 저장 건'))})을 바탕으로 새 검토안을 만듭니다. 현황은 바뀌지 않습니다.</p>
@@ -4027,13 +4054,13 @@ function renderFloorBar(){
 }
 $('fbBldg').onchange = e => { const r = FLOORS.find(q => q.bldg===e.target.value); if (r) floorGo(r.id); };
 $('fbFloors').addEventListener('click', e => { const b = e.target.closest('[data-fl]'); if (b) floorGo(b.dataset.fl); });
-function floorGo(id){ if (hist.length && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return; openFloor(id); }
-$('fbUse').onchange = e => { if (!curFloor) return; curFloor.use = e.target.value; S.space.mode = curFloor.use==='제조' ? 'site' : 'pallet'; hist.push(snap()); renderAll(); };
-$('fbStatus').onchange = e => { if (!curFloor) return; curFloor.status = e.target.value; hist.push(snap()); renderFloorBar(); };
+function floorGo(id){ if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return; openFloor(id); }
+$('fbUse').onchange = e => { if (!curFloor) return; curFloor.use = e.target.value; S.space.mode = curFloor.use==='제조' ? 'site' : 'pallet'; pushHist(); renderAll(); };
+$('fbStatus').onchange = e => { if (!curFloor) return; curFloor.status = e.target.value; pushHist(); renderFloorBar(); };
 $('fbLock').onchange = async e => {
   if (!curFloor) return; const on = e.target.checked;
-  if (on && hist.length && !confirm('저장하지 않은 변경이 있습니다. 먼저 저장하고 잠글까요?')){ e.target.checked = false; return; }
-  if (on && hist.length) await saveFloor(true);
+  if (on && isDirty() && !confirm('저장하지 않은 변경이 있습니다. 먼저 저장하고 잠글까요?')){ e.target.checked = false; return; }
+  if (on && isDirty()) await saveFloor(true);
   const now = new Date().toISOString();
   const {error} = await sb.from('space_floor').update({locked:on, updated_by:USER || null, updated_at:now}).eq('id', curFloor.id);
   if (error){ alert('저장하지 못했습니다.\n' + error.message); e.target.checked = !on; return; }
@@ -4046,17 +4073,33 @@ async function saveFloor(quiet){
   const now = new Date().toISOString();
   const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, beam:Number(S.space.beam) || 0, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site};
   const body = {space:sp, fixed:S.fixed, axes:S.space.axes || {}, use:curFloor.use, status:curFloor.status, updated_by:USER || null, updated_at:now};
+  { const {data:cur} = await sb.from('space_floor').select('updated_at,updated_by').eq('id', curFloor.id).single();   // 다른 사람이 먼저 저장했는지 (2026-12-05)
+    if (cur && cur.updated_at && curFloor.updated_at && Date.parse(cur.updated_at) !== Date.parse(curFloor.updated_at) && !confirm(`${cur.updated_by || '다른 사용자'}님이 ${kst(cur.updated_at)}에 이 층을 먼저 저장했습니다.\n지금 내용으로 덮어쓸까요? (취소하면 저장하지 않습니다)`)) return; }
   const {error} = await sb.from('space_floor').update(body).eq('id', curFloor.id);
   if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
   await sb.from('space_floor_log').insert({floor_id:curFloor.id, by_user:USER || null, action:'저장', snapshot:{space:sp, fixed:S.fixed, use:curFloor.use, status:curFloor.status}});
-  Object.assign(curFloor, body); hist = []; renderFloorBar(); if (!quiet) flash('건물 기준을 저장했습니다 — 이 층으로 새로 만드는 검토 건에 반영됩니다');
+  Object.assign(curFloor, body); hist.saved = true; renderFloorBar(); if (!quiet) flash('건물 기준을 저장했습니다 — 이 층으로 새로 만드는 검토 건에 반영됩니다');
 }
 $('fbSave').onclick = () => saveFloor(false);
 $('fbLog').onclick = async () => {
   if (!curFloor) return;
-  const {data} = await sb.from('space_floor_log').select('at,by_user,action').eq('floor_id', curFloor.id).order('at', {ascending:false}).limit(50);
-  modal(`<h3>${esc(flName(curFloor))} ${esc(tr('변경 이력'))}</h3>${(data || []).length ? `<ul class="plist">${data.map(r => `<li><div><b>${esc(tr(r.action || ''))}</b><br><span class="no-i18n">${esc(r.by_user || '-')} · ${esc(kst(r.at))}</span></div></li>`).join('')}</ul>` : '<p class="note">이력이 없습니다.</p>'}<div class="btns" style="margin-top:8px"><button class="btn" data-close data-perm="v">닫기</button></div>`);
+  const {data} = await sb.from('space_floor_log').select('id,at,by_user,action').eq('floor_id', curFloor.id).order('at', {ascending:false}).limit(50);
+  modal(`<h3>${esc(flName(curFloor))} ${esc(tr('변경 이력'))}</h3>${(data || []).length ? `<p class="note" style="margin-bottom:6px">[이 시점으로]를 누르면 그때 저장한 내용을 화면에 불러옵니다. [저장]해야 반영됩니다.</p><ul class="plist">${data.map(r => `<li><div><b>${esc(tr(r.action || ''))}</b><br><span class="no-i18n">${esc(r.by_user || '-')} · ${esc(kst(r.at))}</span></div>${r.action==='저장' ? `<button class="btn" data-flrest="${r.id}" data-perm="u">이 시점으로</button>` : ''}</li>`).join('')}</ul>` : '<p class="note">이력이 없습니다.</p>'}<div class="btns" style="margin-top:8px"><button class="btn" data-close data-perm="v">닫기</button></div>`);
 };
+// 변경 이력 → 이 시점으로 (2026-12-05): 그때 저장한 크기·고정요소를 화면에 불러옴, [저장]해야 반영
+$('modalBox').addEventListener('click', async e => {
+  const b = e.target.closest('[data-flrest]'); if (!b || !curFloor) return;
+  if (curFloor.locked) return roMsg();
+  const {data, error} = await sb.from('space_floor_log').select('snapshot,at').eq('id', b.dataset.flrest).single();
+  if (error || !data || !data.snapshot){ flash('불러오지 못했습니다'); return; }
+  const sn = data.snapshot; pushHist();
+  S.space = normSpace({...S.space, ...(sn.space || {})});
+  S.fixed = (sn.fixed || []).map(o => ({...o}));
+  if (sn.use){ curFloor.use = sn.use; S.space.mode = sn.use==='제조' ? 'site' : 'pallet'; }
+  if (sn.status) curFloor.status = sn.status;
+  sel = null; closeModal(); renderFloorBar(); fullRender();
+  flash(`${kst(data.at)} 시점을 불러왔습니다 — [저장]해야 반영됩니다`);
+});
 $('fbNewFloor').onclick = () => modal(`<h3>동·층 추가</h3><div class="grid2">
   <label class="f">동<input id="nfB" value="${esc(curFloor ? curFloor.bldg : '')}" placeholder="예: 현장동"></label><label class="f">층<input id="nfF" type="number" min="1" value="1"></label>
   <label class="f">길이 L (mm)<input id="nfL" type="number" value="${curFloor ? S.space.L : 20000}"></label><label class="f">폭 W (mm)<input id="nfW" type="number" value="${curFloor ? S.space.W : 10000}"></label>
@@ -4216,7 +4259,7 @@ async function bldGoFloor(fid){
   $('bldWrap').classList.remove('on');
   if (bldFrom==='floor'){ if (APP!=='floor') await switchApp('floor'); floorGo(fid); return; }
   if (APP!=='review') await switchApp('review');
-  if (hist.length && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return;
+  if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return;
   await layOpenCur(fid);
 }
 function bldSide(){
@@ -4321,7 +4364,20 @@ $('eqForm').addEventListener('input', e => { const ko = e.target.dataset.eqo; if
   const k = e.target.dataset.eq; if (!k || !eqCur) return; if (e.target.type==='checkbox'){ eqCur[k] = e.target.checked; eqPrev(); return; } eqCur[k] = ['L','W','H','kg','clear'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value; eqPrev(); });
 $('eqForm').addEventListener('change', e => { const k = e.target.dataset.eq; if (k==='shape' && eqCur){ eqCur.shape = e.target.value; eqPrev(); } });
 $('eqNew').onclick = () => eqEdit({name:'', maker:'', model:'', shape:'상자', L:1000, W:1000, H:1500, kg:0, clear:500, color:'#5B6B82', color2:'#E8E6DF', note:''});
-$('eqCopy').onclick = () => { if (!eqCur) return; const c = {...eqCur}; delete c.id; c.model = (c.model || '') + ' (복사)'; eqEdit(c); flash('복사했습니다 — 모델을 고친 뒤 저장하세요'); };
+$('eqCopy').onclick = () => {   // 다른 이름으로 저장 (2026-12-05)
+  if (!eqCur) return;
+  modal(`<h3>다른 이름으로 저장</h3><p class="note" style="margin-bottom:8px">지금 화면의 내용(모양 편집 포함)을 새 설비로 저장합니다. 원래 설비는 바뀌지 않습니다.</p>
+    <div class="grid2"><label class="f">설비명<input id="eqsaNm" class="no-i18n" value="${esc(eqCur.name || '')}"></label><label class="f">모델 및 규격<input id="eqsaMd" class="no-i18n" value="${esc(eqCur.model || '')}"></label></div>
+    <div class="btns" style="margin-top:10px"><button class="btn pri" id="eqsaOk" data-perm="c">저장</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
+  $('eqsaMd').focus();
+  $('eqsaOk').onclick = async () => {
+    const nm = $('eqsaNm').value.trim(), md = $('eqsaMd').value.trim();
+    if (!nm){ flash('설비명을 넣으세요'); return; }
+    if (EQUIP.some(q => normNm(q.name)===normNm(nm) && normNm(q.model)===normNm(md))){ flash('같은 설비명·모델이 이미 있습니다 — 이름이나 모델을 바꾸세요'); return; }
+    const c = JSON.parse(JSON.stringify(eqCur)); delete c.id; delete c.created_by; delete c.created_at; c.name = nm; c.model = md;
+    closeModal(); eqEdit(c); await $('eqSave').onclick();
+  };
+};
 $('eqSave').onclick = async () => {
   if (!eqCur) return; eqCur.name = String(eqCur.name || '').trim();
   if (!eqCur.name){ flash('설비명을 넣으세요'); return; }
@@ -4335,6 +4391,13 @@ $('eqSave').onclick = async () => {
 };
 $('eqDel').onclick = async () => {
   if (!eqCur || !eqCur.id) return;
+  { // 사용처 확인 (2026-12-05): 공정 라인·배치 건에서 쓰는 설비는 지우지 않음
+    const id = eqCur.id, used = [];
+    const [{data:ln}, {data:pl}] = await Promise.all([sb.from('space_line').select('line').eq('equip_id', id), sb.from('space_plan').select('name,items')]);
+    [...new Set((ln || []).map(r => r.line))].forEach(l => used.push(`공정 라인 — ${l}`));
+    (pl || []).forEach(r => { if ((r.items || []).some(it => { const q = equipOf(it); return q && q.id===id; })) used.push(`배치 건 — ${r.name || '(이름 없음)'}`); });
+    if (used.length){ modal(`<h3>삭제할 수 없습니다</h3><p class="note" style="margin-bottom:6px">이 설비를 아래에서 쓰고 있습니다. 먼저 빼고 삭제하세요.</p><ul class="plist">${used.map(u => `<li><div class="no-i18n">${esc(u)}</div></li>`).join('')}</ul><div class="btns" style="margin-top:8px"><button class="btn" data-close data-perm="v">닫기</button></div>`); return; }
+  }
   if (!confirm('정말 삭제하시겠습니까?')) return;
   const {error} = await sb.from('space_equip').delete().eq('id', eqCur.id);
   if (error){ alert('삭제하지 못했습니다.\n' + error.message); return; }
@@ -4662,7 +4725,7 @@ function rkForm(){
   h += `<label class="f" style="margin-top:6px">비고<input data-rk="note" value="${esc(r.note || '')}"></label>`;
   const cp = p.parts && p.parts.list && p.parts.list.length;
   h += `<p class="note" style="margin-top:4px;color:var(--point);font-weight:700">${cp ? `${tr('직접 편집한 모양')} · ${tr('부품')} ${p.parts.list.length}${tr('개')} — ${tr('입력값 대신 이 모양을 씁니다')}` : ''}</p>`;
-  h += `<div class="btns" style="margin-top:8px"><button class="btn pri" data-rka="save" data-perm="${r.id ? 'u' : 'c'}">저장</button>${r.id ? `<button class="btn" data-rka="dup" data-perm="c">복제</button><button class="btn" data-rka="del" data-perm="d">삭제</button>` : ''}<button class="btn" data-rka="shape" data-perm="u" title="정면·측면·윗면 도형으로 모양을 직접 고칩니다">모양 편집기</button>${cp ? `<button class="btn" data-rka="unshape" data-perm="u">입력값 모양으로</button>` : ''}</div>`;
+  h += `<div class="btns" style="margin-top:8px"><button class="btn pri" data-rka="save" data-perm="${r.id ? 'u' : 'c'}">저장</button>${r.id ? `<button class="btn" data-rka="saveas" data-perm="c" title="지금 화면의 내용으로 새 항목을 만듭니다 — 원래 항목은 바뀌지 않습니다">다른 이름으로 저장</button><button class="btn" data-rka="del" data-perm="d">삭제</button>` : ''}<button class="btn" data-rka="shape" data-perm="u" title="정면·측면·윗면 도형으로 모양을 직접 고칩니다">모양 편집기</button>${cp ? `<button class="btn" data-rka="unshape" data-perm="u">입력값 모양으로</button>` : ''}</div>`;
   $('rkForm').innerHTML = h; rkPrev();
   if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('rkForm'));
 }
@@ -4716,6 +4779,18 @@ $('rkForm').addEventListener('click', e => {
   const b = e.target.closest('[data-rka]'); if (!b || !rkCur) return; const a = b.dataset.rka;
   if (a==='save') rkSave();
   if (a==='del') rkDel();
+  if (a==='saveas'){   // 다른 이름으로 저장 (2026-12-05)
+    modal(`<h3>다른 이름으로 저장</h3><p class="note" style="margin-bottom:8px">지금 화면의 내용(모양 편집 포함)으로 새 ${esc(tr(rkCur.kind))}을(를) 만듭니다. 원래 항목은 바뀌지 않습니다.</p>
+      <label class="f">이름<input id="rksaNm" class="no-i18n" value="${esc(rkCur.name || '')}"></label>
+      <div class="btns" style="margin-top:10px"><button class="btn pri" id="rksaOk" data-perm="c">저장</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
+    $('rksaNm').focus(); $('rksaNm').select();
+    $('rksaOk').onclick = async () => {
+      const nm = $('rksaNm').value.trim(); if (!nm){ flash('이름을 넣으세요'); return; }
+      if (RACKS.some(q => q.kind===rkCur.kind && normNm(q.name)===normNm(nm))){ flash('같은 이름이 있습니다 — 다른 이름을 넣으세요'); return; }
+      const c = JSON.parse(JSON.stringify(rkCur)); c.id = null; c.name = nm; delete c.created_by; delete c.created_at;
+      closeModal(); rkCur = c; rkForm(); await rkSave();
+    };
+  }
   if (a==='dup'){ rkCur = {...JSON.parse(JSON.stringify(rkCur)), id:null, name:rkCur.name + ' 복사'}; rkForm(); renderRacks(); flash('복사본입니다 — 이름을 고치고 [저장]하세요'); }
   if (a==='shall'){ const s = rackShelves(rkCur.params); rkCur.params.shelves = s.map(() => s[0]); rkForm(); }
   if (a==='unshape'){ delete rkCur.params.parts; rkForm(); flash('입력값 모양으로 돌렸습니다 — [저장]해야 반영됩니다'); }
