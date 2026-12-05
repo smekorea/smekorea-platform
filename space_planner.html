@@ -282,6 +282,15 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
 /* 색 고르기 창(엑셀 방식) */
 #cpPop{position:fixed;z-index:200;display:none;background:#fff;border:1px solid #BFC5CE;box-shadow:0 6px 18px rgba(0,0,0,.18);border-radius:6px;padding:8px 10px 6px;font-size:12.5px;color:#111827}
 #cpPop.on{display:block}
+#cpPop{min-width:252px}
+#eqaInfo:empty{display:none}
+#cpPop .cptabs{display:flex;border-bottom:1px solid #D1D5DB;margin:0 0 8px}
+#cpPop .cptabs button{background:none;border:1px solid transparent;border-bottom:none;padding:4px 10px;font-size:12px;cursor:pointer;color:#565C64;margin-bottom:-1px;border-radius:4px 4px 0 0}
+#cpPop .cptabs button.on{background:#fff;border-color:#D1D5DB;color:#1B3A6B;font-weight:700}
+#cpPop .cphoney{position:relative;margin:4px auto 2px}
+#cpPop .cphex{position:absolute;padding:0;margin:0;min-width:0;min-height:0;border:none;cursor:pointer;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)}
+#cpPop .cphex:hover{transform:scale(1.25);z-index:2}
+#cpPop .cphex.on{box-shadow:inset 0 0 0 2px #fff,inset 0 0 0 3.5px #111827;transform:scale(1.2);z-index:1}
 #cpPop .cph{font-weight:700;margin:8px 0 5px}
 #cpPop .cph:first-child{margin-top:2px}
 #cpPop .cpg{display:grid;grid-template-columns:repeat(10,18px);gap:5px}
@@ -371,6 +380,8 @@ body.el-armed #svg{cursor:crosshair}
   <div class="floorbar" id="layBar">
     <label for="lyBldg">동</label><select id="lyBldg"></select>
     <span class="lbl2" style="font-size:12px;color:var(--text-sub)">층</span><div class="seg" id="lyFloors"></div>
+    <span class="lbl2" style="font-size:12px;color:var(--text-sub);margin-left:6px">뷰</span><div class="seg" id="lyView"><button class="btn" data-lyv="all" data-perm="v">전체</button><button class="btn" data-lyv="floor" data-perm="v" title="3D에서 벽·천장·기둥·창호를 숨기고 바닥과 배치물만 봅니다">바닥만</button></div>
+    <label class="lbl2" style="font-size:12px;color:var(--text-sub);display:flex;align-items:center;gap:4px">바닥 색<input type="color" id="lyFloorC" style="width:34px;height:24px;padding:0"></label>
     <span class="stbadge" id="lyState"></span><span class="meta no-i18n" id="lyMeta"></span>
     <div class="btns">
       <button class="btn" id="lyCur" data-perm="v" title="이 층의 지금 실제 배치(정본)를 엽니다">현황 보기</button>
@@ -495,6 +506,8 @@ body.el-armed #svg{cursor:crosshair}
           <label class="f">문 폭 (mm)<input id="sDW" type="number" placeholder="없음"></label>
           <label class="f">문 높이 (mm)<input id="sDH" type="number" placeholder="없음"></label>
           <label class="f">바닥 타일 (mm)<input id="sTile" type="number" placeholder="없음"></label>
+          <label class="f">바닥 색<span style="display:flex;gap:6px;align-items:center"><input id="sFloorC" type="color" style="width:52px;height:28px;padding:0"><button class="btn sm" id="sFloorDef" data-perm="v" title="바닥·격자 색을 기본으로 되돌립니다">기본색</button></span></label>
+          <label class="f">격자 색·투명도<span style="display:flex;gap:6px;align-items:center"><input id="sGridC" type="color" data-cpop="#sGridOp" style="width:52px;height:28px;padding:0"><input id="sGridOp" type="hidden"><span class="note no-i18n" id="sGridOpTxt"></span></span></label>
           <label class="f legacy">건물 묶음<input id="sGroup" placeholder="예: 창고동"></label>
           <label class="f legacy">층<input id="sFloor" type="number" min="1" placeholder="없음"></label>
           <label class="f legacy" style="flex-direction:row;align-items:center;gap:6px;grid-column:1/-1"><input id="sBase" type="checkbox" style="width:auto"> 도면 베이스로 사용 (새 건에서 골라 시작)</label>
@@ -540,6 +553,7 @@ body.el-armed #svg{cursor:crosshair}
             <button class="btn sm" id="bPaste" data-perm="v">엑셀 붙여넣기</button>
             <button class="btn sm" id="bXlsUp" data-perm="v">엑셀 파일 올리기</button>
             <button class="btn sm" id="bXlsTpl" data-perm="v">양식 받기</button>
+            <button class="btn sm" id="bXlsList" data-perm="v" title="지금 품목 리스트를 엑셀로 받습니다 — 양식과 같은 칸이라 그대로 다시 올릴 수 있습니다">품목 리스트 받기</button>
             <input type="file" id="xlsFile" accept=".xlsx,.xls,.csv" style="display:none">
           </div>
         </div>
@@ -1441,14 +1455,14 @@ const equipConv = (e, r) => { const o = (e && e.opt) || {}; return {cin:r && r.c
 // 부품 → THREE.Group (m 단위, 설비 왼쪽 앞 바닥이 원점). 글자 재질·일반 재질 캐시
 const EQ_MAT = {};
 function eqMat(c, op, t){
-  const k = c + '|' + op + '|' + (t ? t.t + t.fg : '');
+  const k = c + '|' + op + '|' + (t ? t.t + t.fg + (t.sz || 100) : '');
   if (EQ_MAT[k]) return EQ_MAT[k];
   const base = new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:!(op < 1)});
   if (!t) return EQ_MAT[k] = base;
   const cv = document.createElement('canvas'); cv.width = 512; cv.height = 128; const g = cv.getContext('2d');
   g.fillStyle = '#' + c.toString(16).padStart(6, '0'); g.fillRect(0, 0, 512, 128);
   g.fillStyle = t.fg || '#1E2225'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  let fs = 84; g.font = `italic bold ${fs}px Arial`; while (g.measureText(t.t).width > 480 && fs > 20){ fs -= 4; g.font = `italic bold ${fs}px Arial`; }
+  const fnt = n => `italic bold ${n}px 'Noto Sans KR', sans-serif`; let fs = Math.round(84 * Math.max(0.3, Math.min(2, (t.sz || 100)/100))); g.font = fnt(fs); while (g.measureText(t.t).width > 480 && fs > 12){ fs -= 4; g.font = fnt(fs); }   // 글자 크기 % (2026-12-05)
   g.fillText(t.t, 256, 68);
   const face = new THREE.MeshLambertMaterial({map:new THREE.CanvasTexture(cv)});
   return EQ_MAT[k] = [base, base, base, base, base, face];   // 정면(y=0) = three -z 면
@@ -1946,11 +1960,12 @@ function renderPlan(){
   geo = {pad, trayTop, k};
   const g = [], svgAisle = [];
   g.push(`<defs><pattern id="hatch" width="${fs(8)}" height="${fs(8)}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs(8)}" height="${fs(8)}" fill="#d6dae0"/><line x1="0" y1="0" x2="0" y2="${fs(8)}" stroke="#98A0AB" stroke-width="${fs(3)}"/></pattern></defs>`);
-  g.push(`<rect x="0" y="0" width="${L}" height="${W}" fill="#ffffff" stroke="#1B3A6B" stroke-width="${fs(2.5)}"/>`);
+  g.push(`<rect x="0" y="0" width="${L}" height="${W}" fill="${esc(S.space.floorC || '#ffffff')}" stroke="#1B3A6B" stroke-width="${fs(2.5)}"/>`);
   const tile = S.space.tile >= 100 ? S.space.tile : 0;   // 바닥 타일 격자 (예: 600×600 전도성 타일)
   if (tile){
-    for (let x = tile; x < L; x += tile) g.push(`<line x1="${x}" y1="0" x2="${x}" y2="${W}" stroke="${Math.round(x/tile)%5 ? '#EEF1F4' : '#D3D9E1'}" stroke-width="${fs(1)}"/>`);
-    for (let y = tile; y < W; y += tile) g.push(`<line x1="0" y1="${y}" x2="${L}" y2="${y}" stroke="${Math.round(y/tile)%5 ? '#EEF1F4' : '#D3D9E1'}" stroke-width="${fs(1)}"/>`);
+    const gC = S.space.gridC, gO = S.space.gridOp != null ? S.space.gridOp : 1, gStk = n => gC ? `stroke="${esc(gC)}" stroke-opacity="${n%5 ? gO*0.55 : gO}"` : `stroke="${n%5 ? '#EEF1F4' : '#D3D9E1'}" stroke-opacity="${gO}"`;   // 격자 색·투명도 (2026-12-05)
+    for (let x = tile; x < L; x += tile) g.push(`<line x1="${x}" y1="0" x2="${x}" y2="${W}" ${gStk(Math.round(x/tile))} stroke-width="${fs(1)}"/>`);
+    for (let y = tile; y < W; y += tile) g.push(`<line x1="0" y1="${y}" x2="${L}" y2="${y}" ${gStk(Math.round(y/tile))} stroke-width="${fs(1)}"/>`);
     for (let n = 5; n*tile < L; n += 5) g.push(`<text x="${n*tile}" y="${-fs(4)}" font-size="${fs(9.5)}" text-anchor="middle" fill="#8B95A5">${n}</text>`);
     for (let n = 5; n*tile < W; n += 5) g.push(`<text x="${-fs(4)}" y="${n*tile}" font-size="${fs(9.5)}" text-anchor="end" dominant-baseline="middle" fill="#8B95A5">${n}</text>`);
   }
@@ -1973,7 +1988,7 @@ function renderPlan(){
     if (OPEN_KINDS.includes(f.kind)){
       const isWin = f.kind==='창문', col = isWin ? '#2C6BB0' : f.kind==='셔터' ? '#565C64' : '#B5832B';
       const bz = !isWin ? BLK().find(q => q.id===f.id) : null;
-      g.push(`<g data-f="${esc(f.id)}" style="cursor:move">` + (bz ? `<rect x="${bz.x}" y="${bz.y}" width="${bz.lx}" height="${bz.wy}" fill="#F7E7A6" fill-opacity=".35" stroke="${col}" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>` : '') +
+      g.push(`<g data-f="${esc(f.id)}" style="cursor:move">` + (bz ? `<rect x="${bz.x}" y="${bz.y}" width="${bz.lx}" height="${bz.wy}" fill="${esc(f.zc || '#F7E7A6')}" fill-opacity="${f.zop != null ? f.zop : 0.35}" stroke="${col}" stroke-dasharray="${fs(4)} ${fs(3)}" stroke-width="${fs(1)}"/>` : '') +
         `<rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}" fill="${f.color || (isWin || (f.ws && f.ws.glass !== false) ? '#9CC3EB' : f.kind==='셔터' ? '#C3C8CF' : '#E9C46A')}" stroke="${s?'#F2B705':(f.fc || col)}" stroke-width="${fs(s?4:2)}"/>` + elPlan(f, fs) +
         `<text x="${f.x + f.lx/2}" y="${f.y + f.wy/2}" font-size="${fs(9.5)}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${fs(3)}">${esc(f.name||f.kind)}</text></g>`);
       continue;
@@ -2204,7 +2219,7 @@ function renderDetail(){
       ${f.kind==='고정물' ? `<label class="f">높이 (mm, 0=천장까지)<input data-fx="oh" type="number" value="${Math.round(f.oh ?? 1800)}"></label>` : ''}
       ${f.kind==='방' || f.kind==='벽' ? `<label class="f">벽 높이 (mm, 0=천장까지)<input data-fx="oh" type="number" value="${Math.round(Number(f.oh) || 0)}"></label>` : ''}
       ${f.kind==='방' ? roomDetail(f) : ''}
-      ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label>` : ''}</div>
+      ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label><label class="f">앞 비움(그림자) 색<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="zc" data-cpop='#detailBox [data-fx="zop"]' value="${esc(f.zc || '#F7E7A6')}" style="width:52px;height:28px;padding:0"><input type="hidden" data-fx="zop" value="${f.zop != null ? f.zop : 0.35}"><span class="note no-i18n">${Math.round((f.zop != null ? f.zop : 0.35)*100)}%</span><button class="btn sm" data-act="zcdef" data-perm="v">기본색</button></span></label>` : ''}</div>
       <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
       ${f.kind==='문' || f.kind==='셔터' ? '<p class="note" style="margin-top:6px">문·셔터 안쪽(앞 비움)은 비워 두는 구역으로 점검합니다. 평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>' : '<p class="note" style="margin-top:6px">평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>'}
       <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="fdup" data-perm="v" title="Ctrl+D (Ctrl+C → Ctrl+V)">복사</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
@@ -2262,13 +2277,14 @@ $('detailBox').addEventListener('click', e => {
   if (a==='toeq'){ const i = selItem(); if (i != null){ const it = S.items[i]; switchApp('equip'); eqEdit({name:it.name, model:it.spec || '', L:it.L, W:it.W, H:it.H, kg:it.kg, clear:500, shape:'상자', color:'#5B6B82', color2:'#E8E6DF'}); } }
   if (a==='cdef'){ const i = selItem(); if (i != null){ pushHist(); delete S.items[i].color; renderTable(); renderAll(); } }
   if (a==='elrepl' && sel && sel.kind==='f'){ const f = S.fixed.find(q => q.id===sel.id); if (f && isRO(f)) return roMsg(); if (APP==='floor') elOpen(sel.id); else flash('모양 바꾸기는 [건물 기준] 탭에서 합니다'); return; }
+  if (a==='zcdef' && sel && sel.kind==='f'){ const f = S.fixed.find(q => q.id===sel.id); if (f){ if (isRO(f)) return roMsg(); pushHist(); delete f.zc; delete f.zop; renderAll(); } return; }
   if (a==='fcdef' && sel && sel.kind==='f'){ const f = S.fixed.find(q => q.id===sel.id); if (f){ pushHist(); delete f.color; renderAll(); } }
 });
 $('detailBox').addEventListener('change', e => {
   const fx = e.target.dataset.fx, ik = e.target.dataset.ik;
   if (fx && sel && sel.kind==='f'){
     const f = S.fixed.find(q => q.id===sel.id); if (isRO(f)) return roMsg(); pushHist();
-    f[fx] = ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : ['sill','oh','clr','pt'].includes(fx) ? Math.max(0, Number(e.target.value)||0) : e.target.value;
+    f[fx] = fx==='zop' ? Math.max(0.05, Math.min(1, Number(e.target.value) || 0.35)) : ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : ['sill','oh','clr','pt'].includes(fx) ? Math.max(0, Number(e.target.value)||0) : e.target.value;
     if (fx==='wall'){ if (!f.wall) delete f.wall; wallSnap(f); }
     else wallSnap(f);
     if (fx==='kind' || fx==='wall'){ renderAll(); renderDetail(); return; }
@@ -2323,6 +2339,7 @@ function renderSpace(){
   const sp = S.space;
   $('sPreset').innerHTML = Object.keys(PRESETS).map(k => `<option value="${esc(k)}"${k===sp.preset?' selected':''}>${esc(k)}</option>`).join('');
   $('sL').value = sp.L||''; $('sW').value = sp.W||''; $('sH').value = sp.H||''; $('sBeam').value = sp.beam||''; $('sKg').value = sp.kg||''; $('sDW').value = sp.dW||''; $('sDH').value = sp.dH||''; $('sTile').value = sp.tile||''; $('sGroup').value = sp.group||''; $('sFloor').value = sp.floor||''; $('sBase').checked = !!sp.isBase;
+  $('sFloorC').value = (sp.floorC || '#ffffff').toLowerCase(); $('sGridC').value = (sp.gridC || '#d3d9e1').toLowerCase(); $('sGridOp').value = sp.gridOp != null ? sp.gridOp : 1; $('sGridOpTxt').textContent = Math.round((sp.gridOp != null ? sp.gridOp : 1)*100) + '%';
   $('spaceSum').textContent = `${sp.preset} · ${fmt(sp.L)}×${fmt(sp.W)}×H${fmt(sp.H)}`;
   document.querySelectorAll('#modeSeg .btn').forEach(b => b.classList.toggle('on', b.dataset.mode===sp.mode));
   $('palSet').style.display = sp.mode==='pallet' ? '' : 'none';
@@ -2915,6 +2932,12 @@ $('sPreset').onchange = e => { const p = PRESETS[e.target.value]; S.space.preset
   S.space[key] = Math.max(0, Number(e.target.value)||0);
   if (key!=='kg' && key!=='tile' && key!=='beam' && PRESETS[S.space.preset]) S.space.preset = '직접 입력 (현장·창고)';
   spaceChanged(); });
+// 바닥·격자 색 (2026-12-05) — 층 기준은 [저장]하면 이 층으로 새로 만드는 건에 반영
+function setFloorLook(k, v){ if (APP==='floor' && curFloor && curFloor.locked) return roMsg(); pushHist(); if (v==null) delete S.space[k]; else S.space[k] = v; renderSpace(); if (APP==='review') renderLayBar(); renderAll(); }
+$('sFloorC').onchange = e => setFloorLook('floorC', e.target.value.toUpperCase());
+$('sGridC').onchange = e => setFloorLook('gridC', e.target.value.toUpperCase());
+$('sGridOp').onchange = e => setFloorLook('gridOp', Math.max(0, Math.min(1, Number(e.target.value))));
+$('sFloorDef').onclick = () => { pushHist(); delete S.space.floorC; delete S.space.gridC; delete S.space.gridOp; renderSpace(); if (APP==='review') renderLayBar(); renderAll(); };
 $('sBase').onchange = e => { if (e.target.checked) S.space.isBase = true; else delete S.space.isBase; renderMeta(); };
 $('sGroup').onchange = e => { S.space.group = e.target.value.trim(); renderFloors(); };
 $('sFloor').onchange = e => { S.space.floor = Math.max(0, Number(e.target.value)||0); renderFloors(); };
@@ -2943,6 +2966,16 @@ $('bAddRow').onclick = () => {
 };
 // 엑셀 양식 (품명~비고 14칸) · 파일 올리기 → 붙여넣기 창으로 넘겨 교체/추가 선택
 const TPL_HEAD = ['품명','SPEC','포장형태','가로(mm)','세로(mm)','높이(mm)','수량','내품수량','개당중량(kg)','적재단수','혼적(Y/N)','회전(Y/N)','취급주의','비고'];
+// 품목 리스트 받기 (2026-12-05): 양식 14칸 + 총CBM·총중량·배치 — 앞 14칸은 [엑셀 파일 올리기]로 그대로 다시 올릴 수 있음
+$('bXlsList').onclick = () => {
+  if (!window.XLSX){ flash('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요'); return; }
+  if (!S.items.length){ flash('품목이 없습니다'); return; }
+  const head = [...TPL_HEAD, '총CBM', '총중량(kg)', '배치(놓음/전체)'];
+  const rows = S.items.map((it, i) => { const pc = placeOf(i); return [...F.map(k => it[k]), Number((it.L*it.W*it.H*it.qty/1e9).toFixed(3)), (it.kg || 0)*(it.qty || 0), `${pc.on}/${pc.all}`]; });
+  const ws = XLSX.utils.aoa_to_sheet([head, ...rows]); ws['!cols'] = head.map((h, i) => ({wch: i < 2 ? 22 : 11}));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'LIST');
+  XLSX.writeFile(wb, `${safeName(S.name || '스페이스플래너')}_품목리스트.xlsx`);
+};
 $('bXlsTpl').onclick = () => {
   if (!window.XLSX){ flash('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요'); return; }
   const ex = MODE()==='site' ? ['CHIP MOUNTER','NPM-W2','완제품',1280,2465,1444,1,1,2470,1,'N','Y','',''] : ['예시 박스','SPEC','박스',400,300,250,120,10,8,1,'Y','Y','',''];
@@ -2970,17 +3003,26 @@ $('bEqAdd').onclick = async () => {
   const names = [...new Set(EQUIP.map(e => e.name))].sort((a, b) => a.localeCompare(b, 'ko'));
   await loadLines();
   const lnames = lineNames();
-  modal(`<h3>설비·라인 불러오기</h3>
-    <h4 style="margin:2px 0 6px;font-size:13px">라인 통째로 (공정 순서대로)</h4>
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><select id="eqaLine" class="no-i18n">${lnames.map(n => `<option>${esc(n)}</option>`).join('')}</select><button class="btn pri" id="bEqaLine" data-perm="v">라인 불러오기</button><label style="display:flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="eqaRow" checked style="width:auto"> 한 줄로 이어서 놓기</label><span class="note" id="eqaLineMsg"></span></div>
-    <h4 style="margin:2px 0 6px;font-size:13px">설비 한 대씩</h4><p class="note" style="margin-bottom:8px">설비명을 고르면 그 설비의 모델 및 규격만 나옵니다. 추가하면 도면 아래 대기열에 나열됩니다.</p>
-    <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;max-width:560px">
-      <span>설비명</span><select id="eqaName" class="no-i18n">${names.map(n => `<option>${esc(n)}</option>`).join('')}</select>
-      <span>모델 및 규격</span><select id="eqaModel" class="no-i18n"></select>
-      <span>수량</span><input id="eqaQty" type="number" min="1" value="1" style="width:90px">
-    </div>
-    <div class="note no-i18n" id="eqaInfo" style="margin-top:8px"></div>
-    <div class="btns" style="margin-top:10px"><button class="btn pri" id="bEqaAdd" data-perm="v">추가</button><button class="btn" data-close data-perm="v">닫기</button><span class="note" id="eqaMsg"></span></div>`);
+  // 설비·라인 불러오기 창 (2026-12-05 정리): 두 구획(라인 통째로 / 설비 한 대씩) · 라벨 칸 정렬 · 버튼 오른쪽
+  const sec = (no, ttl, sub, body) => `<section style="border:1px solid var(--line-lt);border-radius:6px;margin-bottom:10px;overflow:hidden">
+      <div style="background:#F3F5F8;border-bottom:1px solid var(--line-lt);padding:7px 12px;display:flex;align-items:baseline;gap:8px"><b style="color:#1B3A6B;font-size:13px">${no} ${ttl}</b><span class="note">${sub}</span></div>
+      <div style="padding:10px 12px">${body}</div></section>`;
+  const grid = 'display:grid;grid-template-columns:96px 1fr;gap:8px 10px;align-items:center';
+  modal(`<div style="width:540px;max-width:100%"><h3 style="margin-bottom:10px">설비·라인 불러오기</h3>
+    ${sec('①', '라인 통째로', '공정 구성의 순서대로 올립니다', `<div style="${grid}">
+        <span>라인</span><select id="eqaLine" class="no-i18n">${lnames.map(n => `<option>${esc(n)}</option>`).join('')}</select>
+        <span>놓는 방식</span><label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="eqaRow" checked style="width:auto"> 한 줄로 이어서 놓기</label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px"><span class="note" id="eqaLineMsg"></span><button class="btn pri" id="bEqaLine" data-perm="v">라인 불러오기</button></div>`)}
+    ${sec('②', '설비 한 대씩', '설비명을 고르면 그 설비의 모델 및 규격만 나옵니다', `<div style="${grid}">
+        <span>설비명</span><select id="eqaName" class="no-i18n">${names.map(n => `<option>${esc(n)}</option>`).join('')}</select>
+        <span>모델 및 규격</span><select id="eqaModel" class="no-i18n"></select>
+        <span>수량</span><input id="eqaQty" type="number" min="1" value="1" style="width:90px">
+      </div>
+      <div class="note no-i18n" id="eqaInfo" style="margin-top:8px;padding:6px 8px;background:#F6F8FB;border:1px solid var(--line-lt);border-radius:4px"></div>
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:10px"><span class="note" id="eqaMsg"></span><button class="btn pri" id="bEqaAdd" data-perm="v">추가</button></div>`)}
+    <p class="note" style="margin:0 0 8px">추가한 설비는 도면 아래 대기열에 나열됩니다. 끌어서 놓거나 [빈자리 채우기]를 누르세요.</p>
+    <div class="btns" style="justify-content:flex-end"><button class="btn" data-close data-perm="v">닫기</button></div></div>`);
   eqaFill();
 };
 function eqaFill(){
@@ -3335,9 +3377,10 @@ window.V3 = (function(){
     if (pick){ m.userData = pick; pickable.push(m); }
     return m;
   }
-  function line(points, color, dashed){
+  function line(points, color, dashed, op){
     const g = new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(p[0], p[1], p[2])));
-    const m = dashed ? new THREE.LineDashedMaterial({color, dashSize:0.12, gapSize:0.08}) : new THREE.LineBasicMaterial({color});
+    const tp = op != null && op < 1 ? {transparent:true, opacity:op, depthWrite:false} : {};
+    const m = dashed ? new THREE.LineDashedMaterial({color, dashSize:0.12, gapSize:0.08, ...tp}) : new THREE.LineBasicMaterial({color, ...tp});
     const l = new THREE.Line(g, m); if (dashed) l.computeLineDistances(); world.add(l);
   }
   function plane(sx, sz, x, y, z, material, vertical){
@@ -3373,24 +3416,28 @@ window.V3 = (function(){
     trayDepth = trayLayout();
     // 바닥: 진한 회색 + 1m 격자
     const tile = S.space.tile >= 100 ? S.space.tile*MM : 0;   // 바닥 타일 격자 (5칸마다 진하게, 칸 번호 표시)
-    addBox(0, -0.04, 0, L, 0.04, W, mat(tile ? 0xC4CCD7 : 0xA9B3C1), null, null);
-    const gs = tile || 1;
-    for (let x = gs, n = 1; x < L - 0.01; x += gs, n++) line([[x, 0.002, 0],[x, 0.002, W]], tile && n%5 ? 0xAFB8C5 : 0x8B95A5);
-    for (let z = gs, n = 1; z < W - 0.01; z += gs, n++) line([[0, 0.002, z],[L, 0.002, z]], tile && n%5 ? 0xAFB8C5 : 0x8B95A5);
+    const FO = floorOnly();   // 바닥만 보기 (2026-12-05): 벽·천장·기둥·창호 등 고정요소 숨김(통로는 표시)
+    addBox(0, -0.04, 0, L, 0.04, W, mat(S.space.floorC ? parseInt(S.space.floorC.slice(1), 16) : (tile ? 0xC4CCD7 : 0xA9B3C1)), null, null);
+    const gs = tile || 1, gC = S.space.gridC ? parseInt(S.space.gridC.slice(1), 16) : null, gO = S.space.gridOp != null ? S.space.gridOp : 1;
+    const gCol = n => gC != null ? gC : (tile && n%5 ? 0xAFB8C5 : 0x8B95A5), gOp = n => gC != null && tile && n%5 ? gO*0.55 : gO;
+    if (gO > 0.01){
+      for (let x = gs, n = 1; x < L - 0.01; x += gs, n++) line([[x, 0.002, 0],[x, 0.002, W]], gCol(n), false, gOp(n));
+      for (let z = gs, n = 1; z < W - 0.01; z += gs, n++) line([[0, 0.002, z],[L, 0.002, z]], gCol(n), false, gOp(n));
+    }
     if (tile){
       const every = L/tile > 40 ? 10 : 5;
       for (let n = every; n*tile < L - 0.01; n += every) marks.push({pos:new THREE.Vector3(n*tile, 0.01, -0.25), text:String(n), cls:'v3tag tile'});
       for (let n = every; n*tile < W - 0.01; n += every) marks.push({pos:new THREE.Vector3(-0.25, 0.01, n*tile), text:String(n), cls:'v3tag tile'});
     }
     // 천장: 옅은 파랑 면 + 점선 테두리
-    plane(L, W, L/2, H, W/2, new THREE.MeshBasicMaterial({color:0x9CC3EB, transparent:true, opacity:0.13, side:THREE.DoubleSide, depthWrite:false}));
-    line([[0,H,0],[L,H,0],[L,H,W],[0,H,W],[0,H,0]], 0x2C6BB0, true);
+    if (!FO){ plane(L, W, L/2, H, W/2, new THREE.MeshBasicMaterial({color:0x9CC3EB, transparent:true, opacity:0.13, side:THREE.DoubleSide, depthWrite:false}));
+    line([[0,H,0],[L,H,0],[L,H,W],[0,H,W],[0,H,0]], 0x2C6BB0, true); }
     // 세로 모서리 + 바닥 테두리
     line([[0,0,0],[L,0,0],[L,0,W],[0,0,W],[0,0,0]], 0x1B3A6B);
-    [[0,0],[L,0],[L,W],[0,W]].forEach(([x,z]) => line([[x,0,z],[x,H,z]], 0x1B3A6B));
+    if (!FO) [[0,0],[L,0],[L,W],[0,W]].forEach(([x,z]) => line([[x,0,z],[x,H,z]], 0x1B3A6B));
     // 외벽(2026-12-03): 회청색 — 카메라 반대편 벽은 진하게, 카메라 쪽 벽은 옅게(안이 가려지지 않게), 진하기 3단계
     walls = [];
-    [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]].forEach(([a, b, x, y, z, v, n]) => {
+    (FO ? [] : [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]]).forEach(([a, b, x, y, z, v, n]) => {
       const m = plane(a, b, x, y, z, new THREE.MeshBasicMaterial({color:S.space.yard ? 0x8B95A5 : hx(extOf(S.space).wall), transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false}), v);
       walls.push({m, n:new THREE.Vector3(...n), c:new THREE.Vector3(x, y, z)}); });
     wallShade();
@@ -3402,6 +3449,7 @@ window.V3 = (function(){
     }
     // 고정요소
     for (const f of S.fixed){
+      if (FO && f.kind!=='통로') continue;
       if (f.kind==='통로'){
         const s = sel && sel.kind==='f' && sel.id===f.id;
         addBox(f.x*MM, 0, f.y*MM, f.lx*MM, 0.006, f.wy*MM, new THREE.MeshBasicMaterial({color:f.color ? parseInt(f.color.slice(1), 16) : 0xF2D16B, transparent:true, opacity:0.45, depthWrite:false}), s ? edgeSel : null, {kind:'f', id:f.id});
@@ -3425,7 +3473,7 @@ window.V3 = (function(){
             else addBox((f.x + (dep - b)/2)*MM, sill + z0*MM, (f.y + a)*MM, b*MM, h*MM, w*MM, fm);
           }
         } else addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : isSh ? 0x9AA1AA : 0xC9A24A, {transparent:true, opacity:0.85}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
-        if (!isWin){ const bz = BLK().find(q => q.id===f.id); plane(bz.lx*MM, bz.wy*MM, (bz.x + bz.lx/2)*MM, 0.005, (bz.y + bz.wy/2)*MM, new THREE.MeshBasicMaterial({color:0xF2D16B, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide})); }
+        if (!isWin){ const bz = BLK().find(q => q.id===f.id); plane(bz.lx*MM, bz.wy*MM, (bz.x + bz.lx/2)*MM, 0.005, (bz.y + bz.wy/2)*MM, new THREE.MeshBasicMaterial({color:f.zc ? parseInt(f.zc.slice(1), 16) : 0xF2D16B, transparent:true, opacity:f.zop != null ? f.zop : 0.35, depthWrite:false, side:THREE.DoubleSide})); }
         anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, sill + oh, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
         continue;
       }
@@ -3442,7 +3490,7 @@ window.V3 = (function(){
         const pm = s ? mat(0xF2B705, {transparent:true, opacity:0.75}) : mat(f.color ? parseInt(f.color.slice(1), 16) : 0xC9D1DC, {transparent:true, opacity:0.62});
         for (const q of roomSegs(f, S.space.L, S.space.W)) addBox(q.x*MM, 0, q.y*MM, q.lx*MM, hgt, q.wy*MM, pm, s ? edgeSel : edgeN, {kind:'f', id:f.id});
         plane(f.lx*MM, f.wy*MM, (f.x + f.lx/2)*MM, 0.004, (f.y + f.wy/2)*MM, new THREE.MeshBasicMaterial({color:s ? 0xF2B705 : 0xB8C0CC, transparent:true, opacity:s ? 0.3 : 0.18, depthWrite:false, side:THREE.DoubleSide}));
-        for (const z of roomEntZones(f)) plane(z.lx*MM, z.wy*MM, (z.x + z.lx/2)*MM, 0.005, (z.y + z.wy/2)*MM, new THREE.MeshBasicMaterial({color:0xF2D16B, transparent:true, opacity:0.35, depthWrite:false, side:THREE.DoubleSide}));
+        for (const z of roomEntZones(f)) plane(z.lx*MM, z.wy*MM, (z.x + z.lx/2)*MM, 0.005, (z.y + z.wy/2)*MM, new THREE.MeshBasicMaterial({color:f.zc ? parseInt(f.zc.slice(1), 16) : 0xF2D16B, transparent:true, opacity:f.zop != null ? f.zop : 0.35, depthWrite:false, side:THREE.DoubleSide}));
         anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
         continue;
       }
@@ -3835,6 +3883,9 @@ async function layInit(){
   const f = (layFloor && FLOORS.find(q => q.id===layFloor.id)) || FLOORS.find(q => q.bldg==='현장동' && q.floor===2) || FLOORS[0];
   if (f) await layOpenCur(f.id); else { renderLayBar(); fullRender(); }
 }
+// 바닥만 보기 (2026-12-05) — 사내 배치에서만, PC에 기억
+var FLOOR_ONLY = (() => { try { return localStorage.getItem('spaceplan_flooronly')==='1'; } catch(e){ return false; } })();
+function floorOnly(){ return APP==='review' && !!FLOOR_ONLY; }
 function renderLayBar(){
   const bl = [...new Set(FLOORS.map(r => r.bldg))], cb = layFloor ? layFloor.bldg : bl[0];
   $('lyBldg').innerHTML = bl.map(b => `<option${b===cb ? ' selected' : ''}>${esc(b)}</option>`).join('');
@@ -3843,6 +3894,8 @@ function renderLayBar(){
   $('lyState').className = 'stbadge ' + (cur ? 'cur' : 'rev'); $('lyState').textContent = tr(cur ? '현황' : pt==='검토안' ? '검토안' : '이전 저장 건');
   $('lyMeta').textContent = cur ? (S.space.desc || '') : (S.name || '');
   $('lyAdopt').style.display = pt==='현황' ? 'none' : '';
+  document.querySelectorAll('#lyView [data-lyv]').forEach(b => b.classList.toggle('on', (b.dataset.lyv==='floor')===FLOOR_ONLY));
+  $('lyFloorC').value = (S && S.space && S.space.floorC || '#ffffff').toLowerCase();
   if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('layBar'));
 }
 async function layOpenCur(fid){
@@ -3855,6 +3908,8 @@ async function layOpenCur(fid){
 }
 $('lyBldg').onchange = e => { const r = FLOORS.find(q => q.bldg===e.target.value); if (!r) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')){ renderLayBar(); return; } layOpenCur(r.id); };
 $('lyFloors').addEventListener('click', e => { const b = e.target.closest('[data-lyf]'); if (!b) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 다른 층으로 이동할까요?')) return; layOpenCur(b.dataset.lyf); });
+$('lyView').addEventListener('click', e => { const b = e.target.closest('[data-lyv]'); if (!b) return; FLOOR_ONLY = b.dataset.lyv==='floor'; try { localStorage.setItem('spaceplan_flooronly', FLOOR_ONLY ? '1' : '0'); } catch(err) {} renderLayBar(); if (window.V3) V3.schedule(); });
+$('lyFloorC').onchange = e => setFloorLook('floorC', e.target.value.toUpperCase());
 $('lyCur').onclick = () => { if (!layFloor) return; if (isDirty() && !confirm('저장하지 않은 변경이 있습니다. 현황으로 이동할까요?')) return; layOpenCur(layFloor.id); };
 $('lyNew').onclick = () => {
   if (!layFloor) return; const d = new Date(), p = n => String(n).padStart(2, '0');
@@ -4071,7 +4126,7 @@ async function saveFloor(quiet){
   if (!curFloor) return;
   if (curFloor.locked && !quiet) return roMsg();
   const now = new Date().toISOString();
-  const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, beam:Number(S.space.beam) || 0, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site};
+  const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, beam:Number(S.space.beam) || 0, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site, floorC:S.space.floorC || null, gridC:S.space.gridC || null, gridOp:S.space.gridOp != null ? S.space.gridOp : null};
   const body = {space:sp, fixed:S.fixed, axes:S.space.axes || {}, use:curFloor.use, status:curFloor.status, updated_by:USER || null, updated_at:now};
   { const {data:cur} = await sb.from('space_floor').select('updated_at,updated_by').eq('id', curFloor.id).single();   // 다른 사람이 먼저 저장했는지 (2026-12-05)
     if (cur && cur.updated_at && curFloor.updated_at && Date.parse(cur.updated_at) !== Date.parse(curFloor.updated_at) && !confirm(`${cur.updated_by || '다른 사용자'}님이 ${kst(cur.updated_at)}에 이 층을 먼저 저장했습니다.\n지금 내용으로 덮어쓸까요? (취소하면 저장하지 않습니다)`)) return; }
@@ -4333,7 +4388,7 @@ $('modalBox').addEventListener('click', async e => {
   if (e.target.id!=='baseApply') return;
   const {data:r} = await sb.from('space_floor').select('*').eq('id', e.target.dataset.base).single(); if (!r) return;
   pushHist();
-  Object.assign(S.space, {L:r.space.L, W:r.space.W, H:r.space.H, beam:r.space.beam || 0, tile:r.space.tile || 0, axes:r.axes || {}, baseAt:r.updated_at, baseStatus:r.status});
+  Object.assign(S.space, {L:r.space.L, W:r.space.W, H:r.space.H, beam:r.space.beam || 0, tile:r.space.tile || 0, floorC:r.space.floorC || null, gridC:r.space.gridC || null, gridOp:r.space.gridOp != null ? r.space.gridOp : null, axes:r.axes || {}, baseAt:r.updated_at, baseStatus:r.status});
   S.fixed = (r.fixed || []).map(o => ({...o})).concat(S.fixed.filter(f => f.local));
   closeModal(); fullRender(); flash('새 건물 기준을 적용했습니다');
 });
@@ -4510,7 +4565,7 @@ function shpViewSvg(view){
     if (prof){ const pts = q.p.map(([a, z]) => { const uu = view.mir ? U - a : a; return `${uu},${-z}`; }).join(' '); g.push(`<polygon points="${pts}" ${st}/>`); }
     else if (circ) g.push(`<ellipse cx="${(u0 + u1)/2}" cy="${-(v0 + v1)/2}" rx="${(u1 - u0)/2}" ry="${(v1 - v0)/2}" ${st}/>`);
     else g.push(`<rect x="${u0}" y="${-v1}" width="${Math.max(1, u1 - u0)}" height="${Math.max(1, v1 - v0)}" ${st}/>`);
-    if (q.t && q.t.t && view.id==='front') g.push(`<text x="${(u0 + u1)/2}" y="${-(v0 + v1)/2}" font-size="${Math.max(20, Math.min(v1 - v0, (u1 - u0)/Math.max(2, q.t.t.length)*1.4))}" text-anchor="middle" dominant-baseline="middle" fill="${esc(q.t.fg || '#1E2225')}" font-weight="700" pointer-events="none">${esc(q.t.t)}</text>`);
+    if (q.t && q.t.t && view.id==='front') g.push(`<text x="${(u0 + u1)/2}" y="${-(v0 + v1)/2}" font-size="${Math.max(20, Math.min(v1 - v0, (u1 - u0)/Math.max(2, q.t.t.length)*1.4)) * Math.max(0.3, Math.min(2, (q.t.sz || 100)/100))}" text-anchor="middle" dominant-baseline="middle" fill="${esc(q.t.fg || '#1E2225')}" font-weight="700" pointer-events="none">${esc(q.t.t)}</text>`);
   }
   // 선택: 모서리 손잡이(크기) + 비스듬 면 꼭짓점
   if (shp.sel >= 0 && shp.list[shp.sel]){
@@ -4539,9 +4594,9 @@ function shpProps(){
   if (q.cy) h += `<label class="f">원기둥 방향<select data-spk="ax">${[['z','세로(위로)'],['y','앞뒤'],['x','좌우']].map(([v, t]) => `<option value="${v}"${q.ax===v || (!q.ax && v==='z') ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
   if (q.p) h += `<label class="f">밀어내는 방향<select data-spk="pax"><option value="y"${q.ax==='y' ? ' selected' : ''}>정면 단면 → 앞뒤로</option><option value="x"${q.ax==='x' ? ' selected' : ''}>옆 단면 → 좌우로</option></select></label>
     <label class="f" style="grid-column:1/-1">단면 꼭짓점 (가로,높이 ; …) <span class="note">${q.ax==='y' ? '정면' : '측면'} 보기에서 흰 점을 끌어도 됩니다</span><input data-spk="pts" value="${esc(q.p.map(p => p.join(',')).join(' ; '))}"></label>`;
-  h += `<label class="f">색<input type="color" data-spk="c" value="${esc(shpHex(q.c))}" style="height:30px;padding:0"></label>
+  h += `<label class="f">색<input type="color" data-spk="c" data-cpop='#shpProp [data-spk="op"]' value="${esc(shpHex(q.c))}" style="height:30px;padding:0"></label>
     <label class="f">투명도 (1=불투명)<input data-spk="op" type="number" step="0.05" min="0.1" max="1" value="${q.op || 1}"></label>`;
-  if (q.b) h += `<label class="f">명판 글자 (정면)<input data-spk="tt" value="${esc((q.t && q.t.t) || '')}"></label><label class="f">글자 색<input type="color" data-spk="tf" value="${esc((q.t && q.t.fg) || '#1E2225')}" style="height:30px;padding:0"></label>`;
+  if (q.b) h += `<label class="f">명판 글자 (정면)<input data-spk="tt" value="${esc((q.t && q.t.t) || '')}"></label><label class="f">글자 크기 (%)<input data-spk="tz" type="number" min="30" max="200" step="10" value="${(q.t && q.t.sz) || 100}"></label><label class="f">글자 색<input type="color" data-spk="tf" value="${esc((q.t && q.t.fg) || '#1E2225')}" style="height:30px;padding:0"></label>`;
   h += `</div><div class="btns" style="margin-top:6px"><button class="btn sm" data-shpa="dup" data-perm="v">복제 (Ctrl+D)</button><button class="btn sm" data-shpa="del" data-perm="v">삭제 (Del)</button></div>`;
   box.innerHTML = h;
 }
@@ -4660,8 +4715,9 @@ $('shpEd').addEventListener('change', e => {
   if (k==='nm') q.nm = v;
   else if (k==='c') q.c = v;
   else if (k==='op') q.op = Math.max(0.1, Math.min(1, Number(v) || 1));
-  else if (k==='tt'){ if (v.trim()) q.t = {t:v.trim(), fg:(q.t && q.t.fg) || '#1E2225'}; else delete q.t; }
-  else if (k==='tf'){ q.t = {t:(q.t && q.t.t) || 'NAME', fg:v}; }
+  else if (k==='tt'){ if (v.trim()) q.t = {...(q.t || {}), t:v.trim(), fg:(q.t && q.t.fg) || '#1E2225'}; else delete q.t; }
+  else if (k==='tf'){ q.t = {...(q.t || {}), t:(q.t && q.t.t) || 'NAME', fg:v}; }
+  else if (k==='tz'){ q.t = {...(q.t || {}), t:(q.t && q.t.t) || 'NAME', fg:(q.t && q.t.fg) || '#1E2225', sz:Math.max(30, Math.min(200, Number(v) || 100))}; }
   else if (k==='ax'){ q.ax = v; shpSetBox(q, b); }
   else if (k==='pax'){ const o = shpBox(q); q.ax = v; q.p = q.p.map(([a, z]) => [v==='y' ? Math.round(o[0] + (a - o[1])) : Math.round(o[1] + (a - o[0])), z]); if (v==='y'){ q.o = o[1]; q.d = o[4] - o[1]; } else { q.o = o[0]; q.d = o[3] - o[0]; } }
   else if (k==='pts'){ const pts = v.split(';').map(s => s.split(',').map(x => Math.round(Number(x.trim())))).filter(p => p.length===2 && p.every(Number.isFinite)); if (pts.length >= 3) q.p = pts; else { flash('꼭짓점은 3개 이상, 「가로,높이 ; 가로,높이」 형식으로 넣으세요'); shp.hist.pop(); } }
@@ -4855,18 +4911,51 @@ function cpSet(inp, c){
   inp.dispatchEvent(new Event('input', {bubbles:true})); inp.dispatchEvent(new Event('change', {bubbles:true}));
 }
 function cpClose(){ const p = $('cpPop'); if (p) p.classList.remove('on'); cpTarget = null; }
+// 색 고르기 창 (2026-12-05 개편): [표준] 육각형 색표 · [테마] 엑셀 방식 · [사용자 지정] 코드 입력 + 투명도(지원하는 항목만)
+let cpTab = (() => { try { return localStorage.getItem('spaceplan_cptab') || 'std'; } catch(e){ return 'std'; } })();
+function cpHoney(cur){
+  const R = 6, w = 19, hh = Math.round(w*1.1547), vs = Math.round(hh*0.75), W0 = (2*R + 1)*w, out = [];
+  const LT = [1, 0.9, 0.8, 0.68, 0.56, 0.45, 0.33];
+  for (let r = -R; r <= R; r++){
+    const q0 = Math.max(-R, -R - r), q1 = Math.min(R, R - r), n = q1 - q0 + 1, x0 = (W0 - n*w)/2;
+    for (let i = 0; i < n; i++){
+      const qa = q0 + i, d = Math.max(Math.abs(qa), Math.abs(r), Math.abs(qa + r));
+      const px = x0 + i*w + w/2 - W0/2, py = r*vs;
+      const hue = d ? ((Math.atan2(py, px)*180/Math.PI + 300 + 720) % 360) : 0;
+      const c = d ? cpHex(hue/360, d >= 6 ? 0.75 : 1, LT[d]) : '#FFFFFF';
+      out.push(`<button type="button" class="cphex${c===cur ? ' on' : ''}" data-cpc="${c}" title="${c}" style="left:${Math.round(x0 + i*w)}px;top:${(r + R)*vs}px;width:${w}px;height:${hh}px;background:${c}"></button>`);
+    }
+  }
+  const grays = Array.from({length:15}, (_, k) => cpHex(0, 0, 1 - k/14)), gw = 15, gh = Math.round(gw*1.1547);
+  const gy = 2*R*vs + hh + 8, gx0 = (W0 - grays.length*gw)/2;
+  grays.forEach((c, k) => out.push(`<button type="button" class="cphex${c===cur ? ' on' : ''}" data-cpc="${c}" title="${c}" style="left:${Math.round(gx0 + k*gw)}px;top:${gy}px;width:${gw}px;height:${gh}px;background:${c}"></button>`));
+  return `<div class="cphoney" style="width:${W0}px;height:${gy + gh}px">${out.join('')}</div>`;
+}
 function cpOpen(inp){
   cpTarget = inp; const p = $('cpPop'), cur = (inp.value || '').toUpperCase();
   const sw = (c, big) => `<button type="button" class="cpsw${big ? ' b' : ''}${c.toUpperCase()===cur ? ' on' : ''}" data-cpc="${c}" title="${c}" style="background:${c}"></button>`;
-  const cols = CP_THEME.map(c => [c, ...cpShades(c)]), rc = cpRecent();
-  p.innerHTML = `<div class="cph">${tr('테마 색')}</div>
-    <div class="cpg">${CP_THEME.map(c => sw(c, true)).join('')}</div>
-    <div class="cpg sh">${[0, 1, 2, 3, 4].map(i => cols.map(col => sw(col[i + 1])).join('')).join('')}</div>
-    <div class="cph">${tr('표준 색')}</div><div class="cpg">${CP_STD.map(c => sw(c, true)).join('')}</div>
-    ${rc.length ? `<div class="cph">${tr('최근에 사용한 색')}</div><div class="cpg">${rc.map(c => sw(c, true)).join('')}</div>` : ''}
-    <button type="button" class="cpmore" data-cpmore="1"><span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);vertical-align:-3px;margin-right:8px"></span>${tr('다른 색...')}</button>
-    <div class="cpcur"><span class="cpsw b" style="background:${cur || '#FFFFFF'}"></span><span>${tr('현재')} ${cur}</span></div>`;
+  const rc = cpRecent();
+  const tabs = `<div class="cptabs">${[['std', '표준'], ['theme', '테마'], ['custom', '사용자 지정']].map(([k, l]) => `<button type="button" class="${cpTab===k ? 'on' : ''}" data-cptab="${k}">${tr(l)}</button>`).join('')}</div>`;
+  let body = '';
+  if (cpTab==='theme'){
+    const cols = CP_THEME.map(c => [c, ...cpShades(c)]);
+    body = `<div class="cph">${tr('테마 색')}</div><div class="cpg">${CP_THEME.map(c => sw(c, true)).join('')}</div>
+      <div class="cpg sh">${[0, 1, 2, 3, 4].map(i => cols.map(col => sw(col[i + 1])).join('')).join('')}</div>
+      <div class="cph">${tr('표준 색')}</div><div class="cpg">${CP_STD.map(c => sw(c, true)).join('')}</div>`;
+  } else if (cpTab==='custom'){
+    body = `<div class="cph">${tr('색 코드')}</div><div style="display:flex;gap:6px;align-items:center"><span class="cpsw b" style="background:${cur || '#FFFFFF'}"></span><input id="cpHexIn" class="no-i18n" value="${cur}" maxlength="7" style="width:90px"><button type="button" class="btn sm" data-cphexok="1">${tr('적용')}</button></div>
+      <button type="button" class="cpmore" data-cpmore="1"><span style="display:inline-block;width:16px;height:16px;border-radius:50%;background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red);vertical-align:-3px;margin-right:8px"></span>${tr('다른 색...')}</button>`;
+  } else body = cpHoney(cur);
+  if (rc.length) body += `<div class="cph">${tr('최근에 사용한 색')}</div><div class="cpg">${rc.map(c => sw(c, true)).join('')}</div>`;
+  const opEl = inp.dataset.cpop ? document.querySelector(inp.dataset.cpop) : null;
+  let opH = '';
+  if (opEl){ const mn = Math.round((Number(opEl.min) || 0)*100), v = Math.round((opEl.value === '' ? 1 : Number(opEl.value))*100);
+    opH = `<div class="cph">${tr('투명도')} <span class="no-i18n" id="cpOpTxt" style="font-weight:400">${v}%</span> <span class="note" style="font-weight:400">${tr('100% = 불투명')}</span></div><input type="range" id="cpOp" min="${Math.max(5, mn)}" max="100" step="5" value="${v}" style="width:100%">`; }
+  p.innerHTML = tabs + body + opH + `<div class="cpcur"><span class="cpsw b" style="background:${cur || '#FFFFFF'}"></span><span>${tr('현재')} ${cur}</span></div>`;
   p.classList.add('on');
+  if (opEl){ const sl = $('cpOp'); sl.oninput = () => { $('cpOpTxt').textContent = sl.value + '%'; };
+    sl.onchange = () => { opEl.value = String(Number(sl.value)/100); opEl.dispatchEvent(new Event('input', {bubbles:true})); opEl.dispatchEvent(new Event('change', {bubbles:true})); }; }
+  const hi = $('cpHexIn'); if (hi) hi.onkeydown = ev => { if (ev.key==='Enter'){ ev.preventDefault(); p.querySelector('[data-cphexok]').click(); } };
   const r = inp.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
   let x = r.left, y = r.bottom + 4; if (x + w > innerWidth - 8) x = innerWidth - w - 8; if (y + h > innerHeight - 8) y = Math.max(8, r.top - h - 4);
   p.style.left = Math.max(8, x) + 'px'; p.style.top = y + 'px';
@@ -4876,6 +4965,8 @@ document.addEventListener('click', e => {
   const inp = e.target.closest && e.target.closest('input[type="color"]');
   if (inp && !inp.dataset.cpnative && !e.shiftKey){ e.preventDefault(); if (cpTarget===inp && $('cpPop').classList.contains('on')) cpClose(); else cpOpen(inp); return; }
   const pop = $('cpPop'); if (!pop || !pop.classList.contains('on')) return;
+  const tb = e.target.closest('[data-cptab]'); if (tb && cpTarget){ cpTab = tb.dataset.cptab; try { localStorage.setItem('spaceplan_cptab', cpTab); } catch(err) {} cpOpen(cpTarget); return; }
+  if (e.target.closest('[data-cphexok]') && cpTarget){ let v = ($('cpHexIn').value || '').trim().toUpperCase(); if (!v.startsWith('#')) v = '#' + v; if (/^#[0-9A-F]{3}$/.test(v)) v = '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3]; if (!/^#[0-9A-F]{6}$/.test(v)){ flash('색 코드는 #RRGGBB 형식으로 넣으세요'); return; } const t = cpTarget; cpClose(); cpSet(t, v); return; }
   const c = e.target.closest('[data-cpc]'); if (c && cpTarget){ const t = cpTarget; cpClose(); cpSet(t, c.dataset.cpc); return; }
   if (e.target.closest('[data-cpmore]') && cpTarget){   // 다른 색: 브라우저 기본 색 창
     const t = cpTarget, tmp = document.createElement('input'); tmp.type = 'color'; tmp.value = t.value || '#ffffff'; tmp.dataset.cpnative = '1';
