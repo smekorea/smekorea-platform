@@ -962,7 +962,7 @@ const EL_DEF = (() => {
   a('마당', '주차칸 (트럭) 3,500×10,000', {kind:'고정물', L:3500, D:10000, H:10, sym:'park', color:'#FFFFFF'});
   a('마당', '차선 (흰 선)', {kind:'고정물', L:5000, D:120, H:10, color:'#FFFFFF'});
   a('마당', '경비실 2,500×3,000', {kind:'고정물', L:2500, D:3000, H:2600, color:'#3A3D42'});
-  a('간판', '벽 간판 (가로 글자)', {kind:'간판', L:8000, D:100, H:900, sill:2500, sign:{bg:'', items:[{t:'text', s:'SME KOREA', font:'Arial Black', sz:620, c:'#FFFFFF', x:300, y:140}]}});
+  a('간판', '벽 간판 (가로 글자)', {kind:'간판', L:8000, D:100, H:900, sill:2500, sign:{bg:'', items:[{t:'img', src:'assets/logo/sm_mark.png', x:200, y:120, h:660}, {t:'text', s:'SME KOREA', font:'Arial Black', sz:620, c:'#FFFFFF', x:1500, y:140}]}});
   a('간판', '옥상 판넬 간판 (글자)', {kind:'간판', L:9000, D:100, H:900, sill:4100, sign:{bg:'', items:[{t:'text', s:'주식회사 에스엠이코리아', font:'검은고딕', sz:640, c:'#FFFFFF', x:200, y:130}]}});
   a('간판', '세로 자립 간판 (정문)', {kind:'간판', L:1000, D:350, H:5000, sill:1200, color:'#1E2225', sign:{bg:'#1E2225', items:[{t:'rect', x:60, y:0, w:60, h:5000, c:'#D7281E'}, {t:'text', s:'주식회사 에스엠이코리아', font:'검은고딕', sz:330, c:'#FFFFFF', x:560, y:420, vert:true}]}});
   return R;
@@ -2057,6 +2057,7 @@ function renderPlan(){
         `<text x="${f.x + f.lx/2}" y="${f.y + f.wy/2}" font-size="${fs(9.5)}" text-anchor="middle" dominant-baseline="middle" fill="${col}" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${fs(3)}">${esc(f.name||f.kind)}</text></g>`);
       continue;
     }
+    if (f.sym==='tree'){ g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}" fill="${s ? '#F7D774' : '#4E9A3A'}" fill-opacity=".55" stroke="${s ? '#E0A800' : '#2F6B24'}" stroke-width="${fs(s ? 4 : 1.5)}"/><circle cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" r="${Math.min(f.lx, f.wy)*0.06}" fill="#6B4A2B"/>${label(f.x, f.y, f.lx, f.wy, f.name || '나무', fs, '#1E3A14')}</g>`); continue; }
     g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><${f.sym==='round' ? `ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}"` : `rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}"`} fill="${s ? '#F7D774' : f.color || (f.kind==='벽' ? '#8B95A5' : f.kind==='고정물' ? '#D9B48F' : 'url(#hatch)')}" stroke="${s?'#E0A800':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>` + elSym(f.sym, f.x, f.y, f.lx, f.wy, fs(1)) + roomPlan(f, fs) +(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
       label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
   }
@@ -3666,6 +3667,7 @@ window.V3 = (function(){
     // 고정요소
     for (const f of S.fixed){
       if (FO && f.kind!=='통로') continue;
+      if (f.sym==='tree'){ const s = sel && sel.kind==='f' && sel.id===f.id; treeObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 5500)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || '나무', fixed:true, sel:s}); continue; }
       if (f.kind==='간판'){ const s = sel && sel.kind==='f' && sel.id===f.id; signObjs(f, S.space.L, S.space.W, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, ((Number(f.sill) || 0) + (Number(f.oh) || 900))*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue; }
       if (f.kind==='통로'){
         const s = sel && sel.kind==='f' && sel.id===f.id;
@@ -4450,10 +4452,38 @@ const SIGN_FONTS = [
 const signFont = n => SIGN_FONTS.find(f => f[0]===n) || SIGN_FONTS[1];
 const signW = f => !f ? 1000 : f.wall ? ((f.wall==='북' || f.wall==='남') ? f.lx : f.wy) : Math.max(f.lx, f.wy);
 let SIGN_TEX = {};
+// 회사 로고 (2026-12-05 상무님 제공 원본에서 잘라 assets/logo에 보관, 배경 투명). _w = 흰 글자(어두운 벽용)
+const LOGOS = [['SM 로고', 'assets/logo/sm_mark.png'],
+  ['SMEKOREA', 'assets/logo/logo_smekorea.png'], ['SMEKOREA (흰 글자)', 'assets/logo/logo_smekorea_w.png'],
+  ['SMETH', 'assets/logo/logo_smeth.png'], ['SMETH (흰 글자)', 'assets/logo/logo_smeth_w.png'],
+  ['GSMEIN', 'assets/logo/logo_gsmein.png'], ['GSMEIN (흰 글자)', 'assets/logo/logo_gsmein_w.png'],
+  ['SME Tianjin', 'assets/logo/logo_sme_tianjin.png'], ['SME Tianjin (흰 글자)', 'assets/logo/logo_sme_tianjin_w.png'],
+  ['SME 박스 · SMEKOREA', 'assets/logo/logo_box_smekorea.png'], ['SME 박스 · SMEKOREA (흰 글자)', 'assets/logo/logo_box_smekorea_w.png'],
+  ['SME 박스 · SMETH', 'assets/logo/logo_box_smeth.png'], ['SME 박스 · SMETH (흰 글자)', 'assets/logo/logo_box_smeth_w.png'],
+  ['SME 박스 · GSMEIN', 'assets/logo/logo_box_gsmein.png'], ['SME 박스 · GSMEIN (흰 글자)', 'assets/logo/logo_box_gsmein_w.png'],
+  ['SME 박스 · SME Tianjin', 'assets/logo/logo_box_sme_tianjin.png'], ['SME 박스 · SME Tianjin (흰 글자)', 'assets/logo/logo_box_sme_tianjin_w.png']];
+const LOGO_IMG = {}; let logoRedrawT = 0;
+function logoImg(src){
+  if (LOGO_IMG[src]) return LOGO_IMG[src];
+  const im = new Image(); im.onload = () => { SIGN_TEX = {}; clearTimeout(logoRedrawT); logoRedrawT = setTimeout(() => { try { if (signEd) signEdRender(); if (window.V3) V3.schedule(); if ($('bldWrap') && $('bldWrap').classList.contains('on')) bldDraw(false); if (sel && sel.kind==='f') renderDetail(); } catch(e) {} }, 60); };
+  im.src = src; LOGO_IMG[src] = im; return im;
+}
+// 나무 (2026-12-05): 마당 흡연실·쓰레기장 사이 — 지붕을 뚫고 자란 큰 나무(높이 oh, 기본 5.5m), 줄기 + 둥근 잎 덩어리
+function treeObjs(f, selOn){
+  const M = 0.001, out = [], cx = (f.x + f.lx/2)*M, cz = (f.y + f.wy/2)*M, H = Math.max(2000, Number(f.oh) || 5500)*M, R = Math.min(f.lx, f.wy)/2*M, tH = H*0.45;
+  const bark = new THREE.MeshLambertMaterial({color:selOn ? 0xF2B705 : 0x6B4A2B});
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(R*0.07, R*0.1, tH, 12), bark); trunk.position.set(cx, tH/2, cz); trunk.userData = {pk:true}; out.push(trunk);
+  [[0.55, 0.62, 0.35], [-0.5, 0.6, -0.3], [0.1, 0.7, -0.6]].forEach(([dx, h0, dz]) => { const br = new THREE.Mesh(new THREE.CylinderGeometry(R*0.03, R*0.05, H*0.3, 8), bark); br.position.set(cx + dx*R*0.3, H*h0 - H*0.1, cz + dz*R*0.3); br.rotation.z = -dx*0.7; br.rotation.x = dz*0.7; out.push(br); });
+  const greens = [0x3E8E2F, 0x4FA83A, 0x2F6B24, 0x5BB443], cl = [[0, 0.78, 0, 0.55], [0.5, 0.68, 0.2, 0.45], [-0.5, 0.68, -0.15, 0.45], [0.15, 0.66, -0.55, 0.42], [-0.2, 0.66, 0.55, 0.42], [0.55, 0.56, -0.4, 0.38], [-0.55, 0.56, 0.4, 0.38], [0, 0.9, 0.1, 0.4], [0.3, 0.86, 0.35, 0.33], [-0.3, 0.86, -0.3, 0.33]];
+  cl.forEach(([dx, hh, dz, rr], i) => { const r = R*rr; const m = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 10), new THREE.MeshLambertMaterial({color:selOn ? 0xF2D16B : greens[i % greens.length]})); m.position.set(cx + dx*R*0.75, Math.min(H - r, H*hh), cz + dz*R*0.75); m.scale.y = 0.8; m.userData = {pk:true}; out.push(m); });
+  return out;
+}
 if (document.fonts && document.fonts.load) Promise.all(SIGN_FONTS.map(f => document.fonts.load(`${f[3]} 40px ${f[1].split(',')[0]}`, 'SME 가나').catch(() => {}))).then(() => { SIGN_TEX = {}; try { if (window.V3) V3.schedule(); if ($('bldWrap') && $('bldWrap').classList.contains('on')) bldDraw(false); } catch(e) {} });
 function signPaint(g, sg, k, hits){
   sg = sg || {}; const items = sg.items || [];
   for (const it of items){
+    if (it.t==='img'){ const im = logoImg(it.src || LOGOS[0][1]), hh = Math.max(20, Number(it.h) || 500), ww = im.naturalWidth ? hh * im.naturalWidth / im.naturalHeight : hh*1.8;
+      if (im.complete && im.naturalWidth) g.drawImage(im, (it.x || 0)*k, (it.y || 0)*k, ww*k, hh*k); if (hits) hits.push({it, x:it.x || 0, y:it.y || 0, w:ww, h:hh}); continue; }
     if (it.t==='rect'){ g.fillStyle = it.c || '#D7281E'; g.fillRect((it.x || 0)*k, (it.y || 0)*k, (it.w || 100)*k, (it.h || 100)*k); if (hits) hits.push({it, x:it.x || 0, y:it.y || 0, w:it.w || 100, h:it.h || 100}); continue; }
     const f = signFont(it.font), sz = Math.max(20, Number(it.sz) || 300), s = String(it.s || '');
     g.font = `${it.b === false ? 400 : f[3]} ${sz*k}px ${f[1]}`; g.fillStyle = it.c || '#FFFFFF'; g.textBaseline = 'top';
@@ -4496,7 +4526,7 @@ function signEdit(f){
   modal(`<div style="width:860px;max-width:100%"><h3>간판 내용 편집 <span class="note no-i18n" style="font-weight:400">${esc(f.name || '')} · ${fmt(signEd.W)} × ${fmt(signEd.H)} mm</span></h3>
     <div style="background:repeating-conic-gradient(#565C64 0 25%, #4A4F57 0 50%) 0 0/16px 16px;padding:8px;text-align:center"><canvas id="sgCv" style="max-width:100%;max-height:300px;cursor:move;outline:1px dashed #9AA1AA"></canvas></div>
     <div style="display:grid;grid-template-columns:200px 1fr;gap:10px;margin-top:8px">
-      <div><div class="btns" style="margin-bottom:6px"><button class="btn sm" data-sga="text" data-perm="v">+ 글자</button><button class="btn sm" data-sga="rect" data-perm="v">+ 사각형</button></div>
+      <div><div class="btns" style="margin-bottom:6px"><button class="btn sm" data-sga="text" data-perm="v">+ 글자</button><button class="btn sm" data-sga="rect" data-perm="v">+ 사각형</button><button class="btn sm" data-sga="logo" data-perm="v">+ 로고</button></div>
         <ul class="plist" id="sgList" style="max-height:190px;overflow:auto"></ul>
         <div class="btns" style="margin-top:6px"><button class="btn sm" data-sga="up" data-perm="v">▲</button><button class="btn sm" data-sga="down" data-perm="v">▼</button><button class="btn sm" data-sga="del" data-perm="v">삭제</button></div>
         <label class="f" style="margin-top:8px">바탕<span style="display:flex;gap:6px;align-items:center"><label style="display:flex;align-items:center;gap:4px;font-size:12px"><input type="checkbox" id="sgBgOn" style="width:auto"${signEd.sg.bg ? ' checked' : ''}> 칠함</label><input type="color" id="sgBg" value="${esc(signEd.sg.bg || '#1E2225')}" style="width:48px;height:26px;padding:0"></span></label>
@@ -4519,10 +4549,11 @@ function signEdRender(fast){
   e.hits = []; signPaint(g, e.sg, k, e.hits);
   const hs = e.hits.find(q => q.it===e.sg.items[e.sel]); if (hs){ g.strokeStyle = '#F2B705'; g.lineWidth = 2; g.setLineDash([6, 4]); g.strokeRect(hs.x*k, hs.y*k, hs.w*k, hs.h*k); }
   if (fast) return;
-  $('sgList').innerHTML = e.sg.items.map((it, i) => `<li data-sgi="${i}" style="cursor:pointer${i===e.sel ? ';background:var(--point-bg);font-weight:700' : ''}"><div class="no-i18n">${it.t==='rect' ? '■ ' + esc(tr('사각형')) : 'T ' + esc(String(it.s || '').slice(0, 14))}</div></li>`).join('') || `<li><div class="note">${esc(tr('+ 글자 또는 + 사각형을 누르세요'))}</div></li>`;
+  $('sgList').innerHTML = e.sg.items.map((it, i) => `<li data-sgi="${i}" style="cursor:pointer${i===e.sel ? ';background:var(--point-bg);font-weight:700' : ''}"><div class="no-i18n">${it.t==='img' ? '◆ ' + esc((LOGOS.find(q => q[1]===it.src) || ['로고'])[0]) : it.t==='rect' ? '■ ' + esc(tr('사각형')) : 'T ' + esc(String(it.s || '').slice(0, 14))}</div></li>`).join('') || `<li><div class="note">${esc(tr('+ 글자 또는 + 사각형을 누르세요'))}</div></li>`;
   const it = e.sg.items[e.sel], num = (k2, lab, v) => `<label class="f">${esc(tr(lab))}<input data-sgk="${k2}" type="number" value="${Math.round(Number(v) || 0)}"></label>`;
   if (!it){ $('sgProps').innerHTML = ''; return; }
-  $('sgProps').innerHTML = it.t==='rect' ? num('x', 'x (mm)', it.x) + num('y', 'y (mm)', it.y) + num('w', '가로 (mm)', it.w) + num('h', '세로 (mm)', it.h) + `<label class="f">${esc(tr('색'))}<input type="color" data-sgk="c" value="${esc(it.c || '#D7281E')}" style="height:30px;padding:0"></label>`
+  $('sgProps').innerHTML = it.t==='img' ? `<label class="f" style="grid-column:1/-1">${esc(tr('로고'))}<select data-sgk="src" class="no-i18n">${LOGOS.map(q => `<option value="${esc(q[1])}"${q[1]===it.src ? ' selected' : ''}>${esc(q[0])}</option>`).join('')}</select></label>` + num('h', '높이 (mm)', it.h) + '<span></span>' + num('x', 'x (mm)', it.x) + num('y', 'y (mm)', it.y) + `<p class="note" style="grid-column:1/-1">${esc(tr('가로는 로고 비율대로 자동입니다'))}</p>`
+    : it.t==='rect' ? num('x', 'x (mm)', it.x) + num('y', 'y (mm)', it.y) + num('w', '가로 (mm)', it.w) + num('h', '세로 (mm)', it.h) + `<label class="f">${esc(tr('색'))}<input type="color" data-sgk="c" value="${esc(it.c || '#D7281E')}" style="height:30px;padding:0"></label>`
     : `<label class="f" style="grid-column:1/-1">${esc(tr('글자'))}<input data-sgk="s" class="no-i18n" value="${esc(it.s || '')}"></label>
       <label class="f">${esc(tr('글꼴'))}<select data-sgk="font" class="no-i18n">${['영문', '한글'].map(gr => `<optgroup label="${gr}">${SIGN_FONTS.filter(q => q[2]===gr).map(q => `<option value="${esc(q[0])}"${q[0]===it.font ? ' selected' : ''} style="font-family:${esc(q[1])};font-weight:${q[3]}">${esc(q[0])}</option>`).join('')}</optgroup>`).join('')}</select></label>
       ${num('sz', '글자 크기 (mm)', it.sz)}
@@ -4535,6 +4566,7 @@ document.addEventListener('click', e => {
   const li = e.target.closest('[data-sgi]'); if (li){ signEd.sel = +li.dataset.sgi; signEdRender(); return; }
   const b = e.target.closest('[data-sga]'); if (!b) return; const a = b.dataset.sga, its = signEd.sg.items;
   if (a==='text'){ its.push({t:'text', s:'SME KOREA', font:'Arial Black', sz:Math.round(signEd.H*0.6), c:'#FFFFFF', x:Math.round(signEd.W*0.05), y:Math.round(signEd.H*0.15)}); signEd.sel = its.length - 1; }
+  else if (a==='logo'){ its.push({t:'img', src:LOGOS[0][1], x:Math.round(signEd.W*0.03), y:Math.round(signEd.H*0.1), h:Math.round(signEd.H*0.8)}); signEd.sel = its.length - 1; }
   else if (a==='rect'){ its.push({t:'rect', x:0, y:0, w:Math.round(signEd.H*0.8), h:Math.round(signEd.H*0.8), c:'#D7281E'}); signEd.sel = its.length - 1; }
   else if ((a==='up' || a==='down') && its[signEd.sel]){ const j = signEd.sel + (a==='up' ? -1 : 1); if (j >= 0 && j < its.length){ [its[signEd.sel], its[j]] = [its[j], its[signEd.sel]]; signEd.sel = j; } }
   else if (a==='del' && its[signEd.sel]){ if (!confirm('정말 삭제하시겠습니까?')) return; its.splice(signEd.sel, 1); signEd.sel = Math.max(0, signEd.sel - 1); }
@@ -4548,7 +4580,7 @@ document.addEventListener('input', e => {
   if (k2==='vert') it.vert = e.target.checked; else if (['x', 'y', 'w', 'h', 'sz'].includes(k2)) it[k2] = Number(e.target.value) || 0; else it[k2] = e.target.value;
   signEdRender(k2!=='s');
 });
-document.addEventListener('change', e => { if (signEd && e.target.dataset && (e.target.dataset.sgk==='c' || e.target.dataset.sgk==='font' || e.target.dataset.sgk==='vert' || e.target.id==='sgBg' || e.target.id==='sgBgOn')){ const k2 = e.target.dataset.sgk, it = signEd.sg.items[signEd.sel]; if (e.target.id==='sgBg' || e.target.id==='sgBgOn') signEd.sg.bg = $('sgBgOn').checked ? $('sgBg').value : ''; else if (it){ if (k2==='vert') it.vert = e.target.checked; else it[k2] = e.target.value; } signEdRender(); } });
+document.addEventListener('change', e => { if (signEd && e.target.dataset && (e.target.dataset.sgk==='c' || e.target.dataset.sgk==='src' || e.target.dataset.sgk==='font' || e.target.dataset.sgk==='vert' || e.target.id==='sgBg' || e.target.id==='sgBgOn')){ const k2 = e.target.dataset.sgk, it = signEd.sg.items[signEd.sel]; if (e.target.id==='sgBg' || e.target.id==='sgBgOn') signEd.sg.bg = $('sgBgOn').checked ? $('sgBg').value : ''; else if (it){ if (k2==='vert') it.vert = e.target.checked; else it[k2] = e.target.value; } signEdRender(); } });
 function bldDraw(fit){
   bldInit(); if (!bldR) return;
   const g = bldR.grp; while (g.children.length) g.remove(g.children[0]); bldR.labels = [];
@@ -4580,6 +4612,7 @@ function bldDraw(fit){
         if (o.sym==='park'){ for (const q of parkStrips(o)) box(ox + q.x, oy + q.y, 0, q.lx, q.wy, 10, o.color ? hx(o.color) : 0xFFFFFF, 1, null); }
         else if (o.kind==='고정물' && Number(o.oh) > 0 && Number(o.oh) <= 20) box(ox + o.x, oy + o.y, 0, o.lx, o.wy, 10, o.color ? hx(o.color) : 0xFFFFFF, 1, null);
         else if (o.kind==='간판') signObjs(o, L, Wd).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
+        else if (o.sym==='tree') treeObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
         else if (o.kind!=='창문' && o.kind!=='문' && o.kind!=='셔터' && o.kind!=='통로') box(ox + o.x, oy + o.y, 0, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : 2600, o.color ? hx(o.color) : 0x3A3D42, 0.95, 0x1E2023);
       }
       bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, 3, (oy + Wd/2)*M), t:f.bldg, id:f.id});
