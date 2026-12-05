@@ -2773,6 +2773,15 @@ function finishTradeHandoff(nm,msg){
   if(window.opener){ alert(msg+'\n매입·매출 화면으로 돌아갑니다.'); window.close(); } else alert(msg);
 }
 function _guessLgPn(desc){ const m=String(desc||'').trim().match(/^([A-Z]{3}\d{8}[A-Z0-9]{0,2})(?=\s|$)/); return m?m[1]:''; }
+// V20261205-02 — 메이커품번 미리 채우기: 「LG품번 메이커품번 [설명]」에서 메이커품번 추출, PCB는 LG품번 사용
+function _guessMakerPn(desc,lg){
+  if(!lg) return ''; // LG품번으로 시작하지 않는 품명은 추측하지 않음
+  const d=String(desc||'').trim(); const br=(d.match(/\[([^\]]*)\]/)||[])[1]||'';
+  if(lg&&/printed\s*circuit\s*board|\bPCB\b/i.test(br+' '+d)) return lg;
+  let rest=d.replace(/\[[^\]]*\]/g,' ').trim();
+  if(lg&&rest.toUpperCase().startsWith(lg.toUpperCase())) rest=rest.slice(lg.length).trim();
+  return rest.replace(/\s+/g,' ').toUpperCase();
+}
 let _tradeBulkNm='';
 function openTradeItemBulk(nm,items){
   _tradeBulkNm=nm;
@@ -2786,12 +2795,12 @@ function openTradeItemBulk(nm,items){
       <div style="padding:6px 8px;font-size:12px;color:#111827;border-right:1px solid #e8edf5;word-break:break-all;">${esc(it.description)}</div>
       <div style="padding:4px;border-right:1px solid #e8edf5;"><input class="tib-brand" value="${esc(it.brand)}" style="width:100%;box-sizing:border-box;"></div>
       <div style="padding:4px;border-right:1px solid #e8edf5;"><input class="tib-lg" value="${esc(_guessLgPn(it.description))}" style="width:100%;box-sizing:border-box;"></div>
-      <div style="padding:4px;"><input class="tib-mk" placeholder="비우면 품목코드 사용" style="width:100%;box-sizing:border-box;"></div>
+      <div style="padding:4px;"><input class="tib-mk" value="${esc(_guessMakerPn(it.description,_guessLgPn(it.description)))}" placeholder="비우면 품목코드 사용" style="width:100%;box-sizing:border-box;"></div>
     </div>`).join('');
   ov.innerHTML=`<div class="modal-box" style="width:900px;">
     <div class="modal-hdr"><div class="modal-title">신규 품목 일괄 등록 — ${esc(nm)} (${items.length}건)</div><button class="modal-close" onclick="skipTradeItemBulk()">✕</button></div>
     <div class="modal-body">
-      <div style="font-size:12px;color:var(--muted);">메이커품번을 확인해 입력하세요. 비워두면 품목코드를 메이커품번으로 저장합니다. 같은 브랜드·메이커품번이 이미 있으면 새로 만들지 않고 품목코드만 연결합니다.</div>
+      <div style="font-size:12px;color:var(--muted);">메이커품번은 품명에서 자동으로 채웠습니다(PCB는 LG품번). 맞는지 확인하세요. 비워두면 품목코드를 메이커품번으로 저장합니다. 같은 브랜드·메이커품번이 이미 있으면 새로 만들지 않고 품목코드만 연결합니다.</div>
       <div style="border:1px solid var(--border);max-height:55vh;overflow:auto;">
         <div style="display:grid;grid-template-columns:${cols};background:var(--point);position:sticky;top:0;">${hd}</div>${rows}
       </div>
@@ -2806,11 +2815,15 @@ function skipTradeItemBulk(){ const ov=document.getElementById('tradeItemBulkMod
 async function saveTradeItemBulk(){
   const ov=document.getElementById('tradeItemBulkModal'); const items=ov._items||[];
   const rows=[...ov.querySelectorAll('.tib-row')].map(el=>{const it=items[+el.dataset.i];return {item_code:it.item_code,description:it.description||null,
-    brand:el.querySelector('.tib-brand').value.trim(),lg:el.querySelector('.tib-lg').value.trim(),mk:el.querySelector('.tib-mk').value.trim()||it.item_code};});
+    brand:el.querySelector('.tib-brand').value.trim().toUpperCase(),lg:el.querySelector('.tib-lg').value.trim().toUpperCase(),
+    mkIn:el.querySelector('.tib-mk').value.trim().toUpperCase()};}).map(r=>Object.assign(r,{mk:r.mkIn||r.item_code}));
   const miss=rows.filter(r=>!r.brand).map(r=>r.item_code);
   if(miss.length){ alert('다음 품목의 브랜드를 입력해 주세요: '+miss.join(', ')); return; }
+  // V20261205-02 — 메이커품번 빈칸이면 품목코드로 저장되므로 먼저 확인
+  const blank=rows.filter(r=>!r.mkIn).map(r=>r.item_code);
+  if(blank.length&&!confirm('메이커품번이 비어 있는 품목 '+blank.length+'건은 품목코드를 메이커품번으로 저장합니다.\n\n'+blank.slice(0,10).join(', ')+(blank.length>10?' 외':'')+'\n\n계속하시겠습니까?')) return;
   const btn=document.getElementById('tibSaveBtn'); btn.disabled=true; btn.textContent='등록 중...';
-  let ok=0; const fails=[];
+  let ok=0; const fails=[], linked=[];
   for(const r of rows){
     try{
       let mid;
@@ -2818,8 +2831,9 @@ async function saveTradeItemBulk(){
       if(e1) throw e1;
       if(ex&&ex.length) mid=ex[0].id;
       else{ const {data,error}=await sb.from('maker_pn_master').insert({brand:r.brand,maker_pn:r.mk,description:r.description}).select('id'); if(error) throw error; mid=data[0].id; }
-      const {data:icx}=await sb.from('maker_pn_itemcode_map').select('id').eq('item_code',r.item_code).limit(1);
+      const {data:icx}=await sb.from('maker_pn_itemcode_map').select('id,maker_pn_id').eq('item_code',r.item_code).limit(1);
       if(!icx||!icx.length){ const {error}=await sb.from('maker_pn_itemcode_map').insert({maker_pn_id:mid,item_code:r.item_code}); if(error) throw error; }
+      else if(icx[0].maker_pn_id!==mid) linked.push(r.item_code);
       if(r.lg){ const {data:lgx}=await sb.from('maker_pn_lgpn_map').select('id').eq('maker_pn_id',mid).eq('lg_pn',r.lg).limit(1);
         if(!lgx||!lgx.length){ const {error}=await sb.from('maker_pn_lgpn_map').insert({maker_pn_id:mid,lg_pn:r.lg}); if(error) throw error; } }
       ok++;
@@ -2827,6 +2841,7 @@ async function saveTradeItemBulk(){
   }
   btn.disabled=false; btn.textContent='일괄 등록';
   if(fails.length){ alert('품목 '+ok+'건 등록, '+fails.length+'건 실패\n\n'+fails.join('\n')+'\n\n실패한 품목은 품목 마스터 탭에서 직접 등록해 주세요.'); }
+  if(linked.length){ alert('다음 품목코드는 이미 다른 메이커품번에 연결되어 있어 연결을 건너뛰었습니다.\n\n'+linked.join(', ')+'\n\n품목 마스터 탭에서 확인해 주세요.'); }
   ov.classList.remove('show');
   finishTradeHandoff(_tradeBulkNm,'거래처와 품목 '+ok+'건을 등록했습니다.');
 }
