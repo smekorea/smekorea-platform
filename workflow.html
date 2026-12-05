@@ -1186,6 +1186,11 @@ html.u-hdr-acc body:not(.memo-mode) .day-headers{background:var(--accent2);borde
 }
 /* 2026-10-24 휴대폰 달력 개선 — 상단 2줄·칸 폭 확대·음력 5일 단위·내용 높이·달력 글자 5단계 (PC 미적용) */
 .m-only{display:none!important;}
+/* V20261205 휴대폰 메모 탭 */
+#memo-view .ts-wrap{margin:8px 8px 80px;}
+#memo-view .ts-head{cursor:default;padding:8px 10px;flex-wrap:wrap;gap:6px;}
+#memo-view .ts-tab{padding:4px 12px;}
+#memo-view .ts-grid{max-height:none;overflow:visible;}
 @media screen and (max-width:768px){
 :root{--m-chip-fs:9px;}
 .m-only{display:flex!important;}
@@ -1297,6 +1302,7 @@ body.m-legend-on #cat-legend{display:flex;}
     </div>
     <div class="tabs">
       <button class="tab active" id="tab-cal" onclick="switchTab('cal')"><span data-i18n="달력">달력</span></button>
+      <button class="tab m-only" id="tab-memo" onclick="switchTab('memo')" title="개인메모 · 팀별공유메모 (휴대폰)"><span data-i18n="메모">메모</span></button>
       <button class="tab" id="tab-list" onclick="switchTab('list')"><span data-i18n="일정">일정</span></button>
       <button class="tab" id="tab-diary" onclick="switchTab('diary')"><span data-i18n="업무일지">업무일지</span></button>
       <button class="tab" id="tab-lunch" onclick="switchTab('lunch')" style="display:none;" title="착한밥집 도시락 신청 (본사)"><svg class="lu-ico" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3c-1.2 1.5 1.2 2.5 0 4.5M11 2c-1.2 1.5 1.2 2.5 0 4.5" fill="none" stroke="#9ca3af" stroke-width="1.3" stroke-linecap="round"/><path d="M14 9.5L21.5 2.5M16 10.5L22.5 4.5" stroke="#8B5A2B" stroke-width="1.2" stroke-linecap="round"/><path d="M5 12.2a7 4.6 0 0 1 14 0z" fill="#fff" stroke="#c8c3bc" stroke-width="0.8"/><path d="M3 12h18c0 5-4 8.2-9 8.2S3 17 3 12z" fill="#C8001E"/><path d="M8 15.5h8" stroke="#fff" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/><rect x="9" y="20" width="6" height="1.8" rx="0.6" fill="#8f0016"/></svg> <span data-i18n="도시락">도시락</span></button>
@@ -1382,6 +1388,9 @@ body.m-legend-on #cat-legend{display:flex;}
     </div>
     </div>
   </div>
+
+  <!-- V20261205 휴대폰 메모 탭 — 개인메모·팀별공유메모(#todo-strip)를 휴대폰에서만 여기로 옮겨 표시, PC는 달력 왼쪽 그대로 -->
+  <div id="memo-view" style="display:none;"></div>
 
   <div id="list-view" style="display:none;">
     <div style="display:flex;gap:6px;flex-wrap:wrap;padding:10px 14px 4px;align-items:center;">
@@ -3129,7 +3138,7 @@ function renderAll(){
 
 /* ═══ 탭/월 ═══ */
 function tabDisplayName(tab){
-  const map = {cal:'달력', list:'일정', diary:'업무일지', share:'업무공유', lunch:'도시락', wfsettings:'설정'};
+  const map = {cal:'달력', memo:'메모', list:'일정', diary:'업무일지', share:'업무공유', lunch:'도시락', wfsettings:'설정'};
   return t(map[tab] || map.cal);
 }
 function updateNavSub(){
@@ -3139,10 +3148,11 @@ function updateNavSub(){
   navSub.textContent = name + t('님의 ') + tabName;
 }
 function switchTab(tab){
+  if(tab==='memo'&&todoIsSide()) tab='cal';   // V20261205 메모 탭은 휴대폰 전용 — PC는 달력 왼쪽 메모 그대로
   document.body.classList.toggle('lu-on',tab==='lunch');
   currentTab=tab;
   if(tab==='cal') setTimeout(fitMobDays,0);
-  ['cal','list','todo','diary','share','lunch','wfsettings'].forEach(t=>{
+  ['cal','memo','list','todo','diary','share','lunch','wfsettings'].forEach(t=>{
     const el=document.getElementById(t+'-view');
     if(el) el.style.display=t===tab?'':'none';
     const btn=document.getElementById('tab-'+t);
@@ -3162,6 +3172,7 @@ function switchTab(tab){
   if(tab==='diary') renderDiary();
   else if(tab==='cal'){ renderCal(); loadSharedCalRecords().then(function(){ if(currentTab==='cal') renderCal(); }); loadDirectiveCalRecords().then(function(){ if(currentTab==='cal') renderCal(); }); loadCorpCalRecords().then(function(){ if(currentTab==='cal') renderCal(); }); }
   else if(tab==='list') renderList();
+  else if(tab==='memo'){ renderTodoStrip(); loadTeamTodos().then(loadTodoNotes).then(function(){ if(currentTab==='memo') renderTodoStrip(); }); }
   else if(tab==='share') loadShareView();
   else if(tab==='lunch') lunchOpen();
   else if(tab==='wfsettings') initWfSettingsView();
@@ -3170,6 +3181,7 @@ function switchTab(tab){
 }
 function onAddBtnClick(){
   if(currentTab==='share'||currentTab==='lunch'||currentTab==='wfsettings') return;
+  if(currentTab==='memo'){ const x=document.getElementById('ts-new-text-'+(todoMobTab==='team'?'team':'me')); if(x) x.focus(); return; }
   if(currentTab==='diary') openDiaryModal();
   else if(currentTab==='cal'||currentTab==='list') openDiaryModal();
   else openTodoModal();
@@ -3556,8 +3568,11 @@ function renderTodoStrip(){
   }
 }
 function renderTodoStripInner(el){
-  const open=todoStripOpen();
   const side=todoIsSide();
+  const open=side?todoStripOpen():true;   // V20261205 휴대폰은 메모 탭 안에서 항상 펼침
+  // V20261205 휴대폰: 메모 탭(#memo-view)으로 옮김 / PC: 달력 왼쪽(#cal-view 맨 앞)으로 되돌림
+  const host=side?document.getElementById('cal-view'):document.getElementById('memo-view');
+  if(host&&el.parentNode!==host) host.insertBefore(el,host.firstChild);
   const cv=document.getElementById('cal-view');
   if(cv){ cv.classList.toggle('ts-side',side); cv.classList.toggle('ts-closed',side&&!open); }
   el.style.width=(side&&open)?todoSideW()+'px':'';
@@ -3572,11 +3587,15 @@ function renderTodoStripInner(el){
     html+=todoSectionHtml('me',true)+`<div class="ts-split" title="${escapeHtml(t('끌어서 개인메모·팀별공유메모 높이 조절'))}" onmousedown="todoSplitStart(event)" ondblclick="todoSplitReset()"></div>`+todoSectionHtml('team',true);
   }else{   // 휴대폰: 개인/팀 전환
     const tab=todoMobTab==='team'?'team':'me';
-    html+=`<div class="ts-head" onclick="toggleTodoStrip()">
-      <span class="ts-tab${tab==='me'?' on':''}" onclick="event.stopPropagation();setTodoMobTab('me')">📝 ${t('개인메모')} <span class="ts-cnt">${nMe}</span></span>
-      <span class="ts-tab${tab==='team'?' on':''}" onclick="event.stopPropagation();setTodoMobTab('team')">👥 ${t('팀별공유메모')} <span class="ts-cnt">${nTeam}</span></span>
-      <span class="ts-arrow">${open?'▲ '+t('접기'):'▼ '+t('펼치기')}</span></div>`;
-    if(open) html+=todoSectionHtml(tab,false);
+    let teamSel='';
+    if(tab==='team'&&todoCanPickTeam()){
+      const tm=todoTeam();
+      teamSel=`<span class="ts-sp"></span><select class="ts-team-sel" onchange="setTodoTeam(this.value)">`+todoTeamList.map(x=>{ const v=x.entity+'|'+x.dept; return `<option value="${escapeHtml(v)}"${(x.entity===tm.entity&&x.dept===tm.dept)?' selected':''}>${escapeHtml((x.entity==='KOREA'?'':x.entity+' ')+t(x.dept))}</option>`; }).join('')+`</select>`;
+    }
+    html+=`<div class="ts-head">
+      <span class="ts-tab${tab==='me'?' on':''}" onclick="setTodoMobTab('me')">📝 ${t('개인메모')} <span class="ts-cnt">${nMe}</span></span>
+      <span class="ts-tab${tab==='team'?' on':''}" onclick="setTodoMobTab('team')">👥 ${t('팀별공유메모')} <span class="ts-cnt">${nTeam}</span></span>${teamSel}</div>`;
+    html+=todoSectionHtml(tab,false);
   }
   if(side) html+=`<div class="ts-resizer" title="${escapeHtml(t('끌어서 폭 조절'))}" onmousedown="todoResizeStart(event)" ondblclick="todoResetW()"></div>`;
   el.innerHTML=html;
@@ -4057,7 +4076,7 @@ function todoResizeStart(ev){
 }
 function todoResetW(){ try{ localStorage.removeItem('wf_todo_side_w'); }catch(e){} renderTodoStrip(); }
 
-(function(){ const mq=window.matchMedia('(max-width:768px)'), f=()=>{ try{ renderTodoStrip(); }catch(_){} }; if(mq.addEventListener) mq.addEventListener('change',f); })();
+(function(){ const mq=window.matchMedia('(max-width:768px)'), f=()=>{ try{ renderTodoStrip(); if(!mq.matches&&currentTab==='memo') switchTab('cal'); }catch(_){} }; if(mq.addEventListener) mq.addEventListener('change',f); })();
 
 /* ═══════════════════════════════════════
    업무일지 (work_diary)
