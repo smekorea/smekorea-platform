@@ -3668,6 +3668,7 @@ window.V3 = (function(){
     for (const f of S.fixed){
       if (FO && f.kind!=='통로') continue;
       if (f.kind==='다리') continue;   // 연결 다리는 지붕 위라 층 안 3D에는 안 그림(건물 전체에 표시)
+      if (f.sym==='porch'){ const s = sel && sel.kind==='f' && sel.id===f.id; porchObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 2900)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || '현관', fixed:true, sel:s}); continue; }
       if (f.sym==='tree'){ const s = sel && sel.kind==='f' && sel.id===f.id; treeObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 5500)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || '나무', fixed:true, sel:s}); continue; }
       if (f.kind==='간판'){ const s = sel && sel.kind==='f' && sel.id===f.id; signObjs(f, S.space.L, S.space.W, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, ((Number(f.sill) || 0) + (Number(f.oh) || 900))*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue; }
       if (f.kind==='통로'){
@@ -4469,6 +4470,27 @@ function logoImg(src){
   const im = new Image(); im.onload = () => { SIGN_TEX = {}; clearTimeout(logoRedrawT); logoRedrawT = setTimeout(() => { try { if (signEd) signEdRender(); if (window.V3) V3.schedule(); if ($('bldWrap') && $('bldWrap').classList.contains('on')) bldDraw(false); if (sel && sel.kind==='f') renderDetail(); } catch(e) {} }, 60); };
   im.src = src; LOGO_IMG[src] = im; return im;
 }
+// 사무실 입구 현관 (2026-12-05, 사진 기준): 스테인리스 기둥·띠 + 짙은 유리, 앞면 유리문 2짝·위 고정창, 작은 박공 지붕(용마루는 앞뒤 방향). front = 출입 면('n' 기본 = 도면 위쪽)
+function porchObjs(f, selOn){
+  const M = 0.001, out = [], x0 = f.x, y0 = f.y, L = f.lx, W = f.wy, H = Math.max(2200, Number(f.oh) || 2900), st = selOn ? 0xF2B705 : 0xC9CED4, gl = 0x23282E;
+  const bx = (x, y, z, sx, sy, sz, c, op) => { const m = new THREE.Mesh(new THREE.BoxGeometry(sx*M, sz*M, sy*M), new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:op >= 1})); m.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M); m.userData = {pk:true}; out.push(m); };
+  const P = 110, DH = 2150, front = f.front || 'n';
+  bx(x0, y0, 0, L, W, 40, 0x8B95A5, 1);   // 바닥 턱
+  [[x0, y0], [x0 + L - P, y0], [x0, y0 + W - P], [x0 + L - P, y0 + W - P]].forEach(([x, y]) => bx(x, y, 0, P, P, H, st, 1));   // 모서리 기둥
+  bx(x0, y0, H - 160, L, P, 160, st, 1); bx(x0, y0 + W - P, H - 160, L, P, 160, st, 1); bx(x0, y0, H - 160, P, W, 160, st, 1); bx(x0 + L - P, y0, H - 160, P, W, 160, st, 1);   // 위 띠
+  const fy = front==='s' ? y0 + W - 30 : y0, sideYs = front==='s' ? y0 : y0 + W - 30;
+  // 앞면: 아래 유리문 2짝(가운데 기둥) + 문 위 띠 + 위 고정창
+  bx(x0 + P, fy, 40, L - P*2, 30, DH - 40, gl, 0.82); bx(x0 + L/2 - 30, fy - 10, 40, 60, 50, DH - 40, st, 1); bx(x0 + P, fy - 10, DH, L - P*2, 50, 90, st, 1); bx(x0 + P, fy, DH + 90, L - P*2, 30, H - 160 - DH - 90, gl, 0.7);
+  bx(x0 + L/2 - 140, fy - 60, 1000, 30, 30, 500, st, 1); bx(x0 + L/2 + 110, fy - 60, 1000, 30, 30, 500, st, 1);   // 손잡이
+  // 옆면: 짙은 유리 + 가운데 가로 띠
+  [x0, x0 + L - 30].forEach(xx => { bx(xx, y0 + P, 40, 30, W - P*2, H - 200, gl, 0.88); bx(xx - 10, y0 + P, 1500, 50, W - P*2, 70, st, 1); });
+  // 박공 지붕: 앞에서 보면 삼각형, 짙은 회색 + 처마 스테인리스
+  const OV = 120, RH = Math.max(500, L*0.28), sh = new THREE.Shape(); sh.moveTo(-OV*M, 0); sh.lineTo((L + OV)*M, 0); sh.lineTo((L/2)*M, RH*M); sh.lineTo(-OV*M, 0);
+  const rg = new THREE.ExtrudeGeometry(sh, {depth:(W + OV)*M, bevelEnabled:false}), rm = new THREE.Mesh(rg, new THREE.MeshLambertMaterial({color:selOn ? 0xF2D16B : 0x3A3F46}));
+  rm.position.set(x0*M, H*M, (front==='s' ? y0 - OV : y0 - OV + 0)*M); rm.userData = {pk:true}; out.push(rm);
+  const re = new THREE.LineSegments(new THREE.EdgesGeometry(rg), new THREE.LineBasicMaterial({color:0xC9CED4})); re.position.copy(rm.position); out.push(re);
+  return out;
+}
 // 나무 (2026-12-05): 마당 흡연실·쓰레기장 사이 — 지붕을 뚫고 자란 큰 나무(높이 oh, 기본 5.5m), 줄기 + 둥근 잎 덩어리
 function treeObjs(f, selOn){
   const M = 0.001, out = [], cx = (f.x + f.lx/2)*M, cz = (f.y + f.wy/2)*M, H = Math.max(2000, Number(f.oh) || 5500)*M, R = Math.min(f.lx, f.wy)/2*M, tH = H*0.45;
@@ -4606,7 +4628,7 @@ function bldDraw(fit){
   // 2026-12-05: 동 사이 맞붙음 판단용 — 모든 층의 절대 범위(마당 제외)와 연결 다리
   const FZ = o => o.z + (o.f.floor - 1) * gap;
   const bldRects = out.filter(o => !(o.f.space && o.f.space.yard) && !bldHide.has(o.f.id)).map(o => { const s = o.f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0; return {b:o.f.bldg, x0, y0, x1:x0 + (s.L || 0), y1:y0 + (s.W || 0), z0:FZ(o), z1:FZ(o) + (s.H || 4000)}; });
-  const bridges = []; out.forEach(o => (o.f.fixed || []).forEach(q => { if (q.kind!=='다리') return; const s = o.f.space || {}, x0 = (Number(s.ox) || 0) + q.x, y0 = (Number(s.oy) || 0) + q.y; bridges.push({x0, y0, x1:x0 + q.lx, y1:y0 + q.wy, z:FZ(o) + (s.H || 4000) + (Number(q.dz) || 0)}); }));
+  const bridges = []; out.forEach(o => (o.f.fixed || []).forEach(q => { if (q.kind!=='다리') return; const s = o.f.space || {}, x0 = (Number(s.ox) || 0) + q.x, y0 = (Number(s.oy) || 0) + q.y; bridges.push({x0, y0, x1:x0 + q.lx, y1:y0 + q.wy, z:FZ(o) + (s.H || 4000) + (Number(q.dz) || 0), lx:q.lx >= q.wy}); }));
   const freeSpans = (bldg, ax, ln, a0, a1, z0, z1) => {
     let segs = [[a0, a1]]; const T = 80;
     const cut = (c0, c1) => { segs = segs.flatMap(([s0, s1]) => c1 <= s0 || c0 >= s1 ? [[s0, s1]] : [[s0, Math.max(s0, c0)], [Math.min(s1, c1), s1]].filter(([p, q]) => q - p > 30)); };
@@ -4614,7 +4636,7 @@ function bldDraw(fit){
       if (!zov && !above) continue;
       const hit = ax==='x' ? (Math.abs(r.x0 - ln) < T || Math.abs(r.x1 - ln) < T || (r.x0 < ln && r.x1 > ln)) : (Math.abs(r.y0 - ln) < T || Math.abs(r.y1 - ln) < T || (r.y0 < ln && r.y1 > ln));
       if (hit) cut(ax==='x' ? r.y0 : r.x0, ax==='x' ? r.y1 : r.x1); }
-    for (const b of bridges){ if (b.z < z0 - 200 || b.z > z1 + 200) continue; if (ax==='x' ? (b.x0 <= ln + T && b.x1 >= ln - T) : (b.y0 <= ln + T && b.y1 >= ln - T)) cut(ax==='x' ? b.y0 : b.x0, ax==='x' ? b.y1 : b.x1); }
+    for (const b of bridges){ if (b.z < z0 - 200 || b.z > z1 + 200 || (ax==='x') !== b.lx) continue; if (ax==='x' ? (b.x0 <= ln + T && b.x1 >= ln - T) : (b.y0 <= ln + T && b.y1 >= ln - T)) cut(ax==='x' ? b.y0 : b.x0, ax==='x' ? b.y1 : b.x1); }   // 다리 끝이 닿는 면만 비움
     return segs;
   };
   const cornerFree = (bldg, cx, cy, z0, z1) => !bldRects.some(r => r.b!==bldg && r.z1 > z0 + 1 && r.z0 < z1 - 1 && cx >= r.x0 - 80 && cx <= r.x1 + 80 && cy >= r.y0 - 80 && cy <= r.y1 + 80);
@@ -4629,6 +4651,7 @@ function bldDraw(fit){
         else if (o.kind==='고정물' && Number(o.oh) > 0 && Number(o.oh) <= 20) box(ox + o.x, oy + o.y, 0, o.lx, o.wy, 10, o.color ? hx(o.color) : 0xFFFFFF, 1, null);
         else if (o.kind==='간판') signObjs(o, L, Wd).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
         else if (o.sym==='tree') treeObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
+        else if (o.sym==='porch') porchObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
         else if (o.kind!=='창문' && o.kind!=='문' && o.kind!=='셔터' && o.kind!=='통로') box(ox + o.x, oy + o.y, 0, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : 2600, o.color ? hx(o.color) : 0x3A3D42, 0.95, 0x1E2023);
       }
       bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, 3, (oy + Wd/2)*M), t:f.bldg, id:f.id});
@@ -4677,7 +4700,8 @@ function bldDraw(fit){
       const base = zz + H, dz = Number(q.dz) || 0, n = Math.max(0, Math.round(Number(q.steps) || 0)), run = 280, sx = ox + q.x, sy = oy + q.y, d0 = sx + n*run, dm = 0xB8BEC6, rh = Number(q.rail) || 1100, rt = 50;
       box(d0, sy, base + dz - 150, sx + q.lx - d0, q.wy, 150, dm, 1, 0x565C64);
       for (let i = 0; i < n; i++) box(sx + i*run, sy, base, run, q.wy, Math.max(20, dz*(i + 1)/(n + 1)), dm, 1, 0x565C64);
-      [sy, sy + q.wy - rt].forEach(yy => { box(d0, yy, base + dz, sx + q.lx - d0, rt, rh, 0x9FB4C8, 0.35, 0x565C64); box(d0, yy, base + dz + rh - 60, sx + q.lx - d0, rt, 60, 0x5A6068, 1, null); });
+      [sy, sy + q.wy - rt].forEach(yy => { box(d0, yy, base + dz, sx + q.lx - d0, rt, rh, 0x9FB4C8, 0.3, null); box(d0, yy, base + dz + rh - 60, sx + q.lx - d0, rt, 60, 0x111111, 1, null);
+        for (let px = d0; px <= sx + q.lx - 60; px += 1000) box(px, yy, base + dz, 60, rt, rh, 0x111111, 1, null); box(sx + q.lx - 60, yy, base + dz, 60, rt, rh, 0x111111, 1, null); });   // 난간 기둥 검은색 1m 간격 (2026-12-05)
     }
     bldR.labels.push({p:new THREE.Vector3((ox + L)*M + 0.8, (zz + H/2)*M, (oy + Wd/2)*M), t:sp.rooftop ? `${f.bldg} ${tr('옥탑')}` : `${f.bldg} ${f.floor}F · ${f.use || ''}`, id:f.id});
     maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H);
