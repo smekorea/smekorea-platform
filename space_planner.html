@@ -1552,7 +1552,7 @@ function normSpace(sp){
 }
 const MODE = () => (S && S.space && S.space.mode) || 'container';
 const OPEN_KINDS = ['창문','문','셔터'];
-const FKINDS = ['기둥','방','벽','창문','문','셔터','통로','고정물','금지구역','설비','간판','기타'];
+const FKINDS = ['기둥','방','벽','창문','문','셔터','통로','고정물','금지구역','설비','간판','다리','기타'];
 const WALL_T = 150;   // 벽에 붙는 창호 두께(mm)
 // 창호를 벽에 붙임: 북=위(y=0) · 남=아래 · 서=왼쪽(x=0) · 동=오른쪽
 function wallSnap(o){
@@ -1619,7 +1619,7 @@ function roomFaceDefault(f){ const {L, W} = S.space, dx = (L/2 - (f.x + f.lx/2))
 // 배치 점검용 고정요소: 창문은 바닥을 막지 않음, 문은 안쪽 1m를 비워 둠, 출입구가 있는 파티션 방은 판넬과 출입구 앞만(안에는 랙 등을 놓을 수 있음), 출입구 없는 방은 통째로
 function BLK(){
   const {L, W} = S.space;
-  return S.fixed.filter(f => f.kind!=='창문' && !(f.kind==='간판' && f.wall)).flatMap(f => {
+  return S.fixed.filter(f => f.kind!=='창문' && f.kind!=='다리' && !(f.kind==='간판' && f.wall)).flatMap(f => {
     if (isPartition(f) && (f.ents || []).length) return [...roomSegs(f, L, W).map(q => ({...f, ...q})), ...roomEntZones(f).map(q => ({...f, ...q, entZone:true}))];
     if (f.kind!=='문' && f.kind!=='셔터') return f;
     const DZ = Number(f.clr) || (f.kind==='셔터' ? 2000 : 1000);
@@ -3667,6 +3667,7 @@ window.V3 = (function(){
     // 고정요소
     for (const f of S.fixed){
       if (FO && f.kind!=='통로') continue;
+      if (f.kind==='다리') continue;   // 연결 다리는 지붕 위라 층 안 3D에는 안 그림(건물 전체에 표시)
       if (f.sym==='tree'){ const s = sel && sel.kind==='f' && sel.id===f.id; treeObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 5500)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || '나무', fixed:true, sel:s}); continue; }
       if (f.kind==='간판'){ const s = sel && sel.kind==='f' && sel.id===f.id; signObjs(f, S.space.L, S.space.W, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, ((Number(f.sill) || 0) + (Number(f.oh) || 900))*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue; }
       if (f.kind==='통로'){
@@ -4602,6 +4603,21 @@ function bldDraw(fit){
   // 위층이 더 작으면(옥탑·셋백) 이 층 위에도 지붕 슬래브
   const upper = f => out.find(o => o.f.bldg===f.bldg && o.f.floor===f.floor + 1);
   const covered = f => { const u = upper(f); if (!u) return false; const a = u.f.space || {}, b = f.space || {}; return (a.L || 0) * (a.W || 0) >= (b.L || 0) * (b.W || 0); };
+  // 2026-12-05: 동 사이 맞붙음 판단용 — 모든 층의 절대 범위(마당 제외)와 연결 다리
+  const FZ = o => o.z + (o.f.floor - 1) * gap;
+  const bldRects = out.filter(o => !(o.f.space && o.f.space.yard) && !bldHide.has(o.f.id)).map(o => { const s = o.f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0; return {b:o.f.bldg, x0, y0, x1:x0 + (s.L || 0), y1:y0 + (s.W || 0), z0:FZ(o), z1:FZ(o) + (s.H || 4000)}; });
+  const bridges = []; out.forEach(o => (o.f.fixed || []).forEach(q => { if (q.kind!=='다리') return; const s = o.f.space || {}, x0 = (Number(s.ox) || 0) + q.x, y0 = (Number(s.oy) || 0) + q.y; bridges.push({x0, y0, x1:x0 + q.lx, y1:y0 + q.wy, z:FZ(o) + (s.H || 4000) + (Number(q.dz) || 0)}); }));
+  const freeSpans = (bldg, ax, ln, a0, a1, z0, z1) => {
+    let segs = [[a0, a1]]; const T = 80;
+    const cut = (c0, c1) => { segs = segs.flatMap(([s0, s1]) => c1 <= s0 || c0 >= s1 ? [[s0, s1]] : [[s0, Math.max(s0, c0)], [Math.min(s1, c1), s1]].filter(([p, q]) => q - p > 30)); };
+    for (const r of bldRects){ if (r.b===bldg) continue; const zov = r.z1 > z0 + 1 && r.z0 < z1 - 1, above = r.z0 >= z0 && r.z0 - z0 <= 1500;   // 바로 위(1.5m 안)에 다른 동이 덮고 있어도 그 면은 생략(빈 공간 채움과 맞물림)
+      if (!zov && !above) continue;
+      const hit = ax==='x' ? (Math.abs(r.x0 - ln) < T || Math.abs(r.x1 - ln) < T || (r.x0 < ln && r.x1 > ln)) : (Math.abs(r.y0 - ln) < T || Math.abs(r.y1 - ln) < T || (r.y0 < ln && r.y1 > ln));
+      if (hit) cut(ax==='x' ? r.y0 : r.x0, ax==='x' ? r.y1 : r.x1); }
+    for (const b of bridges){ if (b.z < z0 - 200 || b.z > z1 + 200) continue; if (ax==='x' ? (b.x0 <= ln + T && b.x1 >= ln - T) : (b.y0 <= ln + T && b.y1 >= ln - T)) cut(ax==='x' ? b.y0 : b.x0, ax==='x' ? b.y1 : b.x1); }
+    return segs;
+  };
+  const cornerFree = (bldg, cx, cy, z0, z1) => !bldRects.some(r => r.b!==bldg && r.z1 > z0 + 1 && r.z0 < z1 - 1 && cx >= r.x0 - 80 && cx <= r.x1 + 80 && cy >= r.y0 - 80 && cy <= r.y1 + 80);
   for (const {f, z, bi} of out){
     if (bldHide.has(f.id)) continue;
     const sp = f.space || {}, ox = Number(sp.ox) || 0, oy = Number(sp.oy) || 0, L = sp.L || 0, Wd = sp.W || 0, H = sp.H || 4000;
@@ -4625,7 +4641,14 @@ function bldDraw(fit){
       const wm = new THREE.MeshLambertMaterial({color:0xffffff, map:panelTex(H - SLAB, ext.wall, ext.stripe, ext.sp), transparent:wop < 1, opacity:wop, depthWrite:wop >= 0.95});
       const geo = new THREE.BoxGeometry(L*M, (H - SLAB)*M, Wd*M), wmesh = new THREE.Mesh(geo, wm); wmesh.position.set((ox + L/2)*M, (zz + SLAB + (H - SLAB)/2)*M, (oy + Wd/2)*M); g.add(wmesh);
       const we = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x1E2023})); we.position.copy(wmesh.position); g.add(we);
-      const T = 140; if (ext.corner) [[ox - 20, oy - 20], [ox + L - T + 20, oy - 20], [ox - 20, oy + Wd - T + 20], [ox + L - T + 20, oy + Wd - T + 20]].forEach(([x, y]) => box(x, y, zz, T, T, H, trim, 1, null));
+      const T = 140; if (ext.corner) [[ox, oy, ox - 20, oy - 20], [ox + L, oy, ox + L - T + 20, oy - 20], [ox, oy + Wd, ox - 20, oy + Wd - T + 20], [ox + L, oy + Wd, ox + L - T + 20, oy + Wd - T + 20]].forEach(([cx, cy, x, y]) => { if (cornerFree(f.bldg, cx, cy, zz, zz + H)) box(x, y, zz, T, T, H, trim, 1, null); });   // 다른 동과 맞붙은 모서리는 빨간 테두리 없음 (2026-12-05)
+    }
+    {   // 위아래 동 사이 빈 공간 채움 (2026-12-05): 이 층 위로 다른 동 층이 겹쳐 있는데 사이가 비면 외벽 판넬로 채움(예: 사무동 1층 ~ 현장동 2층)
+      const top = zz + H, up = upper(f), us = up && up.f.space;
+      for (const r of bldRects){ if (r.b===f.bldg || r.z0 <= top + 50 || r.z0 - top > 3000) continue;
+        const x0 = Math.max(ox, r.x0), x1 = Math.min(ox + L, r.x1), y0 = Math.max(oy, r.y0), y1 = Math.min(oy + Wd, r.y1); if (x1 - x0 < 100 || y1 - y0 < 100) continue;
+        if (us && x0 < (Number(us.ox) || 0) + (us.L || 0) && x1 > (Number(us.ox) || 0) && y0 < (Number(us.oy) || 0) + (us.W || 0) && y1 > (Number(us.oy) || 0)) continue;
+        box(x0, y0, top, x1 - x0, y1 - y0, r.z0 - top, hx(ext.wall || EXT_DEF.wall), 1, 0x1E2023); }
       if (ext.band && f.floor > 1){ const B = 120; box(ox - 25, oy - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy + Wd - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); box(ox + L - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); }   // 층 경계 띠
     }
     const cur = $('bldCur').checked && CURS[f.id];
@@ -4650,15 +4673,27 @@ function bldDraw(fit){
       else if (o.kind==='고정물') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, o.oh===0 ? H - SLAB : oh || 1800, o.color ? hx(o.color) : 0xC0966B, 0.9, null);
     }
     for (const o of (f.fixed || [])) if (o.kind==='간판') signObjs(o, L, Wd).forEach(m => { m.position.x += ox*M; m.position.y += (zz + SLAB)*M; m.position.z += oy*M; g.add(m); });   // 외벽 간판(항상 표시)
+    for (const q of (f.fixed || [])) if (q.kind==='다리'){   // 연결 다리 (2026-12-05): 이 층 지붕 위 dz 높이 바닥, 시작 쪽(x 작은 쪽) 계단 steps단, 양쪽 난간
+      const base = zz + H, dz = Number(q.dz) || 0, n = Math.max(0, Math.round(Number(q.steps) || 0)), run = 280, sx = ox + q.x, sy = oy + q.y, d0 = sx + n*run, dm = 0xB8BEC6, rh = Number(q.rail) || 1100, rt = 50;
+      box(d0, sy, base + dz - 150, sx + q.lx - d0, q.wy, 150, dm, 1, 0x565C64);
+      for (let i = 0; i < n; i++) box(sx + i*run, sy, base, run, q.wy, Math.max(20, dz*(i + 1)/(n + 1)), dm, 1, 0x565C64);
+      [sy, sy + q.wy - rt].forEach(yy => { box(d0, yy, base + dz, sx + q.lx - d0, rt, rh, 0x9FB4C8, 0.35, 0x565C64); box(d0, yy, base + dz + rh - 60, sx + q.lx - d0, rt, 60, 0x5A6068, 1, null); });
+    }
     bldR.labels.push({p:new THREE.Vector3((ox + L)*M + 0.8, (zz + H/2)*M, (oy + Wd/2)*M), t:sp.rooftop ? `${f.bldg} ${tr('옥탑')}` : `${f.bldg} ${f.floor}F · ${f.use || ''}`, id:f.id});
     maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H);
     // 지붕: 맨 위층 위
     const t = top[f.bldg];
     if (!(t && t.f.id===f.id) && !covered(f)) box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
-    const PP = !covered(f) ? Math.max(0, Number(extOf(sp).parapet) || 0) : 0;   // 옥상 판넬: 둘레를 판넬로 막음(지붕 가림)
-    if (PP > 0){ const PT = 150, pm = hx(ext.wall || EXT_DEF.wall); box(ox, oy, zz + H, L, PT, PP, pm, 1, 0x1E2023); box(ox, oy + Wd - PT, zz + H, L, PT, PP, pm, 1, 0x1E2023); box(ox, oy + PT, zz + H, PT, Wd - PT*2, PP, pm, 1, 0x1E2023); box(ox + L - PT, oy + PT, zz + H, PT, Wd - PT*2, PP, pm, 1, 0x1E2023);
-      if (ext.corner){ const T = 140; [[ox - 20, oy - 20], [ox + L - T + 20, oy - 20], [ox - 20, oy + Wd - T + 20], [ox + L - T + 20, oy + Wd - T + 20]].forEach(([x, y]) => box(x, y, zz + H, T, T, PP, trim, 1, null)); } }
-    if (!covered(f) && extOf(sp).roof){ const T = 160, tr0 = hx(extOf(sp).trim); box(ox - 30, oy - 30, zz + H + PP, L + 60, T, 220, tr0, 1, null); box(ox - 30, oy + Wd - T + 30, zz + H + PP, L + 60, T, 220, tr0, 1, null); box(ox - 30, oy - 30, zz + H + PP, T, Wd + 60, 220, tr0, 1, null); box(ox + L - T + 30, oy - 30, zz + H + PP, T, Wd + 60, 220, tr0, 1, null); }   // 지붕 끝 테두리
+    const PP = !covered(f) ? Math.max(0, Number(extOf(sp).parapet) || 0) : 0;   // 옥상 판넬: 둘레를 판넬로 막음(지붕 가림·추락 방지)
+    if (!covered(f) && (PP > 0 || extOf(sp).roof)){   // 2026-12-05: 다른 동 벽에 맞붙은 면·연결 다리가 지나는 자리는 판넬·지붕 테두리를 그리지 않음
+      const z0 = zz + H, z1 = zz + H + Math.max(PP, 300), PT = 150, pm = hx(ext.wall || EXT_DEF.wall), TT = 160, tr0 = hx(extOf(sp).trim);
+      const sides = [['y', oy, ox, ox + L, 'n'], ['y', oy + Wd, ox, ox + L, 's'], ['x', ox, oy, oy + Wd, 'w'], ['x', ox + L, oy, oy + Wd, 'e']];
+      for (const [ax, ln, a0, a1, k] of sides) for (const [s0, s1] of freeSpans(f.bldg, ax, ln, a0, a1, z0, z1)){
+        if (PP > 0){ if (ax==='y') box(s0, k==='n' ? oy : oy + Wd - PT, z0, s1 - s0, PT, PP, pm, 1, 0x1E2023); else box(k==='w' ? ox : ox + L - PT, s0, z0, PT, s1 - s0, PP, pm, 1, 0x1E2023); }
+        if (extOf(sp).roof){ if (ax==='y') box(s0 - 30, k==='n' ? oy - 30 : oy + Wd - TT + 30, z0 + PP, s1 - s0 + 60, TT, 220, tr0, 1, null); else box(k==='w' ? ox - 30 : ox + L - TT + 30, s0 - 30, z0 + PP, TT, s1 - s0 + 60, 220, tr0, 1, null); }
+      }
+      if (PP > 0 && ext.corner){ const T = 140; [[ox, oy, ox - 20, oy - 20], [ox + L, oy, ox + L - T + 20, oy - 20], [ox, oy + Wd, ox - 20, oy + Wd - T + 20], [ox + L, oy + Wd, ox + L - T + 20, oy + Wd - T + 20]].forEach(([cx, cy, x, y]) => { if (cornerFree(f.bldg, cx, cy, z0, z0 + PP)) box(x, y, z0, T, T, PP, trim, 1, null); }); }
+    }
     if (t && t.f.id===f.id){
       box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
       const ridge = Number(sp.ridge) || 0;
