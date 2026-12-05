@@ -419,6 +419,7 @@ body.el-armed #svg{cursor:crosshair}
     <div class="btns">
       <button class="btn" id="fbNewFloor" data-perm="c">동·층 추가</button>
       <button class="btn" id="fbExt" data-perm="u" title="이 동의 외벽 색·테두리·판넬 줄">외벽 설정</button>
+      <button class="btn" id="fbRoof" data-perm="u" title="지붕 모양·색, 옥상 바닥, 층 종류(일반·옥탑·옥상)">지붕·옥상 설정</button>
       <button class="btn" id="fbBld" data-perm="v">건물 전체</button>
       <button class="btn" id="fbLog" data-perm="v">변경 이력</button>
       <button class="btn pri" id="fbSave" data-perm="u">저장</button>
@@ -932,7 +933,7 @@ function glassTex(c1, c2, n){
 const glassN = (f, len) => f && f.ws ? Math.max(1, Number(f.ws.n) || 1) : Math.max(1, Math.round(len / 1000));
 const GLASS_C2 = '#F2FAFF';
 // 기본 템플릿 — DB(space_element)가 비었거나 못 읽을 때도 씀. 치수 mm: L 가로(폭), D 깊이(창호는 벽 두께), H 높이(0=천장까지), sill 창턱
-const EL_CATS = ['창문','문','자동문','셔터·대형문','계단·승강','기둥·벽체','간판','기타','마당'];
+const EL_CATS = ['창문','문','자동문','셔터·대형문','계단·승강','기둥·벽체','간판','기타','마당','옥상'];
 const EL_DEF = (() => {
   const W = (n, op, glass, dir) => ({n, op, glass:glass !== false, dir:dir || 'h'});
   const R = [];
@@ -987,6 +988,9 @@ const EL_DEF = (() => {
   a('기타', '덕트 (천장까지)', {kind:'고정물', L:600, D:600, H:0});
   a('기타', '도크 레벨러 (하역장)', {kind:'고정물', L:2000, D:2500, H:50, color:'#565C64'});
   a('기타', '난간', {kind:'고정물', L:3000, D:50, H:1100, color:'#565C64'});
+  a('옥상', '옥탑 전기실 3,000×4,000', {kind:'방', L:3000, D:4000, H:2800, color:'#C9CDD3'});
+  a('옥상', '옥상 실외기', {kind:'고정물', L:1300, D:500, H:1500, color:'#D9DCE0'});
+  a('옥상', '물탱크 2,000×2,000', {kind:'고정물', L:2000, D:2000, H:2000, color:'#3B7FC4'});
   a('마당', '주차칸 2,500×5,000', {kind:'고정물', L:2500, D:5000, H:10, sym:'park', color:'#FFFFFF'});
   a('마당', '승용차 (세단, 제네시스급)', {kind:'고정물', L:4995, D:1925, H:1465, sym:'car', color:'#2B2E33'});
   a('마당', '포터 탑차 (1톤)', {kind:'고정물', L:5100, D:1740, H:2600, sym:'truck', color:'#FFFFFF'});
@@ -2324,6 +2328,7 @@ function renderDetail(){
         <div class="btns" style="margin-top:6px"><button class="btn pri sm" data-act="signed" data-perm="v">간판 내용 편집</button></div>
         <p class="note">${f.wall ? '벽 바깥면에 붙습니다. 설치 높이는 이 층 바닥에서 간판 아래까지 — 층 높이보다 크면 위층·옥상 판넬에 걸립니다.' : '벽에 붙이지 않으면 자립형(기둥 위 간판)입니다. 설치 높이 = 기둥 높이, 넓은 두 면에 같은 그림이 붙습니다.'}</p></div>` : ''}
       ${f.kind==='방' || f.kind==='벽' ? `<label class="f">벽 높이 (mm, 0=천장까지)<input data-fx="oh" type="number" value="${Math.round(Number(f.oh) || 0)}"></label>` : ''}
+      ${f.kind==='방' && S.space.deck ? `<label class="f">지붕 경사 높이 (mm, 0=평지붕)<input data-fx="rf" type="number" value="${Math.round(Number(f.rf) || 0)}" title="옥상층 위 실(전기실 등)의 박공지붕 높이 — 긴 쪽 방향으로 용마루"></label>` : ''}
       ${f.kind==='방' ? roomDetail(f) : ''}
       ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label><label class="f">앞 비움(그림자) 색<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="zc" data-cpop='#detailBox [data-fx="zop"]' value="${esc(f.zc || '#F7E7A6')}" style="width:52px;height:28px;padding:0"><input type="hidden" data-fx="zop" value="${f.zop != null ? f.zop : 0.35}"><span class="note no-i18n">${Math.round((f.zop != null ? f.zop : 0.35)*100)}%</span><button class="btn sm" data-act="zcdef" data-perm="v">기본색</button></span></label>` : ''}</div>
       <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
@@ -2399,7 +2404,7 @@ $('detailBox').addEventListener('change', e => {
   const fx = e.target.dataset.fx, ik = e.target.dataset.ik;
   if (fx && sel && sel.kind==='f'){
     const f = S.fixed.find(q => q.id===sel.id); if (isRO(f)) return roMsg(); pushHist();
-    f[fx] = fx==='zop' ? Math.max(0.05, Math.min(1, Number(e.target.value) || 0.35)) : ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : ['sill','oh','clr','pt'].includes(fx) ? Math.max(0, Number(e.target.value)||0) : e.target.value;
+    f[fx] = fx==='zop' ? Math.max(0.05, Math.min(1, Number(e.target.value) || 0.35)) : ['x','y','lx','wy'].includes(fx) ? Math.max(fx==='lx'||fx==='wy'?50:-1e9, Number(e.target.value)||0) : ['sill','oh','clr','pt','rf'].includes(fx) ? Math.max(0, Number(e.target.value)||0) : e.target.value;
     if (fx==='wall'){ if (!f.wall) delete f.wall; wallSnap(f); }
     else wallSnap(f);
     if (fx==='kind' || fx==='wall'){ renderAll(); renderDetail(); return; }
@@ -2816,6 +2821,8 @@ function elMake(p, wl, pos, center){
     const lx = Math.max(50, Number(p.L) || 1000), wy = Math.max(50, Number(p.D) || 1000), c = center || {x:L/2, y:W/2};
     Object.assign(o, {x:Math.round(c.x - lx/2), y:Math.round(c.y - wy/2), lx, wy});
     if (p.kind==='고정물') o.oh = Math.max(0, Number(p.H) || 0);
+    if (p.kind==='방' && Number(p.H) > 0) o.oh = Number(p.H);
+    if (p.kind==='방' && Number(p.rf) > 0) o.rf = Number(p.rf);
     if (p.kind==='간판'){ o.oh = Math.max(100, Number(p.H) || 900); o.sill = Math.max(0, Number(p.sill) || 0); o.sign = elClone(p.sign || {bg:'', items:[]}); }
     if (p.parts && p.parts.list && p.parts.list.length){ o.parts = elClone(p.parts); if (!(Number(o.oh) > 0)) o.oh = Math.max(100, Number(p.H) || Number(p.parts.H) || 1800); }
     if (p.front) o.front = p.front;
@@ -3469,7 +3476,7 @@ $('modalBox').addEventListener('change', e => { if (e.target.id==='sqShow'){ SHO
 
 /* ---------- 장입 전 창고 보관 검토 (2026-12-05) ---------- */
 // 컨테이너 리스트를 창고 층 현황에 대기열로 올린 검토안을 만듦 — 보관 형태(파렛트/박스)는 고를 수 있고 검토안에서도 바꿀 수 있음
-const stgFloors = () => FLOORS.filter(f => f.use!=='제조' && !(f.space && (f.space.yard || f.space.rooftop)));
+const stgFloors = () => FLOORS.filter(f => f.use!=='제조' && !(f.space && (f.space.yard || f.space.rooftop || f.space.deck)));
 async function openStg(){
   if (!savedId){ flash('먼저 리스트를 저장하세요 (제목을 넣고 [저장])'); return; }
   if (isDirty()){ if (!confirm('저장하지 않은 변경이 있습니다. 먼저 저장할까요?')) return; await savePlan(); }
@@ -3773,14 +3780,15 @@ window.V3 = (function(){
       areaOverlaps(A).forEach(r => plane(r.lx*MM, r.wy*MM, (r.x + r.lx/2)*MM, 0.0045, (r.y + r.wy/2)*MM, om));
     }
     // 천장: 옅은 파랑 면 + 점선 테두리
-    if (!HV.has('ceil')){ plane(L, W, L/2, H, W/2, new THREE.MeshBasicMaterial({color:0x9CC3EB, transparent:true, opacity:0.13, side:THREE.DoubleSide, depthWrite:false}));
+    const DECK3 = !!(S.space.deck || (curFloor && curFloor.space && curFloor.space.deck));   // 옥상층: 천장·외벽 없음
+    if (!HV.has('ceil') && !DECK3){ plane(L, W, L/2, H, W/2, new THREE.MeshBasicMaterial({color:0x9CC3EB, transparent:true, opacity:0.13, side:THREE.DoubleSide, depthWrite:false}));
     line([[0,H,0],[L,H,0],[L,H,W],[0,H,W],[0,H,0]], 0x2C6BB0, true); }
     // 세로 모서리 + 바닥 테두리
     line([[0,0,0],[L,0,0],[L,0,W],[0,0,W],[0,0,0]], 0x1B3A6B);
-    if (!HV.has('wall')) [[0,0],[L,0],[L,W],[0,W]].forEach(([x,z]) => line([[x,0,z],[x,H,z]], 0x1B3A6B));
+    if (!HV.has('wall') && !DECK3) [[0,0],[L,0],[L,W],[0,W]].forEach(([x,z]) => line([[x,0,z],[x,H,z]], 0x1B3A6B));
     // 외벽(2026-12-03): 회청색 — 카메라 반대편 벽은 진하게, 카메라 쪽 벽은 옅게(안이 가려지지 않게), 진하기 3단계
     walls = [];
-    (HV.has('wall') ? [] : [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]]).forEach(([a, b, x, y, z, v, n]) => {
+    (HV.has('wall') || DECK3 ? [] : [[L, H, L/2, H/2, 0, 'z', [0, 0, -1]], [L, H, L/2, H/2, W, 'z', [0, 0, 1]], [W, H, 0, H/2, W/2, 'x', [-1, 0, 0]], [W, H, L, H/2, W/2, 'x', [1, 0, 0]]]).forEach(([a, b, x, y, z, v, n]) => {
       const m = plane(a, b, x, y, z, new THREE.MeshBasicMaterial({color:S.space.yard ? 0x8B95A5 : hx(extOf(S.space).wall), transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false}), v);
       walls.push({m, n:new THREE.Vector3(...n), c:new THREE.Vector3(x, y, z)}); });
     wallShade();
@@ -4523,6 +4531,9 @@ $('fbNewFloor').onclick = () => modal(`<h3>동·층 추가</h3><div class="grid2
   <label class="f">동<input id="nfB" value="${esc(curFloor ? curFloor.bldg : '')}" placeholder="예: 현장동"></label><label class="f">층<input id="nfF" type="number" min="1" value="1"></label>
   <label class="f">길이 L (mm)<input id="nfL" type="number" value="${curFloor ? S.space.L : 20000}"></label><label class="f">폭 W (mm)<input id="nfW" type="number" value="${curFloor ? S.space.W : 10000}"></label>
   <label class="f">높이 H (mm)<input id="nfH" type="number" value="${curFloor ? S.space.H : 4000}"></label><label class="f">용도<select id="nfU"><option>자재창고</option><option>제조</option><option>사무·기타</option></select></label>
+  <label class="f">층 종류<select id="nfK"><option value="">일반 층</option><option value="rooftop">옥탑 (벽 있는 작은 층)</option><option value="deck">옥상 (벽 없는 열린 바닥)</option></select></label>
+  <label class="f">높이 기준 동 (선택)<input id="nfZ" placeholder="예: 사무동" title="이 동의 같은 층 바닥 높이를 따릅니다 — 옥상층을 다른 동 위에 놓을 때"></label>
+  <label class="f">위치 X (mm, 비우면 같은 동 따름)<input id="nfX" type="number" placeholder=""></label><label class="f">위치 Y (mm)<input id="nfY" type="number" placeholder=""></label>
   <label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="nfCopy" style="width:auto"${curFloor ? '' : ' disabled'}> 지금 층의 기둥·창호를 복사</label></div>
   <div class="btns" style="margin-top:10px"><button class="btn pri" id="nfOk" data-perm="c">추가</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
 $('modalBox').addEventListener('click', async e => {
@@ -4531,7 +4542,10 @@ $('modalBox').addEventListener('click', async e => {
   if (!b || !f){ flash('동과 층을 넣으세요'); return; }
   if (FLOORS.some(r => r.bldg===b && r.floor===f)){ flash('이미 있는 동·층입니다'); return; }
   const now = new Date().toISOString();
-  const row = {bldg:b, floor:f, use:$('nfU').value, name:`${b} ${f}F`, space:{L:Number($('nfL').value)||20000, W:Number($('nfW').value)||10000, H:Number($('nfH').value)||4000, tile:600},
+  const same = FLOORS.find(r => r.bldg===b), ss = (same && same.space) || {}, nk = $('nfK').value, nz = $('nfZ').value.trim();
+  const nsp = {L:Number($('nfL').value)||20000, W:Number($('nfW').value)||10000, H:Number($('nfH').value)||4000, tile:600, ox:$('nfX').value!=='' ? Number($('nfX').value) || 0 : Number(ss.ox) || 0, oy:$('nfY').value!=='' ? Number($('nfY').value) || 0 : Number(ss.oy) || 0};
+  if (ss.ext) nsp.ext = {...ss.ext}; if (nz || ss.zref) nsp.zref = nz || ss.zref; if (nk) nsp[nk] = true;   // 2026-12-05: 같은 동 위치·외벽 이어받기, 층 종류
+  const row = {bldg:b, floor:f, use:$('nfU').value, name:`${b} ${f}F`, space:nsp,
     fixed:$('nfCopy').checked && curFloor ? S.fixed.map(o => ({...o})) : [], axes:$('nfCopy').checked && curFloor ? (S.space.axes || {}) : {}, status:'도면값', created_by:USER || null, updated_by:USER || null, created_at:now, updated_at:now};
   const {data, error} = await sb.from('space_floor').insert(row).select('*').single();
   if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
@@ -4566,6 +4580,9 @@ const PANEL_TEX = {};
 // 외벽 설정(동별, space.ext): 외벽 색·테두리 색·모서리/지붕 끝/층 경계 띠·판넬 줄(간격)
 const EXT_DEF = {wall:'#2E3035', trim:'#D7281E', corner:true, roof:true, band:false, stripe:true, sp:300, parapet:0};   // parapet = 옥상 판넬 높이(맨 위층 둘레, 2026-12-05)
 const extOf = sp => ({...EXT_DEF, ...((sp && sp.ext) || {})});
+// 지붕·옥상 설정 (2026-12-05): type flat|gable, ridge 용마루 높이, color/op 경사지붕 색·진하기, seam 판넬 줄 간격(0=없음), deck 옥상 바닥 색, deckT 두께
+const ROOF_DEF = {color:'#9AA7B8', op:0.4, seam:4000, deck:'#8B95A5', deckT:200};
+const roofOf = sp => { const r = {...ROOF_DEF, ...((sp && sp.roof) || {})}, rg = r.ridge != null ? Number(r.ridge) || 0 : Number(sp && sp.ridge) || 0; r.type = r.type || (rg > 0 ? 'gable' : 'flat'); r.ridge = r.type==='gable' ? rg : 0; return r; };
 function shadeHex(hex, k){ const n = parseInt(String(hex).slice(1), 16) || 0, f = c => Math.max(0, Math.min(255, Math.round(c * k))); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(c => f(c).toString(16).padStart(2, '0')).join(''); }
 function panelTex(h, col, stripe, sp){ col = col || EXT_DEF.wall; sp = Math.max(50, Number(sp) || 300); const k = `${Math.round(h)}|${col}|${stripe ? 1 : 0}|${sp}`; if (PANEL_TEX[k]) return PANEL_TEX[k];
   const cv = document.createElement('canvas'); cv.width = 8; cv.height = 32; const g = cv.getContext('2d');
@@ -4811,13 +4828,16 @@ function bldDraw(fit){
   };
   const {out, bl} = bldStack(); let maxX = 0, maxY = 0, maxZ = 0;
   const top = {}, nTop = {};
-  out.forEach(({f, z, bi}) => { const t = top[f.bldg]; if (!t || f.floor > t.f.floor) top[f.bldg] = {f, z, bi}; if (!(f.space && f.space.rooftop)) nTop[f.bldg] = Math.max(nTop[f.bldg] || 0, f.floor); });
+  out.forEach(({f, z, bi}) => { const t = top[f.bldg]; if (!t || f.floor > t.f.floor) top[f.bldg] = {f, z, bi}; if (!(f.space && (f.space.rooftop || f.space.deck))) nTop[f.bldg] = Math.max(nTop[f.bldg] || 0, f.floor); });
   // 위층이 더 작으면(옥탑·셋백) 이 층 위에도 지붕 슬래브
   const upper = f => out.find(o => o.f.bldg===f.bldg && o.f.floor===f.floor + 1);
-  const covered = f => { const u = upper(f); if (!u) return false; const a = u.f.space || {}, b = f.space || {}; return (a.L || 0) * (a.W || 0) >= (b.L || 0) * (b.W || 0); };
+  const covered = f => { if (deckOver(f)) return true; const u = upper(f); if (!u) return false; const a = u.f.space || {}, b = f.space || {}; return (a.L || 0) * (a.W || 0) >= (b.L || 0) * (b.W || 0); };
   // 2026-12-05: 동 사이 맞붙음 판단용 — 모든 층의 절대 범위(마당 제외)와 연결 다리
   const FZ = o => o.z + (o.f.floor - 1) * gap;
-  const bldRects = out.filter(o => !(o.f.space && o.f.space.yard) && !bldHide.has(o.f.id)).map(o => { const s = o.f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0; return {b:o.f.bldg, x0, y0, x1:x0 + (s.L || 0), y1:y0 + (s.W || 0), z0:FZ(o), z1:FZ(o) + (s.H || 4000)}; });
+  // 옥상층(deck, 2026-12-05): 다른 층 바로 위(높이 차 0.1m 안)에 이 층 면적 이상을 덮으면 그 층 지붕·옥상 판넬은 옥상층이 대신 그림
+  const deckOver = f => { const o = out.find(q => q.f.id===f.id); if (!o) return false; const s = f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0, top = FZ(o) + (s.H || 4000);
+    return out.some(d => d.f.space && d.f.space.deck && d.f.id!==f.id && !bldHide.has(d.f.id) && Math.abs(FZ(d) - top) < 100 && (() => { const a = d.f.space, ax = Number(a.ox) || 0, ay = Number(a.oy) || 0; return ax <= x0 + 50 && ay <= y0 + 50 && ax + (a.L || 0) >= x0 + (s.L || 0) - 50 && ay + (a.W || 0) >= y0 + (s.W || 0) - 50; })()); };
+  const bldRects = out.filter(o => !(o.f.space && o.f.space.yard) && !bldHide.has(o.f.id)).map(o => { const s = o.f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0; return {b:o.f.bldg, x0, y0, x1:x0 + (s.L || 0), y1:y0 + (s.W || 0), z0:FZ(o), z1:FZ(o) + (s.deck ? roofOf(s).deckT + (Number(extOf(s).parapet) || 0) : (s.H || 4000))}; });   // 옥상층은 바닥+옥상 판넬 높이까지만
   const bridges = []; out.forEach(o => (o.f.fixed || []).forEach(q => { if (q.kind!=='다리') return; const s = o.f.space || {}, x0 = (Number(s.ox) || 0) + q.x, y0 = (Number(s.oy) || 0) + q.y; bridges.push({x0, y0, x1:x0 + q.lx, y1:y0 + q.wy, z:FZ(o) + (s.H || 4000) + (Number(q.dz) || 0), lx:q.lx >= q.wy}); }));
   const freeSpans = (bldg, ax, ln, a0, a1, z0, z1) => {
     let segs = [[a0, a1]]; const T = 80;
@@ -4848,6 +4868,33 @@ function bldDraw(fit){
       }
       bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, 3, (oy + Wd/2)*M), t:f.bldg, id:f.id});
       maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); continue;
+    }
+    if (sp.deck){   // 옥상층(2026-12-05): 벽·천장 없이 옥상 바닥 + 둘레 옥상 판넬 + 올려 둔 요소(전기실·실외기 등)
+      const rf = roofOf(sp), ex = extOf(sp), DT = rf.deckT, PP = Math.max(0, Number(ex.parapet) || 0), pm = hx(ex.wall || EXT_DEF.wall), PT = 150, z1 = zz + DT;
+      box(ox, oy, zz, L, Wd, DT, hx(rf.deck), 1, 0x565C64);
+      if (PP > 0 || ex.roof){ const TT = 160, tr0 = hx(ex.trim || EXT_DEF.trim);
+        for (const [ax, ln, a0, a1, k] of [['y', oy, ox, ox + L, 'n'], ['y', oy + Wd, ox, ox + L, 's'], ['x', ox, oy, oy + Wd, 'w'], ['x', ox + L, oy, oy + Wd, 'e']]) for (const [s0, s1] of freeSpans(f.bldg, ax, ln, a0, a1, z1, z1 + Math.max(PP, 300))){
+          if (PP > 0){ if (ax==='y') box(s0, k==='n' ? oy : oy + Wd - PT, z1, s1 - s0, PT, PP, pm, 1, 0x1E2023); else box(k==='w' ? ox : ox + L - PT, s0, z1, PT, s1 - s0, PP, pm, 1, 0x1E2023); }
+          if (ex.roof){ if (ax==='y') box(s0 - 30, k==='n' ? oy - 30 : oy + Wd - TT + 30, z1 + PP, s1 - s0 + 60, TT, 220, tr0, 1, null); else box(k==='w' ? ox - 30 : ox + L - TT + 30, s0 - 30, z1 + PP, TT, s1 - s0 + 60, 220, tr0, 1, null); } } }
+      for (const o of (f.fixed || [])){
+        const oh = Number(o.oh) || 0;
+        if (o.kind==='간판'){ signObjs(o, L, Wd).forEach(m => { m.position.x += ox*M; m.position.y += z1*M; m.position.z += oy*M; g.add(m); }); continue; }
+        if (o.sym==='tree'){ treeObjs(o).forEach(m => { m.position.x += ox*M; m.position.y += z1*M; m.position.z += oy*M; g.add(m); }); continue; }
+        if (o.parts && o.parts.list && o.parts.list.length && !elWall(o.kind)){ const eg = equipGroup({name:o.name, color:o.color || '#98A0AB', opt:{parts:o.parts}}, o.lx, o.wy, oh > 0 ? oh : (o.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o.x)*M, z1*M, (oy + o.y)*M); g.add(eg); continue; }
+        if (o.kind==='방' || o.kind==='벽'){   // 옥상 위 실(전기실 등): 불투명 + 평지붕 또는 경사지붕(rf)
+          const hh = oh > 0 ? oh : Math.max(500, H - DT); box(ox + o.x, oy + o.y, z1, o.lx, o.wy, hh, o.color ? hx(o.color) : (o.kind==='벽' ? pm : 0xC9CDD3), 0.95, 0x565C64);
+          if (o.kind==='방'){ box(ox + o.x - 50, oy + o.y - 50, z1 + hh, o.lx + 100, o.wy + 100, 120, 0x8B95A5, 1, 0x565C64);
+            const rH = Number(o.rf) || 0; if (rH > 0){ const along = o.lx >= o.wy, sp2 = along ? o.wy + 100 : o.lx + 100, len = along ? o.lx + 100 : o.wy + 100;
+              const shp = new THREE.Shape(); shp.moveTo(0, 0); shp.lineTo(sp2*M, 0); shp.lineTo(sp2*M/2, rH*M); shp.lineTo(0, 0);
+              const gg = new THREE.ExtrudeGeometry(shp, {depth:len*M, bevelEnabled:false}), gm = new THREE.Mesh(gg, new THREE.MeshLambertMaterial({color:hx(rf.color), transparent:true, opacity:Math.max(0.6, rf.op)}));
+              if (along){ gm.rotation.y = Math.PI/2; gm.position.set((ox + o.x - 50)*M, (z1 + hh + 120)*M, (oy + o.y - 50 + sp2)*M); } else gm.position.set((ox + o.x - 50)*M, (z1 + hh + 120)*M, (oy + o.y - 50)*M);
+              g.add(gm); const ge = new THREE.LineSegments(new THREE.EdgesGeometry(gg), new THREE.LineBasicMaterial({color:0x565C64})); ge.rotation.copy(gm.rotation); ge.position.copy(gm.position); g.add(ge); } }
+          continue; }
+        if (o.kind==='기둥'){ box(ox + o.x, oy + o.y, z1, o.lx, o.wy, oh || 1500, o.color ? hx(o.color) : 0x6B7585, 1, null); continue; }
+        if (o.kind==='고정물' || o.kind==='설비' || o.kind==='기타') box(ox + o.x, oy + o.y, z1, o.lx, o.wy, oh > 0 ? oh : 1800, o.color ? hx(o.color) : 0xC0966B, 0.92, 0x565C64);
+      }
+      bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, (z1 + 1200)*M, (oy + Wd/2)*M), t:`${f.bldg}`, id:f.id});
+      maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H); continue;
     }
     box(ox, oy, zz, L, Wd, SLAB, 0xD3D9E1, 1, 0x8B95A5);
     const ext = extOf(sp), trim = hx(ext.trim || EXT_DEF.trim);
@@ -4908,7 +4955,8 @@ function bldDraw(fit){
     maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H);
     // 지붕: 맨 위층 위
     const t = top[f.bldg];
-    if (!(t && t.f.id===f.id) && !covered(f)) box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
+    const RF = roofOf(sp);
+    if (!(t && t.f.id===f.id) && !covered(f)) box(ox, oy, zz + H, L, Wd, RF.deckT, hx(RF.deck), 1, 0x565C64);
     const PP = !covered(f) ? Math.max(0, Number(extOf(sp).parapet) || 0) : 0;   // 옥상 판넬: 둘레를 판넬로 막음(지붕 가림·추락 방지)
     if (!covered(f) && (PP > 0 || extOf(sp).roof)){   // 2026-12-05: 다른 동 벽에 맞붙은 면·연결 다리가 지나는 자리는 판넬·지붕 테두리를 그리지 않음
       const z0 = zz + H, z1 = zz + H + Math.max(PP, 300), PT = 150, pm = hx(ext.wall || EXT_DEF.wall), TT = 160, tr0 = hx(extOf(sp).trim);
@@ -4919,16 +4967,16 @@ function bldDraw(fit){
       }
       if (PP > 0 && ext.corner){ const T = 140; [[ox, oy, ox - 20, oy - 20], [ox + L, oy, ox + L - T + 20, oy - 20], [ox, oy + Wd, ox - 20, oy + Wd - T + 20], [ox + L, oy + Wd, ox + L - T + 20, oy + Wd - T + 20]].forEach(([cx, cy, x, y]) => { if (cornerFree(f.bldg, cx, cy, z0, z0 + PP)) box(x, y, z0, T, T, PP, trim, 1, null); }); }
     }
-    if (t && t.f.id===f.id){
-      box(ox, oy, zz + H, L, Wd, 200, 0x8B95A5, 1, 0x565C64);
-      const ridge = Number(sp.ridge) || 0;
+    if (t && t.f.id===f.id && !deckOver(f)){
+      box(ox, oy, zz + H, L, Wd, RF.deckT, hx(RF.deck), 1, 0x565C64);
+      const ridge = RF.ridge;
       if (ridge > 0){
         const shp = new THREE.Shape(); shp.moveTo(0, 0); shp.lineTo(Wd*M, 0); shp.lineTo(Wd*M/2, ridge*M); shp.lineTo(0, 0);
-        const gg = new THREE.ExtrudeGeometry(shp, {depth:L*M, bevelEnabled:false}), gm = new THREE.Mesh(gg, new THREE.MeshLambertMaterial({color:0x9AA7B8, transparent:true, opacity:0.4}));
-        gm.rotation.y = Math.PI/2; gm.position.set(ox*M, (zz + H + 200)*M, (oy + Wd)*M); g.add(gm);
+        const gg = new THREE.ExtrudeGeometry(shp, {depth:L*M, bevelEnabled:false}), gm = new THREE.Mesh(gg, new THREE.MeshLambertMaterial({color:hx(RF.color), transparent:RF.op < 1, opacity:RF.op, depthWrite:RF.op >= 0.95}));
+        gm.rotation.y = Math.PI/2; gm.position.set(ox*M, (zz + H + RF.deckT)*M, (oy + Wd)*M); g.add(gm);
         const ge = new THREE.LineSegments(new THREE.EdgesGeometry(gg), new THREE.LineBasicMaterial({color:0x565C64, transparent:true, opacity:.5})); ge.rotation.copy(gm.rotation); ge.position.copy(gm.position); g.add(ge);
-        {   // 지붕 판넬 줄 (2026-12-05): 실제 동→서(내부 y) 줄 4m 간격 — 연하게, 하나 걸러 더 연하게 + 용마루와 나란한 가로줄(더 연하게)로 격자 느낌
-          const SEAM = 4000, z0 = zz + H + 200, mk = (c, op) => new THREE.LineBasicMaterial({color:c, transparent:true, opacity:op}), A = [], B = [], C = [];
+        if (RF.seam > 0){   // 지붕 판넬 줄 (2026-12-05): 실제 동→서(내부 y) 줄 4m 간격 — 연하게, 하나 걸러 더 연하게 + 용마루와 나란한 가로줄(더 연하게)로 격자 느낌
+          const SEAM = Math.max(500, RF.seam), z0 = zz + H + RF.deckT, mk = (c, op) => new THREE.LineBasicMaterial({color:c, transparent:true, opacity:op}), A = [], B = [], C = [];
           const P = (x, t, side) => new THREE.Vector3((ox + x)*M, (z0 + 6 + ridge*t)*M, (oy + (side ? Wd - Wd/2*t : Wd/2*t))*M);   // t: 처마 0 → 용마루 1
           for (let x = SEAM, i = 1; x < L - 100; x += SEAM, i++){ const arr = i % 2 ? A : B; arr.push(P(x, 0, 0), P(x, 1, 0), P(x, 1, 1), P(x, 0, 1)); }
           [1/3, 2/3].forEach(t => [0, 1].forEach(side => C.push(P(0, t, side), P(L, t, side))));
@@ -5731,6 +5779,47 @@ $('modalBox').addEventListener('click', async e => {
   for (const r of rows || []){ const sp = {...(r.space || {}), ext}; const {error} = await sb.from('space_floor').update({space:sp, updated_by:USER || null, updated_at:new Date().toISOString()}).eq('id', r.id); if (error) return flash('저장하지 못했습니다: ' + error.message); }
   S.space.ext = ext; if (curFloor.space) curFloor.space.ext = ext; await loadFloors(); closeModal(); renderAll();
   flash(`${curFloor.bldg} ${scope==='bldg' ? tr('전체 층') : curFloor.floor + 'F'} ${tr('외벽 설정을 저장했습니다')}`);
+});
+// 지붕·옥상 설정 (2026-12-05): 지붕 모양·색·판넬 줄, 옥상 바닥 색·두께, 옥상 판넬 높이, 층 종류(일반·옥탑·옥상)
+$('fbRoof').onclick = () => {
+  if (!curFloor) return flash('층을 먼저 여세요'); if (S.space.yard) return flash('마당은 지붕이 없습니다');
+  const sp = curFloor.space || {}, r = roofOf(sp), ex = extOf(sp), ft = sp.deck ? 'deck' : sp.rooftop ? 'rooftop' : '';
+  modal(`<h3>${tr('지붕·옥상 설정')} — <span class="no-i18n">${esc(curFloor.bldg)} ${curFloor.floor}F</span></h3>
+    <div class="grid2" style="max-width:560px">
+      <label class="f" style="grid-column:1/-1">층 종류 (이 층만)<select id="rfKind"><option value="">일반 층</option><option value="rooftop"${ft==='rooftop' ? ' selected' : ''}>옥탑 (벽·지붕 있는 작은 층 — 계단실 등)</option><option value="deck"${ft==='deck' ? ' selected' : ''}>옥상 (벽 없는 열린 바닥 — 전기실·실외기 배치)</option></select></label>
+      <label class="f">지붕 모양<select id="rfType"><option value="flat">평지붕</option><option value="gable"${r.type==='gable' ? ' selected' : ''}>경사지붕 (박공)</option></select></label>
+      <label class="f">용마루 높이 (mm)<input type="number" id="rfRidge" value="${Math.round(r.type==='gable' ? r.ridge : (Number(sp.ridge) || 0))}" title="경사지붕일 때 처마에서 용마루까지 높이"></label>
+      <label class="f">지붕 색<input type="color" id="rfColor" value="${esc(r.color)}" style="height:32px;padding:0"></label>
+      <label class="f">지붕 진하기 (0.1~1)<input type="number" id="rfOp" step="0.05" min="0.1" max="1" value="${r.op}"></label>
+      <label class="f">지붕 판넬 줄 간격 (mm, 0=없음)<input type="number" id="rfSeam" value="${r.seam}"></label>
+      <label class="f">옥상 바닥 색<input type="color" id="rfDeck" value="${esc(r.deck)}" style="height:32px;padding:0"></label>
+      <label class="f">옥상 바닥 두께 (mm)<input type="number" id="rfDeckT" value="${r.deckT}"></label>
+      <label class="f">옥상 판넬 높이 (mm, 0=없음)<input type="number" id="rfPar" value="${Number(ex.parapet) || 0}" title="외벽 설정의 옥상 판넬 높이와 같은 값"></label>
+      <label class="f" style="grid-column:1/-1">지붕·옥상 값 적용 범위<select id="rfScope"><option value="bldg">이 동 전체 층</option><option value="floor">이 층만</option></select></label>
+    </div>
+    <p class="note">지붕은 맨 위층에, 옥상 바닥 색은 드러난 지붕 면(맨 위층·위층이 작은 층·옥상층)에 쓰입니다. 옥상층은 다른 층 바로 위에 놓으면 그 층 지붕을 대신합니다 — 위치는 X·Y, 높이는 [동·층 추가]의 높이 기준 동으로 맞춥니다.</p>
+    <div class="btns" style="margin-top:10px"><button class="btn pri" id="rfOk" data-perm="u">적용·저장</button><button class="btn" id="rfDef" data-perm="u">기본값으로</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
+};
+$('modalBox').addEventListener('click', async e => {
+  if (e.target.id!=='rfOk' && e.target.id!=='rfDef') return; if (!curFloor) return;
+  const N = (id, d) => { const v = Number($(id).value); return isFinite(v) ? v : d; };
+  const def = e.target.id==='rfDef', type = $('rfType').value, ridge = Math.max(0, N('rfRidge', 0));
+  const roof = def ? null : {type, ridge, color:$('rfColor').value, op:Math.max(0.1, Math.min(1, N('rfOp', 0.4))), seam:Math.max(0, N('rfSeam', 4000)), deck:$('rfDeck').value, deckT:Math.max(50, Math.min(1000, N('rfDeckT', 200)))};
+  const par = def ? 0 : Math.max(0, N('rfPar', 0)), kind = $('rfKind').value, scope = $('rfScope').value;
+  const {data: rows, error: er1} = scope==='bldg' ? await sb.from('space_floor').select('id,space').eq('bldg', curFloor.bldg) : await sb.from('space_floor').select('id,space').eq('id', curFloor.id);
+  if (er1) return flash('불러오지 못했습니다: ' + er1.message);
+  const now = new Date().toISOString();
+  for (const r0 of rows || []){
+    const sp = {...(r0.space || {})};
+    if (def){ delete sp.roof; } else { sp.roof = roof; sp.ridge = type==='gable' ? ridge : 0; }   // ridge: 예전 값과 호환
+    sp.ext = {...(sp.ext || {}), parapet:par};
+    if (r0.id===curFloor.id){ delete sp.rooftop; delete sp.deck; if (kind) sp[kind] = true; }
+    const {error} = await sb.from('space_floor').update({space:sp, updated_by:USER || null, updated_at:now}).eq('id', r0.id); if (error) return flash('저장하지 못했습니다: ' + error.message);
+    await sb.from('space_floor_log').insert({floor_id:r0.id, by_user:USER || null, action:'지붕·옥상 설정'});
+    if (r0.id===curFloor.id){ curFloor.space = sp; curFloor.updated_at = now; ['roof', 'ridge', 'ext', 'rooftop', 'deck'].forEach(k => { if (sp[k] === undefined) delete S.space[k]; else S.space[k] = sp[k]; }); }
+  }
+  await loadFloors(); curFloor = FLOORS.find(q => q.id===(curFloor && curFloor.id)) || curFloor; closeModal(); renderAll();
+  flash(`${curFloor.bldg} ${scope==='bldg' ? tr('전체 층') : curFloor.floor + 'F'} ${tr('지붕·옥상 설정을 저장했습니다')}`);
 });
 /* ---------- 시작: 최근 저장 건, 없으면 예시 ---------- */
 (async () => {
