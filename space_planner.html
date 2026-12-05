@@ -4472,28 +4472,51 @@ function logoImg(src){
   const im = new Image(); im.onload = () => { SIGN_TEX = {}; clearTimeout(logoRedrawT); logoRedrawT = setTimeout(() => { try { if (signEd) signEdRender(); if (window.V3) V3.schedule(); if ($('bldWrap') && $('bldWrap').classList.contains('on')) bldDraw(false); if (sel && sel.kind==='f') renderDetail(); } catch(e) {} }, 60); };
   im.src = src; LOGO_IMG[src] = im; return im;
 }
-// 차량 (2026-12-05): 승용차(sym car, 색 선택) / 포터 탑차(sym truck, 흰색). 긴 쪽이 차 길이, 앞은 긴 쪽 끝(flip이면 반대)
+// 차량 (2026-12-05, 상무님 사진 참고로 다시 그림): 승용차 = 제네시스 G80 옆모습 실루엣(색 선택) / 포터 탑차 = 포터2 냉동탑 모양(흰색)
+// 긴 쪽이 차 길이, 앞은 긴 쪽 끝(flip이면 반대). 옆모습 다각형(a = 뒤 0 → 앞 Lg, z = 높이 mm)을 차 폭만큼 밀어내 만듦
 function vehObjs(f, selOn){
-  const M = 0.001, out = [], alongX = f.lx >= f.wy, Lg = alongX ? f.lx : f.wy, Wd = alongX ? f.wy : f.lx, col = selOn ? 0xF2B705 : (f.color ? parseInt(f.color.slice(1), 16) : (f.sym==='truck' ? 0xFFFFFF : 0x2B2E33));
+  const M = 0.001, out = [], alongX = f.lx >= f.wy, Lg = alongX ? f.lx : f.wy, Wd = alongX ? f.wy : f.lx;
+  const col = selOn ? 0xF2B705 : (f.color ? parseInt(f.color.slice(1), 16) : (f.sym==='truck' ? 0xFFFFFF : 0x2B2E33));
+  const mt = (c, op) => new THREE.MeshLambertMaterial({color:c, transparent:(op || 1) < 1, opacity:op || 1});
+  const place = (m, c0, c1) => { if (alongX) m.position.set(f.x*M, 0, (f.y + c0)*M); else { m.rotation.y = -Math.PI/2; m.position.set((f.x + c1)*M, 0, f.y*M); } m.userData = {pk:true}; out.push(m); return m; };
+  const ext = (pts, c0, c1, c, op, edge) => {   // 옆모습 다각형 → 폭(c0~c1)만큼 밀어냄
+    const P = f.flip ? pts.map(([a, z]) => [Lg - a, z]) : pts, sh = new THREE.Shape();
+    P.forEach(([a, z], i) => i ? sh.lineTo(a*M, z*M) : sh.moveTo(a*M, z*M));
+    const g = new THREE.ExtrudeGeometry(sh, {depth:(c1 - c0)*M, bevelEnabled:false}), m = place(new THREE.Mesh(g, mt(c, op)), c0, c1);
+    if (edge){ const l = new THREE.LineSegments(new THREE.EdgesGeometry(g, 28), new THREE.LineBasicMaterial({color:0x2A2E34, transparent:true, opacity:0.45})); l.rotation.copy(m.rotation); l.position.copy(m.position); out.push(l); }
+    return m; };
   const part = (a0, a1, c0, c1, z0, z1, c, op, geo) => { if (f.flip){ const t0 = Lg - a1; a1 = Lg - a0; a0 = t0; }
     const sx = alongX ? a1 - a0 : c1 - c0, sy = alongX ? c1 - c0 : a1 - a0, x = f.x + (alongX ? a0 : c0), y = f.y + (alongX ? c0 : a0);
-    const m = new THREE.Mesh(geo || new THREE.BoxGeometry(sx*M, (z1 - z0)*M, sy*M), new THREE.MeshLambertMaterial({color:c, transparent:(op || 1) < 1, opacity:op || 1})); m.position.set((x + sx/2)*M, ((z0 + z1)/2)*M, (y + sy/2)*M); m.userData = {pk:true}; out.push(m); return m; };
-  const wheel = (a, c, r, w) => { const m = part(a - r, a + r, c, c + w, 0, r*2, 0x1A1A1A, 1, new THREE.CylinderGeometry(r*M, r*M, w*M, 16)); if (alongX) m.rotation.x = Math.PI/2; else m.rotation.z = Math.PI/2; };
-  const glass = 0x26303A;
-  if (f.sym==='truck'){   // 포터 탑차: 앞 운전석 + 뒤 화물 상자
-    const cab = Lg*0.3, H = Math.max(2000, Number(f.oh) || 2600);
-    part(0, Lg, Wd*0.12, Wd*0.88, 380, 650, 0x2A2A2A);   // 차대
-    part(Lg - cab, Lg - 60, 0, Wd, 600, 1950, col); part(Lg - 60, Lg, Wd*0.04, Wd*0.96, 600, 1300, col);   // 운전석
-    part(Lg - 120, Lg - 20, Wd*0.08, Wd*0.92, 1250, 1880, glass); part(Lg - cab + 150, Lg - 300, -8, Wd + 8, 1300, 1850, glass, 0.9);   // 앞유리·옆창
-    part(0, Lg - cab - 80, 0, Wd, 700, H, col); part(0, 30, Wd*0.02, Wd*0.98, 740, H - 40, 0xD9DDE2);   // 화물 상자 + 뒷문
-    [[Lg*0.82, 0], [Lg*0.82, Wd - 200], [Lg*0.2, 0], [Lg*0.2, Wd - 200]].forEach(([a, c]) => wheel(a, c, 300, 200));
-  } else {   // 승용차(세단): 아래 차체 + 가운데 유리 지붕
-    const H = Math.max(1200, Number(f.oh) || 1465);
-    part(0, Lg, 0, Wd, 260, 880, col); part(Lg*0.06, Lg*0.94, Wd*0.02, Wd*0.98, 880, 960, col);   // 차체·허리
-    part(Lg*0.3, Lg*0.72, Wd*0.08, Wd*0.92, 960, H - 60, glass, 0.92); part(Lg*0.33, Lg*0.69, Wd*0.1, Wd*0.9, H - 60, H, col);   // 유리 + 지붕
-    part(Lg - 30, Lg, Wd*0.12, Wd*0.3, 600, 720, 0xF4F4F4); part(Lg - 30, Lg, Wd*0.7, Wd*0.88, 600, 720, 0xF4F4F4);   // 앞등
-    part(0, 30, Wd*0.1, Wd*0.3, 640, 740, 0xC8001E); part(0, 30, Wd*0.7, Wd*0.9, 640, 740, 0xC8001E);   // 뒷등
-    [[Lg*0.8, -20], [Lg*0.8, Wd - 200], [Lg*0.2, -20], [Lg*0.2, Wd - 200]].forEach(([a, c]) => wheel(a, c, 330, 220));
+    const m = new THREE.Mesh(geo || new THREE.BoxGeometry(sx*M, (z1 - z0)*M, sy*M), mt(c, op)); m.position.set((x + sx/2)*M, ((z0 + z1)/2)*M, (y + sy/2)*M); m.userData = {pk:true}; out.push(m); return m; };
+  const wheel = (a, c, r, w, rim) => { [[r, w, 0x161616], [r*0.62, w + 16, rim]].forEach(([rr, ww, cc]) => { const m = part(a - rr, a + rr, c - (ww - w)/2, c + w + (ww - w)/2, r - rr, r + rr, cc, 1, new THREE.CylinderGeometry(rr*M, rr*M, ww*M, 22)); if (alongX) m.rotation.x = Math.PI/2; else m.rotation.z = Math.PI/2; }); };
+  const glass = 0x1F262E, k = Lg / (f.sym==='truck' ? 5100 : 4995), A = a => a*k;
+  if (f.sym==='truck'){   // 포터2 탑차: 앞 운전석(경사 앞유리·지붕 바람막이) + 뒤 화물 상자(은색 모서리) + 검은 차대
+    const F = ap => Lg - A(ap), H = Math.max(2200, Number(f.oh) || 2600), bz = 900;
+    ext([[F(0), 380], [F(0), 760], [F(40), 1080], [F(260), 1230], [F(720), 1950], [F(1450), 1950], [F(1450), 380]], 0, Wd, col, 1, true);   // 운전석
+    ext([[F(760), 1950], [F(1450), 1950], [F(1450), Math.min(H - 150, 2420)], [F(1080), 2330]], Wd*0.06, Wd*0.94, col, 1, true);   // 지붕 바람막이
+    ext([[F(250), 1222], [F(708), 1942], [F(688), 1958], [F(232), 1238]], Wd*0.05, Wd*0.95, glass, 0.95);   // 앞유리
+    ext([[F(330), 1280], [F(700), 1880], [F(1380), 1880], [F(1380), 1280]], -6, Wd + 6, glass, 0.95);   // 옆창
+    ext([[F(1550), bz], [F(1550), H], [F(5100), H], [F(5100), bz]], -30, Wd + 30, col, 1, true);   // 화물 상자
+    const sv = 0xA9AFB6;
+    [[1550, 1610], [5040, 5100]].forEach(([p0, p1]) => [[-40, 20], [Wd - 20, Wd + 40]].forEach(([c0, c1]) => part(F(p1), F(p0), c0, c1, bz, H, sv)));   // 모서리 기둥
+    [[-40, 20], [Wd - 20, Wd + 40]].forEach(([c0, c1]) => { part(F(5100), F(1550), c0, c1, H - 60, H + 10, sv); part(F(5100), F(1550), c0, c1, bz, bz + 70, sv); });   // 위·아래 테두리
+    part(F(5000), F(1450), Wd*0.15, Wd*0.85, 460, bz, 0x1E1E1E); part(F(5110), F(5040), Wd*0.05, Wd*0.95, 430, 560, 0x1E1E1E);   // 차대·뒤 범퍼
+    part(F(70), F(-10), -10, Wd + 10, 380, 640, 0xD6D9DD); part(F(20), F(-8), Wd*0.3, Wd*0.7, 700, 900, 0x2A2D31);   // 앞 범퍼·그릴
+    part(F(30), F(-6), Wd*0.06, Wd*0.26, 820, 990, 0xEDEFF2); part(F(30), F(-6), Wd*0.74, Wd*0.94, 820, 990, 0xEDEFF2);   // 전조등
+    part(F(330), F(280), -170, 0, 1450, 1780, 0x1E1E1E); part(F(330), F(280), Wd, Wd + 170, 1450, 1780, 0x1E1E1E);   // 사이드미러
+    [[F(1250), -15], [F(1250), Wd - 195], [F(3800), -15], [F(3800), Wd - 195]].forEach(([a, c]) => wheel(a, c, 310, 210, 0xB8BEC6));
+  } else {   // 제네시스 G80: 긴 보닛·낮은 지붕·짧은 트렁크 실루엣, 크레스트 그릴·두 줄 램프
+    ext([[A(30), 160], [A(4960), 160], [A(4985), 230], [A(4995), 420], [A(4939), 654], [A(4270), 839], [A(3457), 949], [A(784), 998], [A(203), 908], [A(0), 722], [A(0), 344]], 0, Wd, col, 1, true);   // 아래 차체
+    ext([[A(3457), 949], [A(2411), 1424], [A(1656), 1465], [A(1191), 1321], [A(784), 998]], Wd*0.08, Wd*0.92, glass, 0.95);   // 유리
+    ext([[A(2440), 1408], [A(1656), 1472], [A(1180), 1330], [A(1230), 1322], [A(1656), 1452], [A(2420), 1392]], Wd*0.11, Wd*0.89, col, 1);   // 지붕
+    part(A(150), A(4900), -6, Wd + 6, 170, 250, 0x1E2024);   // 아래 검은 몰딩
+    part(A(4975), A(5000), Wd*0.3, Wd*0.7, 300, 660, 0x3A3D42); part(A(4985), A(5003), Wd*0.42, Wd*0.58, 640, 680, 0xC9CED4);   // 크레스트 그릴 + 엠블럼
+    part(A(4960), A(4998), Wd*0.18, Wd*0.82, 190, 290, 0x1E2024);   // 아래 흡기구
+    [[640, 680], [590, 615]].forEach(([z0, z1]) => { part(A(4930), A(4992), Wd*0.05, Wd*0.29, z0, z1, 0xF4F6F8); part(A(4930), A(4992), Wd*0.71, Wd*0.95, z0, z1, 0xF4F6F8); });   // 두 줄 전조등
+    [[830, 860], [780, 805]].forEach(([z0, z1]) => { part(A(-6), A(60), Wd*0.03, Wd*0.31, z0, z1, 0xC8001E); part(A(-6), A(60), Wd*0.69, Wd*0.97, z0, z1, 0xC8001E); });   // 두 줄 후미등
+    part(A(-4), A(20), Wd*0.08, Wd*0.92, 900, 912, 0x1E2024);   // 트렁크 스포일러 선
+    part(A(3300), A(3420), -130, 0, 930, 1030, col); part(A(3300), A(3420), Wd, Wd + 130, 930, 1030, col);   // 사이드미러
+    [[A(4241), -10], [A(4241), Wd - 220], [A(1046), -10], [A(1046), Wd - 220]].forEach(([a, c]) => wheel(a, c, 360, 230, 0xAEB4BC));
   }
   return out;
 }
