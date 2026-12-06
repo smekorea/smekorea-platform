@@ -210,7 +210,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
 
 <!-- ② 직접 입력 -->
 <div class="wrap" id="tab-new" style="display:none">
-  <div class="info">자동으로 만들어지지 않는 건을 직접 입력합니다 — <b>매출</b>: LOT 품목이 없는 출하·제조·사급·기타 수기 건 / <b>매입</b>: 스마트전자 입고(자동) 외 <b>모든 매입</b>. 여러 전표는 「양식 다운로드」 양식으로 <b>엑셀 업로드</b> 또는 <b>붙여넣기</b> 하면 일자·순번·구분·거래처별로 전표가 나뉘어 작성중으로 저장됩니다. <b>이카운트 구매·판매 엑셀도 그대로</b> 올릴 수 있습니다. 거래처·품목이 없는 행이 하나라도 있으면 전체를 저장하지 않고 알려드립니다.</div>
+  <div class="info">자동으로 만들어지지 않는 건을 직접 입력합니다 — <b>매출</b>: LOT 품목이 없는 출하·제조·사급·기타 수기 건 / <b>매입</b>: 스마트전자 입고·입고LOT 검사(자동) 외 <b>모든 매입</b>. 여러 전표는 「양식 다운로드」 양식으로 <b>엑셀 업로드</b> 또는 <b>붙여넣기</b> 하면 일자·순번·구분·거래처별로 전표가 나뉘어 작성중으로 저장됩니다. <b>이카운트 구매·판매 엑셀도 그대로</b> 올릴 수 있습니다. 거래처·품목이 없는 행이 하나라도 있으면 전체를 저장하지 않고 알려드립니다.</div>
   <div class="toolbar">
     <button class="btn btn-p" onclick="openNewSlip('매출')">＋ 새 매출 전표</button>
     <button class="btn btn-p" onclick="openNewSlip('매입')">＋ 새 매입 전표</button>
@@ -352,6 +352,16 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
   <div class="md-b"><div class="note">엑셀에서 「품목코드 · 수량 · 단가(선택)」 3열을 복사해 붙여넣으세요. 단가가 없으면 최근 단가가 들어갑니다.</div>
     <textarea class="inp" id="pasteTxt" style="height:180px"></textarea></div>
   <div class="md-f"><span class="tb-spacer"></span><button class="btn btn-p" onclick="applyPaste()">품목 추가</button></div>
+</div></div>
+
+<!-- 업체 명세서 대조 (매입전표 — 입고LOT 검사 등) -->
+<div class="ov" id="invOv"><div class="md sm" style="width:760px">
+  <div class="md-h">업체 명세서 대조<span class="x" onclick="document.getElementById('invOv').classList.remove('on')">×</span></div>
+  <div class="md-b"><div class="note">업체 거래명세서의 「품번 · 수량 · 단가(선택)」를 엑셀에서 복사해 붙여넣으세요. 품번은 품목코드·메이커품번·LG품번 모두 됩니다.</div>
+    <textarea class="inp" id="invTxt" style="height:120px"></textarea>
+    <div style="margin:8px 0;"><button class="btn btn-p" onclick="invCmpShow()">대조</button> <span id="invSum" class="note"></span></div>
+    <div id="invRes"></div></div>
+  <div class="md-f"><span class="tb-spacer"></span><button class="btn" id="invApplyBtn" onclick="invApplyPrice()" style="display:none">명세서 단가 반영</button><button class="btn" onclick="document.getElementById('invOv').classList.remove('on')">닫기</button></div>
 </div></div>
 
 <!-- 여러 전표 붙여넣기 -->
@@ -932,7 +942,7 @@ async function createRcvSlip(g,PI,ph){
 async function loadWait(skipGen){
   const box=document.getElementById('waitTbl');
   try{
-    WAIT=await getAll('trade_slip?select=*,trade_slip_line(count)&entity=eq.'+curEntity+'&status=eq.작성중&source_type=in.(출하,스마트입고)&order=slip_date.desc,id.desc');
+    WAIT=await getAll('trade_slip?select=*,trade_slip_line(count)&entity=eq.'+curEntity+'&status=eq.작성중&source_type=in.(출하,스마트입고,입고LOT)&order=slip_date.desc,id.desc');
     await loadShipDone(WAIT);
     await loadQtyChk(WAIT);
   }catch(e){box.innerHTML=`<div class="empty">불러오기 실패: ${esc(e.message)}</div>`;return;}
@@ -942,7 +952,7 @@ async function loadWait(skipGen){
 const WAIT_COLS=[
   {t:'일자',k:'slip_date',w:90},
   {t:'구분',k:'slip_type',w:60,f:r=>typeBadge(r.slip_type)},
-  {t:'출처',k:'source_type',w:80,f:r=>esc(r.source_type==='스마트입고'?'스마트 입고':(String(r.created_by||'').includes('검수')?'검수완료':'출하완료'))},
+  {t:'출처',k:'source_type',w:80,f:r=>esc(r.source_type==='스마트입고'?'스마트 입고':r.source_type==='입고LOT'?'입고LOT 검사':(String(r.created_by||'').includes('검수')?'검수완료':'출하완료'))},
   {t:'출하',k:'_ship',w:90,f:r=>r.source_type!=='출하'?'':(SHIPST[r.source_id]==='ship'?'<span class="badge b-ship">출하완료</span>'+nolotBadge(r):SHIPST[r.source_id]==='lot'?'<span class="badge b-done">검수완료</span>':'<span class="badge b-warn">출하 미완료</span>'),sv:r=>r.source_type!=='출하'?'':(shipDone(r)?'1':'0')},
   {t:'수량점검',k:'_qchk',w:110,f:r=>qchkHtml(r.id),sv:r=>{const q=QCHK[r.id];return q?(q.over?3:q.under?2:q.unchk?1:0):0;}},
   {t:'공급구분',k:'supply_kind',w:80,f:r=>kindBadge(r)},
@@ -1075,7 +1085,9 @@ function renderSlip(){
     <div class="k">공급구분</div><div><select class="inp" id="fKind" ${ed&&s.source_type!=='LG마감'?'':'disabled'}>${['직거래','LG사급'].map(v=>`<option ${v===(s.supply_kind||'직거래')?'selected':''}>${v}</option>`).join('')}</select>${s.close_status?'&nbsp;'+closeBadge(s):''}</div>
     <div class="k">비고</div><div><input class="inp" id="fNote" value="${esc(s.note||'')}" ${dis}></div>
   </div>`;
-  if(ed)h+=`<div class="toolbar"><button class="btn" onclick="syncHead();addLine();renderSlip()">＋ 품목행</button><button class="btn" onclick="syncHead();document.getElementById('pasteOv').classList.add('on')">엑셀 붙여넣기</button><span class="grow"></span><span class="note">${isDelivery(s)?'<b>LG사급 납품</b> — 수량만 관리합니다(금액은 ⑥ LG 마감에서 LG전자로 청구). ':''}줄의 구분이 전표와 다르면 저장할 때 별도 전표로 나눕니다.</span></div>`;
+  if(s.slip_type==='매입'&&s.id&&INVCMP[s.id])h+=invCmpBanner(INVCMP[s.id]);
+  else if(ed&&s.source_type==='입고LOT')h+=`<div class="note" style="margin:6px 0;color:#b45309;">입고LOT 검사로 만든 매입전표입니다 — 「업체 명세서 대조」로 업체 거래명세서와 수량·단가를 맞춘 뒤 확정하세요.</div>`;
+  if(ed)h+=`<div class="toolbar"><button class="btn" onclick="syncHead();addLine();renderSlip()">＋ 품목행</button><button class="btn" onclick="syncHead();document.getElementById('pasteOv').classList.add('on')">엑셀 붙여넣기</button>${s.slip_type==='매입'?'<button class="btn" onclick="openInvCmp()">업체 명세서 대조</button>':''}<span class="grow"></span><span class="note">${isDelivery(s)?'<b>LG사급 납품</b> — 수량만 관리합니다(금액은 ⑥ LG 마감에서 LG전자로 청구). ':''}줄의 구분이 전표와 다르면 저장할 때 별도 전표로 나눕니다.</span></div>`;
   h+=`<div class="tbl-wrap" style="max-height:46vh"><table class="dt lines" id="tLines"><thead><tr>
     <th style="width:36px">#</th><th style="width:120px">품목코드</th><th style="width:140px">메이커품번</th><th style="width:260px">품목명[규격]</th><th style="width:80px">브랜드</th><th style="width:86px">구분</th><th style="width:116px">거래구분</th>
     <th style="width:110px" class="r">수량</th><th style="width:90px" class="r">단가</th><th style="width:120px" class="r">공급가</th><th style="width:100px" class="r">VAT</th><th style="width:150px">참고</th>${ed?'<th style="width:40px"></th>':''}</tr></thead><tbody>`;
@@ -1150,6 +1162,8 @@ function warnText(w){
   if(w.warn_type==='단가차이')return `${d.item_code||''} — 단가 ${fmt(d.price,4)} / 최근 ${fmt(d.last,4)} (${d.pct>0?'+':''}${fmt(d.pct,0)}%)`;
   if(w.warn_type==='수량차이')return d.unchk?`${d.item_code||''} — 검수 미확인 (출하지시 ${fmt(d.req)})`:`${d.item_code||''} — 요구 ${fmt(d.req)} / 출하 ${fmt(d.qty)} (${num(d.qty)>num(d.req)?'초과':'부족'})`;
   if(w.warn_type==='샘플재고부족')return `${d.item_code||''} — 샘플출고 ${fmt(d.qty)} / 샘플재고 ${fmt(d.avail)} (부족분은 일반재고에서 출고)`;
+  if(w.warn_type==='명세서미대조')return '업체 거래명세서와 대조하지 않았습니다 (「업체 명세서 대조」)';
+  if(w.warn_type==='명세서차이')return `${d.item_code||''} — 전표 ${fmt(d.qty)} / 명세서 ${fmt(d.inv)}`+(d.inv_price!=null&&num(d.inv_price)!==num(d.price)?` · 단가 ${fmt(d.price,4)} / 명세서 ${fmt(d.inv_price,4)}`:'');
   if(w.warn_type==='타고객배정')return `${d.item_code||''} — ${(d.others||[]).map(o=>o.name+' '+fmt(o.qty)).join(', ')} 배정분 사용`;
   return JSON.stringify(d);
 }
@@ -1282,7 +1296,7 @@ async function dropSlip(){
   try{
     // 출하에서 만든 전표는 기록을 남겨(취소) 다시 자동 생성되지 않게 하고, 직접 입력 전표는 지운다
     if(curSlip.source_type==='LG마감')await del('trade_slip','id=eq.'+curSlip.id); // 포함된 사급 납품은 자동으로 마감대기로 돌아감
-    else if(curSlip.source_type==='출하'||curSlip.source_type==='스마트입고')await rpc('cancel_trade_slip',{p_slip_id:curSlip.id,p_user:curUser,p_reason:'확정 대기에서 삭제'});
+    else if(curSlip.source_type==='출하'||curSlip.source_type==='스마트입고'||curSlip.source_type==='입고LOT')await rpc('cancel_trade_slip',{p_slip_id:curSlip.id,p_user:curUser,p_reason:'확정 대기에서 삭제'});
     else await del('trade_slip','id=eq.'+curSlip.id);
     slipLog(curSlip,'삭제',curSlip.source_type);
     closeSlip();toast('삭제했습니다.');refreshCurrentTab();
@@ -1393,6 +1407,12 @@ async function computeWarnings(){
     const pv=await rpc('trade_alloc_preview',{p_slip_id:s.id});
     (pv||[]).forEach(v=>{if(num(v.other_use)>0)out.push({line_id:v.line_id,warn_type:'타고객배정',detail:{item_code:v.item_code,others:v.other_detail}});});
   }
+  // ⑤ 업체 명세서 대조 (입고LOT 검사 매입전표) — 대조 안 했거나 차이가 있으면 사유 입력
+  if(s.slip_type==='매입'&&s.source_type==='입고LOT'){
+    const ic=INVCMP[s.id];
+    if(!ic)out.push({line_id:null,warn_type:'명세서미대조',detail:{}});
+    else{const r=invCmpRun(ic.text);r.rows.filter(x=>x.dq||x.dp).forEach(x=>out.push({line_id:x.line_id||null,warn_type:'명세서차이',detail:{item_code:x.code,qty:x.sq,inv:x.iq,price:x.sp,inv_price:x.ip}}));}
+  }
   // ④ 단가차이: 최근 단가 대비 기준% 초과 (사급 납품은 금액이 없으므로 제외)
   if(dl)return out;
   const hp=await priceHistory(p.name,codes,s.slip_type==='매출',s.slip_date);
@@ -1401,6 +1421,37 @@ async function computeWarnings(){
   return out;
 }
 
+
+/* ── 업체 명세서 대조 (매입전표) — 입고LOT 검사 매입전표는 확정 전에 대조 (입출고LOT관리 준비본) ── */
+let INVCMP={};   // slip_id → {text}
+function openInvCmp(){syncHead();const ic=curSlip.id&&INVCMP[curSlip.id];document.getElementById('invTxt').value=ic?ic.text:'';document.getElementById('invRes').innerHTML='';document.getElementById('invSum').textContent='';document.getElementById('invApplyBtn').style.display='none';document.getElementById('invOv').classList.add('on');if(ic)invCmpShow();else document.getElementById('invTxt').focus();}
+function invCmpRun(text){
+  const inv={},bad=[];
+  String(text||'').split(/\r?\n/).map(r=>r.split('\t')).filter(c=>c[0]&&c[0].trim()).forEach(c=>{const it=resolveItem(c[0]);if(!it){bad.push(c[0].trim());return;}
+    const k=it.item_code;if(!inv[k])inv[k]={q:0,p:null};inv[k].q+=num(c[1]);if(c[2]!=null&&String(c[2]).trim()!=='')inv[k].p=num(c[2]);});
+  const sl={};curLines.filter(l=>l.item_code).forEach(l=>{if(!sl[l.item_code])sl[l.item_code]={q:0,p:num(l.unit_price),id:l.id};sl[l.item_code].q+=num(l.qty);});
+  const rows=[...new Set(Object.keys(sl).concat(Object.keys(inv)))].map(code=>{const a=sl[code]||{q:0,p:null},b=inv[code]||{q:0,p:null};
+    return {code,line_id:a.id,sq:a.q,iq:b.q,sp:a.p,ip:b.p,dq:a.q!==b.q,dp:b.p!=null&&a.p!=null&&Math.abs(num(a.p)-num(b.p))>1e-9};});
+  bad.forEach(b=>rows.push({code:b,bad:true,sq:0,iq:0,dq:true,dp:false}));
+  return {rows,bad};
+}
+function invCmpBanner(ic){const r=invCmpRun(ic.text);const nq=r.rows.filter(x=>x.dq).length,np=r.rows.filter(x=>x.dp).length;
+  return nq||np?`<div class="note" style="margin:6px 0;color:#b91c1c;">업체 명세서 대조: 수량 차이 ${nq}건 · 단가 차이 ${np}건 — 확정 시 사유를 입력합니다.</div>`:`<div class="note" style="margin:6px 0;color:#047857;">업체 명세서 대조: 수량·단가 일치</div>`;}
+function invCmpShow(){
+  const text=document.getElementById('invTxt').value;if(!text.trim()){alert('명세서 내용을 붙여넣으세요.');return;}
+  const r=invCmpRun(text);if(curSlip.id)INVCMP[curSlip.id]={text};
+  const nq=r.rows.filter(x=>x.dq).length,np=r.rows.filter(x=>x.dp).length;
+  document.getElementById('invSum').innerHTML=nq||np?`<b style="color:#b91c1c">수량 차이 ${nq}건 · 단가 차이 ${np}건</b>`:'<b style="color:#047857">수량·단가 일치</b>';
+  document.getElementById('invApplyBtn').style.display=r.rows.some(x=>x.dp||(x.ip!=null&&!num(x.sp)))?'':'none';
+  document.getElementById('invRes').innerHTML=`<div class="tbl-wrap" style="max-height:40vh"><table class="dt"><thead><tr><th style="width:140px">품목코드</th><th style="width:150px">메이커품번</th><th style="width:100px">전표 수량</th><th style="width:100px">명세서 수량</th><th style="width:90px">차이</th><th style="width:100px">전표 단가</th><th style="width:100px">명세서 단가</th></tr></thead><tbody>`+
+    r.rows.map(x=>{const it=IBYCODE[x.code]||{};return `<tr><td>${esc(x.code)}${x.bad?' <span class="badge b-warn">품목 없음</span>':''}</td><td>${esc(it.maker_pn||'')}</td><td class="r">${fmt(x.sq)}</td><td class="r">${fmt(x.iq)}</td><td class="r" style="${x.dq?'color:#b91c1c;font-weight:700':'color:#047857'}">${x.dq?(x.iq-x.sq>0?'+':'')+fmt(x.iq-x.sq):'0'}</td><td class="r">${x.sp==null?'-':fmt(x.sp,4)}</td><td class="r" style="${x.dp?'color:#b91c1c;font-weight:700':''}">${x.ip==null?'-':fmt(x.ip,4)}</td></tr>`;}).join('')+'</tbody></table></div>';
+  renderSlip();
+}
+function invApplyPrice(){
+  const r=invCmpRun(document.getElementById('invTxt').value);let n=0;
+  curLines.forEach(l=>{const x=r.rows.find(y=>y.code===l.item_code);if(x&&x.ip!=null&&num(l.unit_price)!==num(x.ip)){l.unit_price=x.ip;l._hint='업체 명세서 단가';recalcLine(l);n++;}});
+  toast(n?`명세서 단가 ${n}줄 반영 — 저장 후 확정하세요.`:'바꿀 단가가 없습니다.');invCmpShow();
+}
 /* ── 구매 → 판매 넘기기 ── */
 function toSale(){
   const src=curSlip,srcLines=curLines.slice();

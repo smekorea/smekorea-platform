@@ -483,6 +483,7 @@ td.center .al-pline{justify-content:center;}
     <button class="tab-btn" id="tab-partners-btn" onclick="switchTab('partners')">거래처 정보</button>
     <button class="tab-btn" id="tab-alias-btn" onclick="switchTab('alias')">동일메이커관리</button>
     <button class="tab-btn" id="tab-items-btn" onclick="switchTab('items')">품목 마스터</button>
+    <button class="tab-btn" id="tab-lotmk-btn" onclick="switchTab('lotmk')">LOT관리 적용업체</button>
     <button class="tab-btn" id="tab-lg-btn" onclick="switchTab('lg')">LG사급 기준</button>
   </div>
   <div class="tab-group g-stock" title="재고·물류 기준">
@@ -513,7 +514,7 @@ td.center .al-pline{justify-content:center;}
       <button class="up-btn up-btn-green" onclick="downloadItemsData()">⬇ 현재 데이터 다운로드</button>
       <button class="up-btn up-btn-secondary" onclick="downloadItemsTemplate()">📄 양식 다운로드</button>
     </div>
-    <div class="up-info">💡 한 줄이 <b>메이커품번 1건</b>입니다. LG품번·ERP품목코드는 여러 개 등록할 수 있습니다. <b>보조메이커품번</b>은 생산지 변경 등으로 같은 부품의 메이커품번이 하나 더 있을 때 입력합니다(예: 스마트전자 대만 RC-80TRJ10K0 ↔ 포산 RCF80TRJ10K0). 출하LOT관리 › 메이커별 품목체계표와 <b>동일한 데이터</b>이며 양쪽 어디서 수정해도 함께 반영됩니다.</div>
+    <div class="up-info">💡 한 줄이 <b>메이커품번 1건</b>입니다. LG품번·ERP품목코드는 여러 개 등록할 수 있습니다. <b>보조메이커품번</b>은 생산지 변경 등으로 같은 부품의 메이커품번이 하나 더 있을 때 입력합니다(예: 스마트전자 대만 RC-80TRJ10K0 ↔ 포산 RCF80TRJ10K0). 입출고LOT관리(바코드검수·입고검사)의 품번 매칭이 이 품목 마스터를 그대로 사용합니다.</div>
   </div>
 
   <!-- 프리뷰 -->
@@ -585,6 +586,75 @@ td.center .al-pline{justify-content:center;}
     <div class="modal-footer">
       <button class="modal-btn modal-cancel" onclick="closeItemsModal()">취소</button>
       <button class="modal-btn modal-save" onclick="saveItemsModal()">저장</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════════════ -->
+<!-- 탭: LOT관리 적용업체 (scan_required_makers) — 출하LOT관리 「LOT관리업체등록」에서 이전 (입출고LOT관리 준비본) -->
+<!-- ══════════════════════════════════════════════════ -->
+<div id="tab-lotmk" class="content" style="display:none;">
+  <div class="up-section">
+    <div class="up-section-title">LOT관리 적용업체 <span style="font-size:12px;font-weight:400;color:var(--muted);" id="lotmk-count"></span></div>
+    <div class="up-toolbar">
+      <button class="up-btn up-btn-primary" onclick="openLotmkModal()">+ 신규 등록</button>
+      <select id="lotmk-filter" onchange="renderLotmk()" style="height:36px;border:1.5px solid var(--border);border-radius:2px;padding:0 8px;font-size:13px;background:var(--bg-sub);font-family:'Noto Sans KR',sans-serif;">
+        <option value="all">전체</option>
+        <option value="manual">수기 LOT 필수</option>
+        <option value="inlot">입고LOT관리 대상</option>
+      </select>
+      <input type="text" id="lotmk-search" placeholder="메이커 / 메모 검색..." oninput="renderLotmk()" style="height:36px;border:1.5px solid var(--border);border-radius:2px;padding:0 12px;font-size:13px;color:var(--text);background:var(--bg-sub);outline:none;width:200px;">
+    </div>
+    <div class="up-info">💡 여기에 등록된 메이커(거래명세표 「브랜드명」과 정확히 일치)는 출하지시 등록 시 <b>바코드검수 대상</b>, 등록되지 않은 메이커는 <b>수기확인 대상</b>이 됩니다.
+      <b>수기 LOT 필수</b>는 바코드 라벨이 없는 유효기간 관리 품목(예: 켐트로스), <b id="lotmk-info-in">입고LOT관리</b>는 입고 시 QR로 품번·LOT·수량을 등록하고 출고 때 먼저 들어온 LOT부터 나가는지(FIFO) 검사하는 메이커입니다. 입출고LOT관리 화면이 이 설정을 그대로 씁니다.</div>
+  </div>
+  <div class="tbl-wrap">
+    <table id="lotmk-table">
+      <thead><tr>
+        <th style="width:46px;">No</th>
+        <th style="width:150px;cursor:pointer;" onclick="sortLotmk('maker')">메이커 <span id="lmk-sort-maker"></span></th>
+        <th style="width:90px;cursor:pointer;" onclick="sortLotmk('lot_manual_required')">수기 LOT <span id="lmk-sort-lot_manual_required"></span></th>
+        <th class="lmk-in" style="width:100px;cursor:pointer;" onclick="sortLotmk('inbound_lot_required')">입고LOT관리 <span id="lmk-sort-inbound_lot_required"></span></th>
+        <th class="lmk-in" style="width:84px;">FIFO검사</th>
+        <th class="lmk-in" style="width:110px;">매입전표방식</th>
+        <th class="lmk-in" style="width:130px;">QR규칙</th>
+        <th style="width:320px;">매칭규칙 메모</th>
+        <th style="width:100px;cursor:pointer;" onclick="sortLotmk('created_at')">등록일 <span id="lmk-sort-created_at"></span></th>
+        <th style="width:110px;">관리</th>
+      </tr></thead>
+      <tbody id="lotmk-tbody"><tr><td colspan="10"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal-overlay" id="lotmkModal">
+  <div class="modal-box" style="width:520px;max-height:86vh;overflow-y:auto;">
+    <div class="modal-hdr">
+      <div class="modal-title" id="lotmkModalTitle">LOT관리 적용업체 등록</div>
+      <button class="modal-close" onclick="closeLotmkModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="lmk-id">
+      <div class="form-group full"><label>메이커 <span class="req">*</span> <span style="font-weight:400;color:var(--muted);">(거래명세표 브랜드명과 정확히 일치)</span></label><input id="lmk-maker" placeholder="예) SMART" oninput="this.value=this.value.toUpperCase()"></div>
+      <div class="form-group full"><label>매칭규칙 메모</label><input id="lmk-note" placeholder="예) 산지별 LG품번 이중등록 주의"></div>
+      <div class="form-group full"><label style="display:flex;align-items:center;gap:6px;font-weight:400;"><input type="checkbox" id="lmk-manual" style="width:auto;"> 수기 LOT 필수 (바코드 라벨 없는 유효기간 관리 품목)</label></div>
+      <div id="lmk-in-section" style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px;">
+        <div class="form-group full"><label style="display:flex;align-items:center;gap:6px;font-weight:400;"><input type="checkbox" id="lmk-inlot" style="width:auto;" onchange="lmkInToggle()"> 입고LOT관리 대상 (입고 시 QR로 품번·LOT·수량 등록, FIFO 재고 관리)</label></div>
+        <div id="lmk-in-detail">
+          <div class="form-group full"><label style="display:flex;align-items:center;gap:6px;font-weight:400;"><input type="checkbox" id="lmk-fifo" style="width:auto;"> 출고 FIFO 검사 (먼저 들어온 LOT이 아니면 사유 입력 후 진행)</label></div>
+          <div class="modal-row">
+            <div class="form-group"><label>매입전표방식</label>
+              <select id="lmk-slipmode"><option value="명세서대사">입고 마감 시 자동 생성</option><option value="엑셀업로드">엑셀업로드</option><option value="직접입력">직접입력</option></select></div>
+            <div class="form-group"><label>QR 구분자 / 항목 순서</label>
+              <div style="display:flex;gap:6px;"><input id="lmk-qrsep" value="!" maxlength="3" style="width:56px;"><input id="lmk-qrorder" value="PN,QTY,LOT" placeholder="PN,QTY,LOT"></div></div>
+          </div>
+          <div style="font-size:11.5px;color:var(--muted);">QR 규칙 예: <span class="no-i18n">LS-1234!3000!2611A</span> → 구분자 <b>!</b>, 순서 <b>PN,QTY,LOT</b> (라벨 현물로 확인 후 입력)</div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="modal-btn modal-cancel" onclick="closeLotmkModal()">취소</button>
+      <button class="modal-btn modal-save" onclick="saveLotmkModal()">저장</button>
     </div>
   </div>
 </div>
@@ -1669,11 +1739,12 @@ function switchTab(t) {
   if(t==='log' && !CAN_LOG) t = 'partners';
   try{localStorage.setItem('master_last_tab',t);}catch(e){}
   setTimeout(fitWraps,80);setTimeout(fitWraps,700);
-  ['items','lg','partners','master','alias','maker','logistics','trade','stock','log'].forEach(x => {
+  ['items','lotmk','lg','partners','master','alias','maker','logistics','trade','stock','log'].forEach(x => {
     document.getElementById('tab-'+x).style.display = x===t?'block':'none';
     document.getElementById('tab-'+x+'-btn').classList.toggle('active', x===t);
   });
   if(t==='items'     && _itemsData.length===0)     loadItemsData();
+  if(t==='lotmk')     loadLotmkData();
   if(t==='lg'        && _lgData.length===0)         loadLgData();
   if(t==='partners'  && _partnersData.length===0)   loadPartnersData();
   if(t==='master'    && _bsrData.length===0)        loadBsrData();
@@ -1691,6 +1762,94 @@ async function loadEmpData() {
   const {data, error} = await sb.from('employees').select('*').order('emp_no');
   if(error){ console.error(error); return; }
   _empData = data || [];
+}
+
+
+// ════════════════════════════════════════════════════
+// ── 탭: LOT관리 적용업체 (scan_required_makers) ──
+//    출하LOT관리 「LOT관리업체등록」에서 이전. 입고LOT 칸은 DB(입출고LOT관리) 적용 후에만 표시
+// ════════════════════════════════════════════════════
+let _lotmkData = [], _lotmkDb = false, _lotmkSortKey = 'created_at', _lotmkSortAsc = false;
+async function loadLotmkData(){
+  let r = await sb.from('scan_required_makers').select('id,maker,is_active,match_note,lot_manual_required,created_at,inbound_lot_required,fifo_check,purchase_slip_mode,qr_sep,qr_order').eq('is_active', true);
+  _lotmkDb = !r.error;
+  if(r.error) r = await sb.from('scan_required_makers').select('id,maker,is_active,match_note,lot_manual_required,created_at').eq('is_active', true);
+  if(r.error){ console.error(r.error); document.getElementById('lotmk-tbody').innerHTML='<tr><td colspan="10" style="text-align:center;color:var(--accent);padding:20px;">불러오기 실패: '+itmEsc(r.error.message)+'</td></tr>'; return; }
+  _lotmkData = r.data || [];
+  document.querySelectorAll('#lotmk-table .lmk-in').forEach(th => th.style.display = _lotmkDb ? '' : 'none');
+  document.getElementById('lmk-in-section').style.display = _lotmkDb ? '' : 'none';
+  const fo = document.querySelector('#lotmk-filter option[value="inlot"]'); if(fo) fo.hidden = !_lotmkDb;
+  renderLotmk();
+  setTimeout(() => initColResize('lotmk-table', _lotmkDb ? 'master_lotmk_col_in' : 'master_lotmk_col'), 50);
+}
+function sortLotmk(k){ if(_lotmkSortKey===k) _lotmkSortAsc=!_lotmkSortAsc; else { _lotmkSortKey=k; _lotmkSortAsc=true; } renderLotmk(); }
+function renderLotmk(){
+  const f = document.getElementById('lotmk-filter').value, q = document.getElementById('lotmk-search').value.trim().toUpperCase();
+  let rows = _lotmkData.filter(m => (f==='all' || (f==='manual' && m.lot_manual_required) || (f==='inlot' && m.inbound_lot_required))
+    && (!q || String(m.maker||'').toUpperCase().includes(q) || String(m.match_note||'').toUpperCase().includes(q)));
+  const k = _lotmkSortKey, d = _lotmkSortAsc ? 1 : -1;
+  rows.sort((a,b) => { const x=a[k], y=b[k]; if(typeof x==='boolean'||typeof y==='boolean') return ((x?1:0)-(y?1:0))*d; return String(x==null?'':x).localeCompare(String(y==null?'':y))*d; });
+  ['maker','lot_manual_required','inbound_lot_required','created_at'].forEach(c => { const el=document.getElementById('lmk-sort-'+c); if(el) el.textContent = c===k ? (_lotmkSortAsc?'↑':'↓') : ''; });
+  document.getElementById('lotmk-count').textContent = `(${_lotmkData.length}개 메이커` + (_lotmkDb ? ` · 입고LOT ${_lotmkData.filter(m=>m.inbound_lot_required).length}개)` : ')');
+  const yes = (on, txt) => on ? `<span style="color:var(--accent2);font-weight:700;">${txt}</span>` : '<span style="color:var(--muted);">-</span>';
+  const inCells = m => !_lotmkDb ? '' :
+    `<td style="text-align:center;">${yes(m.inbound_lot_required,'대상')}</td><td style="text-align:center;">${yes(m.inbound_lot_required&&m.fifo_check,'검사')}</td>`+
+    `<td>${m.inbound_lot_required ? itmEsc(m.purchase_slip_mode==='명세서대사' ? '자동 생성' : (m.purchase_slip_mode||'')) : '-'}</td>`+
+    `<td class="no-i18n">${m.inbound_lot_required ? itmEsc((m.qr_sep||'!')+' / '+(m.qr_order||'PN,QTY,LOT')) : '-'}</td>`;
+  document.getElementById('lotmk-tbody').innerHTML = !rows.length
+    ? `<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">${_lotmkData.length ? '조건에 맞는 메이커가 없습니다' : '등록된 메이커가 없습니다'}</td></tr>`
+    : rows.map((m,i) => `<tr>
+      <td>${i+1}</td><td style="font-weight:700;">${itmEsc(m.maker)}</td><td style="text-align:center;">${yes(m.lot_manual_required,'필수')}</td>${inCells(m)}
+      <td style="white-space:normal;">${itmEsc(m.match_note||'')}</td><td>${m.created_at ? new Date(m.created_at).toLocaleDateString('ko-KR') : '-'}</td>
+      <td><button class="row-btn row-btn-edit" onclick="openLotmkModal(${m.id})">수정</button> <button class="row-btn row-btn-del" onclick="deleteLotmk(${m.id})">삭제</button></td></tr>`).join('');
+  fitWraps();
+}
+function lmkInToggle(){ document.getElementById('lmk-in-detail').style.display = document.getElementById('lmk-inlot').checked ? '' : 'none'; }
+function openLotmkModal(id){
+  const m = id ? _lotmkData.find(x => x.id===id) : null;
+  document.getElementById('lotmkModalTitle').textContent = m ? 'LOT관리 적용업체 수정' : 'LOT관리 적용업체 등록';
+  document.getElementById('lmk-id').value = m ? m.id : '';
+  document.getElementById('lmk-maker').value = m ? m.maker : '';
+  document.getElementById('lmk-note').value = m ? (m.match_note||'') : '';
+  document.getElementById('lmk-manual').checked = !!(m && m.lot_manual_required);
+  document.getElementById('lmk-inlot').checked = !!(m && m.inbound_lot_required);
+  document.getElementById('lmk-fifo').checked = m ? !!m.fifo_check : true;
+  document.getElementById('lmk-slipmode').value = (m && m.purchase_slip_mode) || '명세서대사';
+  document.getElementById('lmk-qrsep').value = (m && m.qr_sep) || '!';
+  document.getElementById('lmk-qrorder').value = (m && m.qr_order) || 'PN,QTY,LOT';
+  lmkInToggle();
+  document.getElementById('lotmkModal').classList.add('show');
+  setTimeout(() => document.getElementById('lmk-maker').focus(), 50);
+}
+function closeLotmkModal(){ document.getElementById('lotmkModal').classList.remove('show'); }
+async function saveLotmkModal(){
+  const id = +document.getElementById('lmk-id').value || null;
+  const maker = document.getElementById('lmk-maker').value.trim().toUpperCase();
+  if(!maker){ alert('메이커를 입력해주세요.'); return; }
+  const body = { maker, match_note: document.getElementById('lmk-note').value.trim() || null, lot_manual_required: document.getElementById('lmk-manual').checked };
+  if(_lotmkDb){
+    const ord = document.getElementById('lmk-qrorder').value.toUpperCase().replace(/\s/g,'');
+    if(document.getElementById('lmk-inlot').checked && !/^(PN|QTY|LOT)(,(PN|QTY|LOT)){2}$/.test(ord)){ alert('QR 항목 순서는 PN, QTY, LOT 세 가지를 쉼표로 적어주세요. 예) PN,QTY,LOT'); return; }
+    Object.assign(body, { inbound_lot_required: document.getElementById('lmk-inlot').checked, fifo_check: document.getElementById('lmk-fifo').checked,
+      purchase_slip_mode: document.getElementById('lmk-slipmode').value, qr_sep: document.getElementById('lmk-qrsep').value || '!', qr_order: /^(PN|QTY|LOT)(,(PN|QTY|LOT)){2}$/.test(ord) ? ord : 'PN,QTY,LOT' });
+  }
+  if(_lotmkData.some(x => x.maker===maker && x.id!==id)){ alert('이미 등록된 메이커입니다.'); return; }
+  let res;
+  if(id) res = await sb.from('scan_required_makers').update(body).eq('id', id);
+  else {
+    // 예전에 삭제(비활성화)한 메이커면 다시 살림
+    const ex = await sb.from('scan_required_makers').select('id').eq('maker', maker).limit(1);
+    if(ex.data && ex.data[0]) res = await sb.from('scan_required_makers').update(Object.assign({ is_active: true }, body)).eq('id', ex.data[0].id);
+    else res = await sb.from('scan_required_makers').insert(Object.assign({ is_active: true, created_at: new Date().toISOString() }, body));
+  }
+  if(res.error){ alert('저장 실패: '+res.error.message); return; }
+  closeLotmkModal(); await loadLotmkData();
+}
+async function deleteLotmk(id){
+  if(!confirm('정말 삭제하시겠습니까?')) return;
+  const {error} = await sb.from('scan_required_makers').update({ is_active: false }).eq('id', id);
+  if(error){ alert('삭제 실패: '+error.message); return; }
+  await loadLotmkData();
 }
 
 // ════════════════════════════════════════════════════

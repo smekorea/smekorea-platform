@@ -1,5 +1,8 @@
 -- ════════════════════════════════════════════════════════════════════════
--- 입출고LOT관리 (론시드 FIFO) — DB 준비본  2026-12-05 작성 / ⚠ 아직 미적용
+-- 입출고LOT관리 (론시드 FIFO) — DB 준비본  2026-12-05 작성 · 2026-12-06 구조 변경 / ⚠ 아직 미적용
+-- 구조: 기준정보 › LOT관리 적용업체(scan_required_makers) · 품목 마스터(maker_pn_master)
+--       입출고LOT관리 › 출하LOT관리 / 입고LOT관리(입고검사·LOT 재고현황·예외·FIFO 이력)
+--       입고 마감 → 매입전표 작성중(source_type 입고LOT) → 매입매출관리 ① 확정 대기 → 업체 명세서 대조 후 확정
 -- 상무님 결정: 운영 중이라 적용하지 않고 준비만 → 지시 시 이 파일 그대로 적용
 -- 적용: Supabase migration lonsid_inbound_lot_fifo_20261205 (apply_migration 1회)
 --
@@ -16,7 +19,7 @@
 alter table public.scan_required_makers
   add column if not exists inbound_lot_required boolean not null default false,  -- 입고LOT관리 대상
   add column if not exists fifo_check boolean not null default false,            -- 출고 FIFO 검사
-  add column if not exists purchase_slip_mode text not null default '명세서대사', -- 매입전표 방식
+  add column if not exists purchase_slip_mode text not null default '명세서대사', -- 매입전표 방식 (명세서대사 = 입고 마감 시 자동 생성)
   add column if not exists qr_sep text not null default '!',                     -- QR 구분자
   add column if not exists qr_order text not null default 'PN,QTY,LOT';          -- QR 항목 순서
 alter table public.scan_required_makers drop constraint if exists scan_required_makers_purchase_slip_mode_check;
@@ -54,14 +57,10 @@ create table if not exists public.inbound_lot_receipt (
   partner_name   text,
   location_id    bigint references public.stock_location(id),
   supply_kind    text not null default '직거래' check (supply_kind in ('직거래','LG사급')),
-  status         text not null default '입고중' check (status in ('입고중','입고마감','차이보류','매입확정','취소')),
-  invoice_no     text,                       -- 업체 거래명세서 번호
-  invoice_lines  jsonb,                      -- 업체 명세서 붙여넣기 [{pn, qty, price}]
-  diff_note      text,                       -- 차이 보류 사유
-  trade_slip_id  bigint references public.trade_slip(id) on delete set null,
+  status         text not null default '입고중' check (status in ('입고중','입고마감','취소')),
+  trade_slip_id  bigint references public.trade_slip(id) on delete set null,  -- 입고 마감 시 만든 매입전표 (확정 여부는 전표 상태)
   note           text,
   closed_by      text, closed_at    timestamptz,
-  confirmed_by   text, confirmed_at timestamptz,
   created_by     text,
   created_at     timestamptz not null default now(),
   updated_at     timestamptz not null default now()
@@ -183,13 +182,16 @@ grant usage, select on sequence public.lot_stock_id_seq, public.inbound_lot_rece
 -- ── 9. 화면 문구 사전 (한·영·중) ───────────────────────────────────────────
 insert into public.smerp_dict (ko, en, zh, kind, origin, created_by, updated_by) values
  ('입출고LOT관리 프로세스','Inbound/Outbound LOT Management','出入库LOT管理流程','화면문구','개발','개발','개발'),
- ('출하','Outbound','出库','화면문구','개발','개발','개발'),
- ('입고','Inbound','入库','화면문구','개발','개발','개발'),
- ('입고등록','Inbound Registration','入库登记','화면문구','개발','개발','개발'),
- ('매입대사·확정','Purchase Reconcile/Confirm','采购核对·确认','화면문구','개발','개발','개발'),
+ ('출하LOT관리','Outbound LOT','出库LOT管理','화면문구','개발','개발','개발'),
+ ('입고LOT관리','Inbound LOT','入库LOT管理','화면문구','개발','개발','개발'),
+ ('입고검사','Inbound Inspection','入库检验','화면문구','개발','개발','개발'),
  ('LOT 재고현황','LOT Stock Status','LOT库存现状','화면문구','개발','개발','개발'),
  ('예외·FIFO 이력','Exception/FIFO History','例外·FIFO记录','화면문구','개발','개발','개발'),
+ ('기준정보','Master Data','基础信息','화면문구','개발','개발','개발'),
+ ('LOT관리 적용업체','LOT-Managed Makers','LOT管理适用厂家','화면문구','개발','개발','개발'),
+ ('품목 마스터','Item Master','品目主数据','화면문구','개발','개발','개발'),
  ('입고건','Inbound Lot','入库单','화면문구','개발','개발','개발'),
+ ('입고건 선택','Select inbound lot','选择入库单','화면문구','개발','개발','개발'),
  ('신규 입고건','New Inbound','新建入库单','화면문구','개발','개발','개발'),
  ('입고일','Inbound Date','入库日','화면문구','개발','개발','개발'),
  ('메이커','Maker','厂家','화면문구','개발','개발','개발'),
@@ -197,23 +199,19 @@ insert into public.smerp_dict (ko, en, zh, kind, origin, created_by, updated_by)
  ('창고','Warehouse','仓库','화면문구','개발','개발','개발'),
  ('공급구분','Supply Type','供应区分','화면문구','개발','개발','개발'),
  ('작업자','Worker','作业者','화면문구','개발','개발','개발'),
+ ('작업자 선택','Select worker','选择作业者','화면문구','개발','개발','개발'),
+ ('QR 스캔','QR Scan','QR扫描','화면문구','개발','개발','개발'),
  ('QR 스캔 대기','Waiting for QR scan','等待QR扫描','화면문구','개발','개발','개발'),
  ('예외 수기입력','Manual Exception Entry','例外手工录入','화면문구','개발','개발','개발'),
  ('예외 사유','Exception Reason','例外原因','화면문구','개발','개발','개발'),
- ('입고 마감','Close Inbound','入库关闭','화면문구','개발','개발','개발'),
+ ('입고 마감 → 매입전표 생성','Close inbound → create purchase slip','关闭入库 → 生成采购单','화면문구','개발','개발','개발'),
  ('마감 취소','Cancel Close','取消关闭','화면문구','개발','개발','개발'),
- ('스캔 내역','Scan History','扫描记录','화면문구','개발','개발','개발'),
- ('품번·LOT별 합산','Total by P/N·LOT','按品号·LOT合计','화면문구','개발','개발','개발'),
+ ('스캔 내역 — 품번·LOT별 합산','Scans — total by P/N·LOT','扫描记录 — 按品号·LOT合计','화면문구','개발','개발','개발'),
+ ('스캔 상세','Scan Details','扫描明细','화면문구','개발','개발','개발'),
  ('추가입고','Additional Inbound','追加入库','화면문구','개발','개발','개발'),
  ('예외','Exception','例外','화면문구','개발','개발','개발'),
- ('업체 거래명세서 붙여넣기','Paste Supplier Statement','粘贴供应商交易明细','화면문구','개발','개발','개발'),
- ('업체 명세서번호','Supplier Statement No.','供应商明细单号','화면문구','개발','개발','개발'),
- ('비교하기','Compare','比较','화면문구','개발','개발','개발'),
- ('입고 스캔','Inbound Scan','入库扫描','화면문구','개발','개발','개발'),
- ('업체 명세서','Supplier Statement','供应商明细','화면문구','개발','개발','개발'),
- ('차이','Difference','差异','화면문구','개발','개발','개발'),
- ('차이 보류','Hold (Difference)','差异保留','화면문구','개발','개발','개발'),
- ('매입등록확정','Confirm Purchase','确认采购登记','화면문구','개발','개발','개발'),
+ ('매입전표','Purchase Slip','采购单','화면문구','개발','개발','개발'),
+ ('매입매출관리','Purchase/Sales','采购销售管理','화면문구','개발','개발','개발'),
  ('매입 미확정','Purchase Unconfirmed','采购未确认','화면문구','개발','개발','개발'),
  ('최초입고일','First Inbound Date','首次入库日','화면문구','개발','개발','개발'),
  ('누적입고','Total In','累计入库','화면문구','개발','개발','개발'),
@@ -221,23 +219,54 @@ insert into public.smerp_dict (ko, en, zh, kind, origin, created_by, updated_by)
  ('잔여','Remaining','剩余','화면문구','개발','개발','개발'),
  ('회계 재고','Book Stock','账面库存','화면문구','개발','개발','개발'),
  ('미확정 입고분','Unconfirmed Inbound','未确认入库','화면문구','개발','개발','개발'),
+ ('미확정 출고분','Unconfirmed Outbound','未确认出库','화면문구','개발','개발','개발'),
+ ('품번별 대조 — LOT 재고 vs 회계 재고','By P/N — LOT stock vs book stock','按品号核对 — LOT库存 vs 账面库存','화면문구','개발','개발','개발'),
+ ('LOT별 재고 (FIFO 순서)','Stock by LOT (FIFO order)','按LOT库存（先进先出顺序）','화면문구','개발','개발','개발'),
+ ('잔여 0 숨김','Hide zero remaining','隐藏剩余为0','화면문구','개발','개발','개발'),
+ ('판정','Result','判定','화면문구','개발','개발','개발'),
+ ('정상','OK','正常','화면문구','개발','개발','개발'),
+ ('확인 필요','Check needed','需确认','화면문구','개발','개발','개발'),
  ('FIFO 순서 아님','Not in FIFO order','非先进先出顺序','화면문구','개발','개발','개발'),
  ('먼저 나가야 할 LOT','LOT to ship first','应先出库的LOT','화면문구','개발','개발','개발'),
  ('미입고 LOT','LOT not received','未入库LOT','화면문구','개발','개발','개발'),
  ('잔여 초과','Exceeds remaining','超出剩余','화면문구','개발','개발','개발'),
+ ('사유 (필수)','Reason (required)','原因（必填）','화면문구','개발','개발','개발'),
  ('사유 저장 후 진행','Save reason and continue','保存原因后继续','화면문구','개발','개발','개발'),
  ('사유를 입력해주세요','Please enter a reason','请输入原因','화면문구','개발','개발','개발'),
- ('입고LOT관리','Inbound LOT','入库LOT管理','화면문구','개발','개발','개발'),
+ ('입고 예외','Inbound Exception','入库例外','화면문구','개발','개발','개발'),
+ ('FIFO 위반','FIFO Violation','违反先进先出','화면문구','개발','개발','개발'),
+ ('미입고 LOT 출고','Ship of unreceived LOT','未入库LOT出库','화면문구','개발','개발','개발'),
+ ('입력자','Entered by','录入人','화면문구','개발','개발','개발'),
+ ('관련','Related','相关','화면문구','개발','개발','개발'),
+ ('LOT관리 적용업체 등록','Register LOT-managed maker','登记LOT管理厂家','화면문구','개발','개발','개발'),
+ ('LOT관리 적용업체 수정','Edit LOT-managed maker','修改LOT管理厂家','화면문구','개발','개발','개발'),
+ ('수기 LOT','Manual LOT','手工LOT','화면문구','개발','개발','개발'),
+ ('수기 LOT 필수','Manual LOT required','必须手工LOT','화면문구','개발','개발','개발'),
+ ('입고LOT관리 대상','Inbound LOT managed','入库LOT管理对象','화면문구','개발','개발','개발'),
  ('FIFO검사','FIFO Check','FIFO检查','화면문구','개발','개발','개발'),
  ('매입전표방식','Purchase Slip Mode','采购单方式','화면문구','개발','개발','개발'),
- ('QR규칙','QR Rule','QR规则','화면문구','개발','개발','개발')
+ ('QR규칙','QR Rule','QR规则','화면문구','개발','개발','개발'),
+ ('매칭규칙 메모','Matching Note','匹配规则备注','화면문구','개발','개발','개발'),
+ ('입고 마감 시 자동 생성','Auto-create at inbound close','入库关闭时自动生成','화면문구','개발','개발','개발'),
+ ('자동 생성','Auto','自动生成','화면문구','개발','개발','개발'),
+ ('엑셀업로드','Excel Upload','Excel上传','화면문구','개발','개발','개발'),
+ ('직접입력','Manual Entry','直接录入','화면문구','개발','개발','개발'),
+ ('업체 명세서 대조','Compare Supplier Statement','核对供应商明细','화면문구','개발','개발','개발'),
+ ('대조','Compare','核对','화면문구','개발','개발','개발'),
+ ('명세서 단가 반영','Apply statement prices','应用明细单价','화면문구','개발','개발','개발'),
+ ('전표 수량','Slip Qty','单据数量','화면문구','개발','개발','개발'),
+ ('명세서 수량','Statement Qty','明细数量','화면문구','개발','개발','개발'),
+ ('전표 단가','Slip Price','单据单价','화면문구','개발','개발','개발'),
+ ('명세서 단가','Statement Price','明细单价','화면문구','개발','개발','개발'),
+ ('입고LOT 검사','Inbound LOT Inspection','入库LOT检验','화면문구','개발','개발','개발'),
+ ('입고LOT관리 대상 메이커가 없습니다.','No inbound-LOT makers.','没有入库LOT管理厂家。','화면문구','개발','개발','개발')
 on conflict (ko) do nothing;
 
 -- ════════════════════════════════════════════════════════════════════════
 -- 적용 후 확인
 --   select column_name from information_schema.columns where table_name='scan_required_makers';
 --   select count(*) from lot_stock;   -- 0
--- 적용 후 화면 사용 시작: 출하LOT관리 > LOT관리업체등록 > 론시드 등록 → 「입고LOT관리」「FIFO검사」 체크, QR규칙 입력
+-- 적용 후 화면 사용 시작: 기준정보 › LOT관리 적용업체 › 론시드 등록 → 「입고LOT관리 대상」「출고 FIFO 검사」 체크, QR규칙 입력
 --
 -- 되돌리기 (사용 전일 때만)
 --   drop trigger if exists trg_lot_out_follow_log on public.ship_lot_log;

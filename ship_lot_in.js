@@ -1,11 +1,13 @@
 /* ════════════════════════════════════════════════════════════════════════
-   ship_lot_in.js — 입출고LOT관리 : 입고 모드 + 출고 FIFO 검사  (V20261205 준비본)
+   ship_lot_in.js — 입출고LOT관리 : 입고LOT관리 + 출고 FIFO 검사  (준비본, 2026-12-06 구조 변경)
    ────────────────────────────────────────────────────────────────────────
    · ship_lot.html 의 전역(sbGet/sbPost/sbPatch/sbDelete/showToast/initColResize,
      품목체계표 캐시 lgPnToMakerId 등, itemRows/workerName/DEPT_EMP_MAP)을 그대로 사용
    · DB(lonsid_inbound_lot_fifo_prepare_20261205.sql)가 적용되기 전에는
      dbReady=false → 화면에 아무것도 나타나지 않고 기존 출하LOT관리와 100% 동일하게 동작
-   · DB 적용 후에도 LOT관리업체등록에서 「입고LOT관리」 체크된 메이커가 없으면 동일
+   · 메이커 설정은 기준정보 › LOT관리 적용업체(scan_required_makers), 품번은 기준정보 › 품목 마스터
+   · 입고 마감 → 매입전표 「작성중」 자동 생성(source_type 입고LOT) → 매입매출관리 ① 확정 대기에서
+     업체 명세서 대조 후 확정 (메이커 매입전표방식이 「명세서대사」=자동 생성일 때)
    · LOT 재고(lot_stock) 수량은 DB 트리거가 계산 — 화면은 기록만 넣고 뺀다
    ════════════════════════════════════════════════════════════════════════ */
 (function () {
@@ -19,7 +21,7 @@
     mode: 'out', inTab: 'reg', lastOutTab: 'list',
     receipts: [], cur: null, scans: [], worker: '',
     locs: [], partners: [], mastersLoaded: false,
-    rc: null, rcScans: [], rcRows: [], rcInv: [],
+    slip: null,
     stock: [], cmp: [], stSort: { k: 'first_in_date', a: true }, cmpSort: { k: 'diff', a: false },
     hist: [], hSort: { k: 'at', a: false },
     _fifoResolve: null
@@ -47,7 +49,7 @@
     return j;
   }
   function badge(status) {
-    const cls = { '입고중': 'wait', '입고마감': 'done', '차이보류': 'err', '매입확정': 'done', '취소': 'gray' }[status] || 'gray';
+    const cls = { '입고중': 'wait', '입고마감': 'done', '취소': 'gray' }[status] || 'gray';
     return `<span class="lotx-badge ${cls}">${esc(status)}</span>`;
   }
 
@@ -56,7 +58,6 @@
     const rows = await sbGet('scan_required_makers', 'is_active=eq.true&select=id,maker,inbound_lot_required,fifo_check,purchase_slip_mode,qr_sep,qr_order');
     if (!ok(rows)) { LI.dbReady = false; return; }          // 컬럼 없음 = DB 미적용 → 기존 화면 그대로
     LI.dbReady = true;
-    $('lotxMakerFields').style.display = '';
     setMakers(rows);
   }
   function setMakers(rows) {
@@ -68,11 +69,14 @@
   }
   function makerRow(name) { return LI.makers.find(m => m.maker === name) || null; }
   function applyModeVisibility() {
-    const on = LI.dbReady && LI.inSet.size > 0;
+    const on = LI.dbReady;
     $('lotxModeBar').style.display = on ? '' : 'none';
     const bn = document.querySelector('.brand-name');
     if (bn) bn.textContent = on ? '입출고LOT관리 프로세스' : '출하LOT관리 프로세스';
-    $('lotxModeHint').textContent = on ? ('입고LOT관리: ' + [...LI.inSet].join(', ')) : '';
+    if (on) document.title = document.title.replace('출하LOT관리', '입출고LOT관리');
+    $('lotxModeHint').textContent = on ? (LI.inSet.size ? ('입고LOT관리 적용: ' + [...LI.inSet].join(', ')) : '입고LOT관리 적용 메이커 없음') : '';
+    $('liNoMaker').style.display = on && !LI.inSet.size ? '' : 'none';
+    $('liRegGrid').style.display = on && !LI.inSet.size ? 'none' : '';
     if (!on && LI.mode === 'in') switchMode('out');
   }
 
@@ -94,13 +98,12 @@
   }
   async function switchInTab(tab) {
     LI.inTab = tab;
-    ['reg', 'recon', 'stock', 'hist'].forEach(x => {
+    ['reg', 'stock', 'hist'].forEach(x => {
       $('tabbtn-in-' + x).classList.toggle('active', x === tab);
       $('tab-in-' + x).classList.toggle('active', x === tab);
     });
     await ensureMasters();
-    if (tab === 'reg') { await loadReceipts(); setTimeout(() => { if (!$('liScanInput').disabled) $('liScanInput').focus(); }, 50); }
-    if (tab === 'recon') await loadReconList();
+    if (tab === 'reg') { if (!LI.inSet.size) return; await loadReceipts(); setTimeout(() => { if (!$('liScanInput').disabled) $('liScanInput').focus(); }, 50); }
     if (tab === 'stock') await loadStock();
     if (tab === 'hist') { if (!$('liHFrom').value) { const d = new Date(); $('liHFrom').value = ymd(new Date(d.getFullYear(), d.getMonth(), 1)); $('liHTo').value = today(); } }
   }
@@ -155,7 +158,7 @@
   // ══ ① 입고등록 ═══════════════════════════════════════════════════════
   async function loadReceipts(keepId) {
     const since = ymd(new Date(Date.now() - 45 * 864e5));
-    const rows = await sbGet('inbound_lot_receipt', `entity=eq.${ENTITY}&or=(status.in.(입고중,입고마감,차이보류),receipt_date.gte.${since})&order=receipt_date.desc,id.desc&limit=200`);
+    const rows = await sbGet('inbound_lot_receipt', `entity=eq.${ENTITY}&or=(status.eq.입고중,receipt_date.gte.${since})&order=receipt_date.desc,id.desc&limit=200`);
     LI.receipts = ok(rows) ? rows : [];
     const sel = $('liReceiptSel');
     const want = keepId || (LI.cur && LI.cur.id) || '';
@@ -166,8 +169,10 @@
   }
   async function selectReceipt(id) {
     LI.cur = LI.receipts.find(r => String(r.id) === String(id)) || null;
+    LI.slip = null;
     if (LI.cur) {
       LI.scans = await getAllRows('inbound_lot_scan', `receipt_id=eq.${LI.cur.id}&order=id.desc`);
+      if (LI.cur.trade_slip_id) { const sl = await sbGet('trade_slip', `id=eq.${LI.cur.trade_slip_id}&select=id,slip_no,status,supply_total,total`); LI.slip = ok(sl) && sl[0] ? sl[0] : null; }
     } else LI.scans = [];
     renderReceiptInfo(); renderScans(); refreshScanEnable();
   }
@@ -177,7 +182,13 @@
     const loc = LI.locs.find(l => l.id === r.location_id);
     el.innerHTML = `${badge(r.status)} <b>${esc(r.receipt_no)}</b> · ${esc(r.receipt_date)} · ${esc(r.maker)} · ${esc(r.partner_name || '매입처 미지정')} · ${esc(loc ? loc.name : '-')} · ${esc(r.supply_kind)}` + (r.note ? `<br>${esc(r.note)}` : '');
     $('liCloseBtn').style.display = r.status === '입고중' ? '' : 'none';
-    $('liReopenBtn').style.display = (r.status === '입고마감' || r.status === '차이보류') ? '' : 'none';
+    $('liReopenBtn').style.display = r.status === '입고마감' && !(LI.slip && LI.slip.status === '확정') ? '' : 'none';
+    const mode = (makerRow(r.maker) || {}).purchase_slip_mode || '명세서대사';
+    const si = $('liSlipInfo');
+    if (r.status === '입고중') si.innerHTML = mode === '명세서대사' ? '입고 마감하면 매입전표(작성중)가 만들어져 매입매출관리 ① 확정 대기로 갑니다.' : `이 메이커는 매입전표를 매입매출관리에서 「${esc(mode)}」로 등록합니다.`;
+    else if (!LI.slip) si.innerHTML = mode === '명세서대사' ? '<span class="lotx-badge err">매입전표 없음</span> 마감 취소 후 다시 마감하면 만들어집니다.' : `매입전표: 매입매출관리에서 「${esc(mode)}」로 등록`;
+    else si.innerHTML = `매입전표 <span class="lotx-badge ${LI.slip.status === '확정' ? 'done' : LI.slip.status === '취소' ? 'gray' : 'wait'}">${esc(LI.slip.status)}</span> ${esc(LI.slip.slip_no || '#' + LI.slip.id)} · <a href="trade.html" target="_blank" style="color:var(--point);font-weight:700;">매입매출관리 ↗</a>`
+      + (LI.slip.status === '작성중' ? ' <span class="lotx-note">— ① 확정 대기에서 업체 명세서 대조 후 확정</span>' : LI.slip.status === '취소' ? ' <span class="lotx-note">— 마감 취소 후 다시 마감하면 새로 만들어집니다</span>' : '');
   }
   function refreshScanEnable() {
     const can = !!(LI.cur && LI.cur.status === '입고중' && LI.worker);
@@ -208,7 +219,7 @@
     if (!LI.worker) { showToast('⚠ 작업자를 먼저 선택해주세요', true); return; }
     const pname = $('liNewPartner').value.trim();
     const p = findPartner(pname);
-    if (pname && !p && !confirm(`"${pname}"은(는) 등록된 거래처가 아닙니다.\n매입확정 전에 관리자설정 거래처에 등록해야 합니다.\n그대로 만들까요?`)) return;
+    if (pname && !p && !confirm(`"${pname}"은(는) 등록된 거래처가 아닙니다.\n매입전표 확정 전에 기준정보 › 거래처 정보에 등록해야 합니다.\n그대로 만들까요?`)) return;
     for (let tryNo = 0; tryNo < 2; tryNo++) {
       const no = await nextReceiptNo(date);
       const r = await sbPost('inbound_lot_receipt', {
@@ -247,9 +258,9 @@
   async function handleInScan(raw) {
     raw = String(raw || '').trim(); if (!raw || !LI.cur) return;
     const q = parseQr(raw, LI.cur.maker);
-    if (!q) { lastCard(false, `<b>QR 형식 불일치</b> · ${esc(raw)}<br>LOT관리업체등록의 QR 규칙을 확인하거나 예외 수기입력을 쓰세요.`); return; }
+    if (!q) { lastCard(false, `<b>QR 형식 불일치</b> · ${esc(raw)}<br>기준정보 › LOT관리 적용업체의 QR 규칙을 확인하거나 예외 수기입력을 쓰세요.`); return; }
     const info = resolvePn(q.pn);
-    if (!info) { lastCard(false, `<b>품목체계표에 없는 품번</b> · ${esc(q.pn)}<br>메이커별 품목체계표에 먼저 등록해주세요.`); return; }
+    if (!info) { lastCard(false, `<b>품목체계표에 없는 품번</b> · ${esc(q.pn)}<br>기준정보 › 품목 마스터에 먼저 등록해주세요.`); return; }
     const res = await saveInScan(Object.assign(info, { lot: q.lot, qty: q.qty }), raw, 'QR', null);
     if (res.err) { lastCard(false, `<b>저장 실패</b> · ${esc(res.err)}`); return; }
     const box = LI.scans.filter(s => s.maker_pn_id === info.maker_pn_id && s.lot_no === q.lot).length;
@@ -317,96 +328,6 @@
       <td style="white-space:normal;">${esc(s.exception_reason || '')}</td><td>${esc(s.scanned_by || '')}</td>
       <td>${editable ? `<button class="lotx-sbtn" style="padding:2px 8px;" onclick="LotIn.editQty(${s.id})">수정</button> <button class="lotx-sbtn danger" style="padding:2px 8px;" onclick="LotIn.deleteScan(${s.id})">삭제</button>` : ''}</td></tr>`).join('');
   }
-  async function closeReceipt() {
-    if (!LI.cur) return;
-    if (!LI.scans.length) { showToast('⚠ 스캔 내역이 없습니다', true); return; }
-    const sum = groupScans(LI.scans);
-    if (!confirm(`${LI.cur.receipt_no} 입고를 마감할까요?\n${sum.length}개 LOT · ${LI.scans.length} BOX · ${fmt(sum.reduce((a, b) => a + b.qty, 0))}\n\n마감 후 「매입대사·확정」에서 업체 거래명세서와 비교합니다.`)) return;
-    const r = await sbPatch('inbound_lot_receipt', LI.cur.id, { status: '입고마감', closed_by: LI.worker || null, closed_at: new Date().toISOString(), updated_at: new Date().toISOString() });
-    if (!ok(r)) { showToast('⚠ 마감 실패: ' + errText(r), true); return; }
-    showToast('✓ 입고 마감'); await loadReceipts(LI.cur.id);
-  }
-  async function reopenReceipt() {
-    if (!LI.cur) return;
-    if (!confirm(`${LI.cur.receipt_no} 마감을 취소하고 다시 스캔할 수 있게 할까요?`)) return;
-    const r = await sbPatch('inbound_lot_receipt', LI.cur.id, { status: '입고중', closed_by: null, closed_at: null, updated_at: new Date().toISOString() });
-    if (!ok(r)) { showToast('⚠ 처리 실패: ' + errText(r), true); return; }
-    showToast('✓ 마감 취소'); await loadReceipts(LI.cur.id);
-  }
-
-  // ══ ② 매입대사·확정 ══════════════════════════════════════════════════
-  async function loadReconList(keepId) {
-    const since = ymd(new Date(Date.now() - 90 * 864e5));
-    const rows = await sbGet('inbound_lot_receipt', `entity=eq.${ENTITY}&or=(status.in.(입고마감,차이보류),and(status.eq.매입확정,receipt_date.gte.${since}))&order=receipt_date.desc,id.desc&limit=200`);
-    const list = ok(rows) ? rows : [];
-    const sel = $('liRcSel'); const want = keepId || (LI.rc && LI.rc.id) || '';
-    sel.innerHTML = '<option value="">입고건 선택 (입고 마감된 건)</option>' + list.map(r => `<option value="${r.id}">${esc(r.receipt_no)} · ${esc(r.maker)} · ${esc(r.partner_name || '-')} · ${esc(r.status)}</option>`).join('');
-    LI._rcList = list;
-    sel.value = want && list.some(r => String(r.id) === String(want)) ? String(want) : '';
-    await selectRecon(sel.value);
-  }
-  async function selectRecon(id) {
-    LI.rc = (LI._rcList || []).find(r => String(r.id) === String(id)) || null;
-    LI.rcRows = []; LI.rcInv = [];
-    if (!LI.rc) { $('liRcInfo').innerHTML = ''; $('liRcBody').innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">입고건을 선택하고 명세서를 붙여넣은 뒤 「비교하기」</td></tr>'; $('liRcResult').textContent = ''; $('liRcModeNote').textContent = ''; return; }
-    LI.rcScans = await getAllRows('inbound_lot_scan', `receipt_id=eq.${LI.rc.id}&order=id`);
-    const r = LI.rc;
-    $('liRcInfo').innerHTML = `${badge(r.status)} ${esc(r.receipt_date)} · ${esc(r.partner_name || '매입처 미지정')} · ${esc(r.supply_kind)}` + (r.diff_note ? ` · 보류사유: ${esc(r.diff_note)}` : '') + (r.trade_slip_id ? ` · 매입전표 #${r.trade_slip_id}` : '');
-    $('liInvNo').value = r.invoice_no || '';
-    $('liInvPaste').value = (r.invoice_lines || []).map(x => [x.pn, x.qty, x.price == null ? '' : x.price].join('\t')).join('\n');
-    $('liDiffNote').value = r.diff_note || '';
-    const mode = (makerRow(r.maker) || {}).purchase_slip_mode || '명세서대사';
-    $('liRcModeNote').textContent = mode === '명세서대사'
-      ? '확정하면 매입매출관리에 매입전표를 만들고, 거래처·단가·환율이 모두 있으면 바로 확정합니다. 빠진 값이 있으면 「작성중」으로 남겨 매입매출관리에서 마무리합니다.'
-      : `이 메이커는 매입전표 방식이 「${mode}」입니다 — 확정하면 입고건만 매입확정으로 바뀌고, 전표는 매입매출관리에서 등록합니다.`;
-    compareRecon(true);
-  }
-  function parseInvoice(text) {
-    return String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
-      const c = l.split(/\t|,(?=\s*[\d.]+\s*(?:,|$))|\s{2,}/).map(x => x.trim());
-      return { pn: c[0], qty: num(c[1]), price: c[2] === undefined || c[2] === '' ? null : num(c[2]) };
-    }).filter(x => x.pn);
-  }
-  function compareRecon(silent) {
-    if (!LI.rc) { if (!silent) showToast('⚠ 입고건을 선택해주세요', true); return; }
-    LI.rcInv = parseInvoice($('liInvPaste').value);
-    const by = {};
-    groupScans(LI.rcScans).forEach(g => {
-      if (!by[g.maker_pn_id]) by[g.maker_pn_id] = { maker_pn_id: g.maker_pn_id, maker_pn: g.maker_pn, item_code: g.item_code, scan: 0, inv: 0, price: null, note: [] };
-      by[g.maker_pn_id].scan += g.qty;
-    });
-    const extra = [];
-    LI.rcInv.forEach(x => {
-      const info = resolvePn(x.pn);
-      if (!info) { extra.push({ maker_pn: x.pn, item_code: null, scan: 0, inv: x.qty, price: x.price, note: ['품목체계표에 없는 품번'] }); return; }
-      const t = by[info.maker_pn_id] || (by[info.maker_pn_id] = { maker_pn_id: info.maker_pn_id, maker_pn: info.maker_pn, item_code: info.item_code, scan: 0, inv: 0, price: null, note: [] });
-      t.inv += x.qty; if (x.price != null) t.price = x.price;
-      if (!t.item_code) t.item_code = info.item_code;
-    });
-    LI.rcRows = Object.values(by).concat(extra);
-    LI.rcRows.forEach(r => {
-      if (!r.item_code) r.note.push('품목코드 없음');
-      if (r.maker_pn_id && (makerIdToItemCodes[r.maker_pn_id] || new Set()).size > 1) r.note.push('품목코드 여러 개 — 첫 번째 사용');
-    });
-    const hasInv = LI.rcInv.length > 0;
-    const nDiff = LI.rcRows.filter(r => r.scan !== r.inv).length;
-    $('liRcResult').textContent = !hasInv ? '명세서를 붙여넣으세요' : (nDiff ? `차이 ${nDiff}건` : '차이 없음 — 확정 가능');
-    $('liRcBody').innerHTML = !LI.rcRows.length ? '<tr><td colspan="7" style="text-align:center;color:var(--muted);padding:18px;">스캔 내역이 없습니다</td></tr>'
-      : LI.rcRows.map(r => { const d = r.inv - r.scan; return `<tr>
-        <td>${esc(r.maker_pn)}</td><td>${esc(r.item_code || '-')}</td><td class="num">${fmt(r.scan)}</td><td class="num">${hasInv ? fmt(r.inv) : '-'}</td>
-        <td class="num ${!hasInv ? '' : (d ? 'diff-ng' : 'diff-ok')}">${hasInv ? (d > 0 ? '+' : '') + fmt(d) : '-'}</td>
-        <td class="num">${r.price == null ? '-' : fmt(r.price)}</td><td style="white-space:normal;">${esc(r.note.join(' · '))}</td></tr>`; }).join('');
-  }
-  async function holdRecon() {
-    if (!LI.rc) return;
-    if (LI.rc.status === '매입확정') { showToast('⚠ 이미 매입확정된 건입니다', true); return; }
-    const note = $('liDiffNote').value.trim();
-    if (!note) { showToast('⚠ 차이 보류 사유를 입력해주세요', true); return; }
-    compareRecon(true);
-    const r = await sbPatch('inbound_lot_receipt', LI.rc.id, { status: '차이보류', diff_note: note, invoice_no: $('liInvNo').value.trim() || null, invoice_lines: LI.rcInv, updated_at: new Date().toISOString() });
-    if (!ok(r)) { showToast('⚠ 저장 실패: ' + errText(r), true); return; }
-    showToast('✓ 차이 보류로 저장'); await loadReconList(LI.rc.id);
-  }
   function partnerFx(p, dateStr, fxMap) {
     const cur = (p && p.currency) || 'KRW'; if (cur === 'KRW') return { currency: 'KRW', fx_rate: 1 };
     const rule = p.fx_rule || '전월평균';
@@ -415,61 +336,77 @@
     const ym = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0');
     return { currency: cur, fx_rate: fxMap[ym + '|' + cur] || null };
   }
-  async function confirmRecon() {
-    if (!LI.rc) { showToast('⚠ 입고건을 선택해주세요', true); return; }
-    const rc = LI.rc;
-    if (rc.status === '매입확정') { showToast('⚠ 이미 매입확정된 건입니다', true); return; }
-    compareRecon(true);
-    if (!LI.rcInv.length) { showToast('⚠ 업체 거래명세서 수량을 붙여넣어 주세요', true); return; }
-    const diffs = LI.rcRows.filter(r => r.scan !== r.inv);
-    if (diffs.length) { showToast(`⚠ 차이 ${diffs.length}건 — 차이가 0일 때만 확정할 수 있습니다 (또는 차이 보류)`, true); return; }
-    const who = LI.worker || (typeof workerName === 'string' && workerName) || '';
-    if (!who) { showToast('⚠ 「입고등록」에서 작업자를 먼저 선택해주세요', true); return; }
-    const mode = (makerRow(rc.maker) || {}).purchase_slip_mode || '명세서대사';
-    let slipId = null, msg = '';
-    if (mode === '명세서대사') {
-      if (LI.rcRows.some(r => !r.item_code)) { showToast('⚠ 품목코드가 없는 품번이 있어 전표를 만들 수 없습니다 (품목체계표 확인)', true); return; }
-      if (!confirm(`${rc.receipt_no} 매입등록을 확정할까요?\n품목 ${LI.rcRows.length}건 · 매입전표를 만듭니다.`)) return;
-      const p = rc.partner_id ? (LI.partners.find(x => x.id === rc.partner_id) || null) : null;
-      const st = await sbGet('trade_setting', 'entity=eq.' + ENTITY + '&select=default_vat_pct');
-      const vp = ok(st) && st[0] ? num(st[0].default_vat_pct) : 10;
-      const fxMap = {}; (await getAllRows('fx_month', 'select=ym,currency,rate&order=ym,currency')).forEach(x => fxMap[x.ym + '|' + x.currency] = num(x.rate));
-      const fx = partnerFx(p, rc.receipt_date, fxMap);
-      const dl = rc.supply_kind === 'LG사급', foreign = fx.currency !== 'KRW';
-      const lines = LI.rcRows.map((r, i) => {
-        const pr = dl ? 0 : num(r.price); const sup = dl ? 0 : Math.round(r.inv * pr * 100) / 100;
-        return { line_no: i + 1, item_code: r.item_code, description: makerIdToDescription[r.maker_pn_id] || r.maker_pn, brand: rc.maker, qty: r.inv, unit_price: pr, supply_amt: foreign ? sup : Math.round(sup), vat_amt: (dl || foreign) ? 0 : Math.round(sup * vp / 100), note: 'LOT입고 ' + rc.receipt_no };
-      });
-      const sup = lines.reduce((a, b) => a + b.supply_amt, 0), vat = lines.reduce((a, b) => a + b.vat_amt, 0);
-      const emp = Object.keys(DEPT_EMP_MAP || {}).find(d => (DEPT_EMP_MAP[d] || []).includes(who)) || null;
-      const head = await sbPost('trade_slip', {
-        entity: ENTITY, slip_type: '매입', slip_date: rc.receipt_date, partner_id: p ? p.id : null, partner_name: p ? p.name : rc.partner_name,
-        dept: emp, manager: who, location_id: rc.location_id, currency: fx.currency, fx_rate: fx.fx_rate, vat_type: foreign ? '영세' : '과세',
-        status: '작성중', source_type: '입고LOT', source_id: rc.id, supply_kind: rc.supply_kind, supply_total: sup, vat_total: vat, total: sup + vat,
-        note: '입출고LOT관리 ' + rc.receipt_no + (rc.invoice_no ? ' / 업체명세서 ' + rc.invoice_no : ''), created_by: who
-      });
-      if (!ok(head) || !head[0]) { showToast('⚠ 매입전표 생성 실패: ' + errText(head), true); return; }
-      slipId = head[0].id;
-      const ln = await sbPost('trade_slip_line', lines.map(l => Object.assign({ slip_id: slipId }, l)));
-      if (!ok(ln)) { await sbDelete('trade_slip', [slipId]); showToast('⚠ 전표 품목 저장 실패: ' + errText(ln), true); return; }
-      const missing = [];
-      if (!p) missing.push('거래처');
-      if (!dl && lines.some(l => !(l.unit_price > 0))) missing.push('단가');
-      if (foreign && !(num(fx.fx_rate) > 0)) missing.push('환율');
-      if (!missing.length) {
-        try { const res = await rpc('confirm_trade_slip', { p_slip_id: slipId, p_user: who + ' (입고LOT 매입확정)', p_warnings: [] }); msg = `매입전표 ${res && res.slip_no ? res.slip_no : ''} 확정`; }
-        catch (e) { msg = '매입전표 작성중으로 저장 (자동 확정 실패: ' + e.message + ')'; }
-      } else msg = `매입전표 작성중으로 저장 — ${missing.join('·')} 입력 후 매입매출관리에서 확정하세요`;
-    } else {
-      if (!confirm(`${rc.receipt_no} 매입등록을 확정할까요?\n전표는 매입매출관리에서 「${mode}」로 등록합니다.`)) return;
-      msg = `입고건 매입확정 — 매입전표는 매입매출관리에서 ${mode}`;
-    }
-    const r = await sbPatch('inbound_lot_receipt', rc.id, {
-      status: '매입확정', invoice_no: $('liInvNo').value.trim() || null, invoice_lines: LI.rcInv, diff_note: null,
-      trade_slip_id: slipId, confirmed_by: who, confirmed_at: new Date().toISOString(), updated_at: new Date().toISOString()
+  // 최근 매입단가: 같은 매입처의 확정 매입전표 마지막 단가 (없으면 0 — 확정 대기에서 업체 명세서 단가 반영)
+  async function lastBuyPrices(partnerId, codes) {
+    const out = {}; if (!partnerId || !codes.length) return out;
+    const list = codes.map(c => '"' + String(c).replace(/"/g, '') + '"').join(',');
+    const rows = await getAllRows('trade_slip_line', `select=id,item_code,unit_price,trade_slip!inner(partner_id,status,slip_type,slip_date)&trade_slip.partner_id=eq.${partnerId}&trade_slip.status=eq.확정&trade_slip.slip_type=eq.매입&item_code=in.(${enc(list)})&unit_price=gt.0&order=id.desc`);
+    rows.sort((a, b) => String(b.trade_slip.slip_date).localeCompare(String(a.trade_slip.slip_date)) || b.id - a.id)
+      .forEach(r => { if (out[r.item_code] == null) out[r.item_code] = num(r.unit_price); });
+    return out;
+  }
+  async function createPurchaseSlip(rc, scans) {
+    const sum = {};
+    groupScans(scans).forEach(g => { if (!sum[g.maker_pn_id]) sum[g.maker_pn_id] = { maker_pn_id: g.maker_pn_id, maker_pn: g.maker_pn, item_code: g.item_code, qty: 0 }; sum[g.maker_pn_id].qty += g.qty; });
+    const items = Object.values(sum);
+    const noCode = items.filter(x => !x.item_code);
+    if (noCode.length) return { err: '품목 마스터에 ERP품목코드가 없는 품번: ' + noCode.map(x => x.maker_pn).join(', ') };
+    const p = rc.partner_id ? (LI.partners.find(x => x.id === rc.partner_id) || null) : null;
+    const st = await sbGet('trade_setting', 'entity=eq.' + ENTITY + '&select=default_vat_pct');
+    const vp = ok(st) && st[0] ? num(st[0].default_vat_pct) : 10;
+    const fxMap = {}; (await getAllRows('fx_month', 'select=ym,currency,rate&order=ym,currency')).forEach(x => fxMap[x.ym + '|' + x.currency] = num(x.rate));
+    const fx = partnerFx(p, rc.receipt_date, fxMap);
+    const dl = rc.supply_kind === 'LG사급', foreign = fx.currency !== 'KRW';
+    const lp = dl ? {} : await lastBuyPrices(p && p.id, items.map(x => x.item_code));
+    const lines = items.map((r, i) => {
+      const pr = dl ? 0 : (lp[r.item_code] || 0); const sup = Math.round(r.qty * pr * 100) / 100;
+      return { line_no: i + 1, item_code: r.item_code, description: makerIdToDescription[r.maker_pn_id] || r.maker_pn, brand: rc.maker, maker_pn: r.maker_pn, lg_pn: (makerIdToLgPns[r.maker_pn_id] ? [...makerIdToLgPns[r.maker_pn_id]][0] : null) || null, qty: r.qty, unit_price: pr,
+        supply_amt: dl ? 0 : (foreign ? sup : Math.round(sup)), vat_amt: (dl || foreign) ? 0 : Math.round(sup * vp / 100), note: 'LOT입고 ' + rc.receipt_no, trade_kind: '일반' };
     });
-    if (!ok(r)) { showToast('⚠ 입고건 상태 저장 실패: ' + errText(r), true); return; }
-    showToast('✓ ' + msg); await loadReconList(rc.id);
+    const supT = lines.reduce((a, b) => a + b.supply_amt, 0), vatT = lines.reduce((a, b) => a + b.vat_amt, 0);
+    const who = LI.worker;
+    const dept = Object.keys(DEPT_EMP_MAP || {}).find(d => (DEPT_EMP_MAP[d] || []).includes(who)) || null;
+    const head = await sbPost('trade_slip', {
+      entity: ENTITY, slip_type: '매입', slip_date: rc.receipt_date, partner_id: p ? p.id : null, partner_name: p ? p.name : rc.partner_name,
+      dept, manager: who, location_id: rc.location_id, currency: fx.currency, fx_rate: fx.fx_rate, vat_type: foreign ? '영세' : '과세',
+      status: '작성중', source_type: '입고LOT', source_id: rc.id, supply_kind: rc.supply_kind, supply_total: supT, vat_total: vatT, total: supT + vatT,
+      note: '입고LOT 검사 ' + rc.receipt_no, created_by: '자동(입고LOT ' + (who || '') + ')'
+    });
+    if (!ok(head) || !head[0]) return { err: '매입전표 생성 실패: ' + errText(head) };
+    const slipId = head[0].id;
+    let ln = await sbPost('trade_slip_line', lines.map(l => Object.assign({ slip_id: slipId }, l)));
+    if (!ok(ln)) { await sbDelete('trade_slip', [slipId]); return { err: '매입전표 품목 저장 실패: ' + errText(ln) }; }
+    return { slipId, noPrice: !dl && lines.some(l => !(l.unit_price > 0)), noPartner: !p };
+  }
+  async function closeReceipt() {
+    if (!LI.cur) return;
+    if (!LI.scans.length) { showToast('⚠ 스캔 내역이 없습니다', true); return; }
+    const rc = LI.cur, sum = groupScans(LI.scans);
+    const mode = (makerRow(rc.maker) || {}).purchase_slip_mode || '명세서대사';
+    if (!confirm(`${rc.receipt_no} 입고를 마감할까요?\n${sum.length}개 LOT · ${LI.scans.length} BOX · ${fmt(sum.reduce((a, b) => a + b.qty, 0))}\n\n`
+      + (mode === '명세서대사' ? '마감하면 매입전표(작성중)가 만들어져 매입매출관리 ① 확정 대기로 갑니다.' : `매입전표는 매입매출관리에서 「${mode}」로 등록합니다.`))) return;
+    let slipId = null, msg = '입고 마감';
+    if (mode === '명세서대사') {
+      const res = await createPurchaseSlip(rc, LI.scans);
+      if (res.err) { showToast('⚠ ' + res.err + ' — 마감하지 않았습니다', true); return; }
+      slipId = res.slipId;
+      msg = '입고 마감 · 매입전표 작성중 생성' + (res.noPartner ? ' (거래처 미연결)' : '') + (res.noPrice ? ' (단가 없는 품목 있음)' : '');
+    }
+    const r = await sbPatch('inbound_lot_receipt', rc.id, { status: '입고마감', trade_slip_id: slipId, closed_by: LI.worker || null, closed_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    if (!ok(r)) { if (slipId) await sbDelete('trade_slip', [slipId]); showToast('⚠ 마감 실패: ' + errText(r), true); return; }
+    showToast('✓ ' + msg); await loadReceipts(rc.id);
+  }
+  async function reopenReceipt() {
+    if (!LI.cur) return;
+    if (LI.slip && LI.slip.status === '확정') { showToast('⚠ 매입전표가 확정되어 마감을 취소할 수 없습니다 — 매입매출관리에서 전표를 먼저 취소하세요', true); return; }
+    if (!confirm(`${LI.cur.receipt_no} 마감을 취소하고 다시 스캔할 수 있게 할까요?` + (LI.slip && LI.slip.status === '작성중' ? '\n작성중인 매입전표는 취소됩니다.' : ''))) return;
+    if (LI.slip && LI.slip.status === '작성중') {
+      try { await rpc('cancel_trade_slip', { p_slip_id: LI.slip.id, p_user: LI.worker || '입고LOT', p_reason: '입고 마감 취소' }); }
+      catch (e) { showToast('⚠ 매입전표 취소 실패: ' + e.message, true); return; }
+    }
+    const r = await sbPatch('inbound_lot_receipt', LI.cur.id, { status: '입고중', trade_slip_id: null, closed_by: null, closed_at: null, updated_at: new Date().toISOString() });
+    if (!ok(r)) { showToast('⚠ 처리 실패: ' + errText(r), true); return; }
+    showToast('✓ 마감 취소'); await loadReceipts(LI.cur.id);
   }
 
   // ══ ③ LOT 재고현황 + 회계 재고 대조 ═════════════════════════════════
@@ -477,7 +414,10 @@
     await ensureMasters();
     LI.stock = await getAllRows('lot_stock', `entity=eq.${ENTITY}&order=maker_pn,first_in_date,id`);
     // 매입 미확정 입고분 (lot_stock_id 별)
-    const openRc = await getAllRows('inbound_lot_receipt', `entity=eq.${ENTITY}&status=in.(입고중,입고마감,차이보류)&select=id&order=id`);
+    const rcAll = await getAllRows('inbound_lot_receipt', `entity=eq.${ENTITY}&status=in.(입고중,입고마감)&select=id,trade_slip_id&order=id`);
+    const slipIds = rcAll.map(r => r.trade_slip_id).filter(Boolean), slipOk = new Set();
+    for (let i = 0; i < slipIds.length; i += 150) (await getAllRows('trade_slip', `id=in.(${slipIds.slice(i, i + 150).join(',')})&status=eq.확정&select=id&order=id`)).forEach(x => slipOk.add(x.id));
+    const openRc = rcAll.filter(r => !slipOk.has(r.trade_slip_id));
     const uinByLot = {};
     if (openRc.length) {
       const ids = openRc.map(r => r.id);
@@ -655,57 +595,14 @@
     if (!ok(r)) { console.error('출고 LOT 기록 실패', r); showToast('⚠ 출고 LOT 기록 실패 — LOT 재고에 반영되지 않았습니다', true); }
   }
 
-  // ══ LOT관리업체등록 표 확장 ══════════════════════════════════════════
-  function onMakersLoaded(list) {
-    if (!LI.dbReady) return;
-    setMakers(list);
-    const tr = document.querySelector('#makerTable thead tr');
-    if (tr && !tr.querySelector('.lotx-th')) {
-      const last = tr.lastElementChild;
-      ['입고LOT관리', 'FIFO검사', '매입전표방식', 'QR규칙'].forEach((h, i) => {
-        const th = document.createElement('th'); th.className = 'lotx-th'; th.style.width = [86, 72, 96, 120][i] + 'px';
-        th.innerHTML = esc(h) + '<div class="col-resizer"></div>'; tr.insertBefore(th, last);
-      });
-      $('makerTable').querySelectorAll('th').forEach(th => { th.style.width = th.style.width || (th.offsetWidth + 'px'); });
-      initColResize('makerTable', 'shiplot_maker_col_v2');
-    }
-    const empty = document.querySelector('#makerTbody td[colspan="6"]'); if (empty) empty.setAttribute('colspan', '10');
-  }
-  function makerCells(m, editing) {
-    if (editing) {
-      return `<td style="text-align:center;"><input type="checkbox" id="editMakerInLot_${m.id}" ${m.inbound_lot_required ? 'checked' : ''}></td>
-        <td style="text-align:center;"><input type="checkbox" id="editMakerFifo_${m.id}" ${m.fifo_check ? 'checked' : ''}></td>
-        <td><select class="maker-edit-input" id="editMakerSlipMode_${m.id}">${['명세서대사', '엑셀업로드', '직접입력'].map(v => `<option ${m.purchase_slip_mode === v ? 'selected' : ''}>${v}</option>`).join('')}</select></td>
-        <td><input type="text" class="maker-edit-input" id="editMakerQrSep_${m.id}" value="${esc(m.qr_sep || '!')}" style="width:34px;"> <input type="text" class="maker-edit-input" id="editMakerQrOrder_${m.id}" value="${esc(m.qr_order || 'PN,QTY,LOT')}" style="width:80px;"></td>`;
-    }
-    return `<td style="text-align:center;">${m.inbound_lot_required ? '<span style="color:var(--point);font-weight:700;">대상</span>' : '<span style="color:var(--muted);">-</span>'}</td>
-      <td style="text-align:center;">${m.inbound_lot_required && m.fifo_check ? '<span style="color:var(--point);font-weight:700;">검사</span>' : '<span style="color:var(--muted);">-</span>'}</td>
-      <td>${m.inbound_lot_required ? esc(m.purchase_slip_mode || '명세서대사') : '-'}</td>
-      <td class="no-i18n">${m.inbound_lot_required ? esc((m.qr_sep || '!') + ' / ' + (m.qr_order || 'PN,QTY,LOT')) : '-'}</td>`;
-  }
-  function makerFormValues(idOrNew) {
-    const g = (a, b) => $(idOrNew === 'new' ? a : b + '_' + idOrNew);
-    const inLot = g('newMakerInLot', 'editMakerInLot'), fifo = g('newMakerFifo', 'editMakerFifo'), mode = g('newMakerSlipMode', 'editMakerSlipMode'),
-      sep = g('newMakerQrSep', 'editMakerQrSep'), ord = g('newMakerQrOrder', 'editMakerQrOrder');
-    if (!inLot) return {};
-    const order = String(ord.value || 'PN,QTY,LOT').toUpperCase().replace(/\s/g, '');
-    return { inbound_lot_required: !!inLot.checked, fifo_check: !!fifo.checked, purchase_slip_mode: mode.value || '명세서대사', qr_sep: sep.value || '!', qr_order: /^(PN|QTY|LOT)(,(PN|QTY|LOT)){2}$/.test(order) ? order : 'PN,QTY,LOT' };
-  }
-  function resetMakerForm() {
-    if (!$('newMakerInLot')) return;
-    $('newMakerInLot').checked = false; $('newMakerFifo').checked = false; $('newMakerSlipMode').value = '명세서대사'; $('newMakerQrSep').value = '!'; $('newMakerQrOrder').value = 'PN,QTY,LOT';
-  }
-
   window.LotIn = {
     get dbReady() { return LI.dbReady; },
     init, switchMode, switchInTab, onWorker,
     toggleNewForm, createReceipt, selectReceipt, toggleExcForm, addException, editQty, deleteScan, closeReceipt, reopenReceipt,
-    selectRecon, compareRecon: () => compareRecon(false), holdRecon, confirmRecon,
     loadStock, renderStock, sortStock, sortCmp, downloadStock,
     loadHist, renderHist, sortHist, downloadHist,
     checkOut, recordOut, fifoAnswer,
-    onMakersLoaded, makerCells, makerFormValues, resetMakerForm,
-    _state: LI, _parseQr: parseQr, _resolvePn: resolvePn, _parseInvoice: parseInvoice
+    _state: LI, _parseQr: parseQr, _resolvePn: resolvePn
   };
 
   document.addEventListener('DOMContentLoaded', () => {
