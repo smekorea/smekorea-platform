@@ -2311,11 +2311,14 @@ function measRefresh(){ if (tab==='plan') renderPlan(); else if (window.V3) V3.s
 function measClick(q, e, thr){
   measList(); const p = measSnap(q, e, thr);
   if (!MEAS.a){ MEAS.a = p; MEAS.hov = p; }
-  else { if (Math.hypot(p.x - MEAS.a.x, p.y - MEAS.a.y) >= 1) MEAS.list.push({x1:MEAS.a.x, y1:MEAS.a.y, x2:p.x, y2:p.y}); MEAS.a = null; MEAS.hov = null; }
+  else {
+    if (Math.hypot(p.x - MEAS.a.x, p.y - MEAS.a.y) >= 1) MEAS.list.push({x1:MEAS.a.x, y1:MEAS.a.y, x2:p.x, y2:p.y}); MEAS.a = null; MEAS.hov = null;
+    if (!(e && (e.ctrlKey || e.metaKey))){ measSetOn(false); flash(tr('측정했습니다 — 측정선은 화면에 남고 측정 모드는 끝났습니다 (Ctrl+끝점 = 계속 재기)')); return; }   // 2026-12-07: 한 번 재면 자동 종료
+  }
   measRefresh();
 }
-function measSetOn(on){ MEAS.on = on; MEAS.a = null; MEAS.hov = null; document.body.classList.toggle('meas-on', on); $('bMeas').classList.toggle('on', on); if (on){ sel = null; multi.clear(); flash(tr('길이 측정 — 시작점과 끝점을 누르세요 (Shift=수평·수직, Esc=찍던 점 취소)')); } measRefresh(); }
-function measDelSel(){ if (MEAS.sel < 0 || !MEAS.list[MEAS.sel]) return false; if (!confirm('정말 삭제하시겠습니까?')) return true; MEAS.list.splice(MEAS.sel, 1); MEAS.sel = -1; measRefresh(); return true; }
+function measSetOn(on){ MEAS.on = on; MEAS.a = null; MEAS.hov = null; document.body.classList.toggle('meas-on', on); $('bMeas').classList.toggle('on', on); if (on){ sel = null; multi.clear(); flash(tr('길이 측정 — 시작점과 끝점을 누르세요 (Shift=수평·수직, Ctrl+끝점=계속 재기, Esc=끄기)')); } measRefresh(); }
+function measDelSel(){ if (MEAS.sel < 0 || !MEAS.list[MEAS.sel]) return false; if (!confirm('정말 삭제하시겠습니까?')) return true; MEAS.list.splice(MEAS.sel, 1); MEAS.sel = -1; if (MEAS.on) measSetOn(false); else measRefresh(); return true; }
 function measSvg(fs){
   const out = [], one = (a, b, i, pre) => {
     const len = Math.hypot(b.x - a.x, b.y - a.y); if (len < 1) return '';
@@ -2798,7 +2801,9 @@ function delFixed(){
   pushHist(); S.fixed = S.fixed.filter(f => f.id!==sel.id); sel = null; renderAll();
 }
 document.addEventListener('keydown', e => {
-  if (e.key==='Escape'){ if (elArmed){ elArmed = null; document.body.classList.remove('el-armed'); renderElBar(); flash('붙이기를 취소했습니다'); return; } closeModal(); if ($('drawCol').classList.contains('fs')){ setDrawFs(false); return; } if (multi.size){ multi.clear(); renderAll(); } return; }
+  if (e.key==='Escape'){ if (elArmed){ elArmed = null; document.body.classList.remove('el-armed'); renderElBar(); flash('붙이기를 취소했습니다'); return; }
+    if (APP==='review' && (MEAS.on || MEAS.a) && !$('modal').classList.contains('on')){ if (MEAS.a){ MEAS.a = null; MEAS.hov = null; measRefresh(); } else measSetOn(false); return; }   // 길이 측정: 찍던 점 취소 → 한 번 더 누르면 끄기 (2026-12-07)
+    closeModal(); if ($('drawCol').classList.contains('fs')){ setDrawFs(false); return; } if (multi.size){ multi.clear(); renderAll(); } return; }
   if (e.target.matches('input,textarea,select')) return;
   if (APP==='bld') return;   // 건물 전체 화면에서는 배치 단축키를 쓰지 않음
   if (APP==='review' && !$('modal').classList.contains('on')){   // 길이 측정
@@ -3645,8 +3650,38 @@ function renderStg(){
   const ps = S.pieces.filter(p => S.items[p.item] && S.items[p.item].stg===sid), pl = ps.filter(p => p.placed), fl0 = pl.filter(p => !(p.z > 0));
   const area = fl0.reduce((a, p) => a + p.lx*p.wy, 0)/1e6, pals = ps.reduce((a, p) => a + (p.pals ? (p.cnt || 1) : 0), 0), fm = S.space.stgForm==='box' ? 'box' : 'pallet';
   el.innerHTML = `<span class="stbadge rev no-i18n">${esc(S.space.stgName || '')}</span><div class="seg" id="lyStgForm"><button class="btn${fm==='pallet' ? ' on' : ''}" data-stgf="pallet" data-perm="v">파렛트</button><button class="btn${fm==='box' ? ' on' : ''}" data-stgf="box" data-perm="v">박스</button></div>
-    <span class="no-i18n">${esc(tr('바닥'))} ${fmt(area, 1)} m² · ${esc(tr('자리'))} ${fl0.length} · ${fm==='pallet' ? `${esc(tr('파렛트'))} ${pals} · ` : ''}${esc(tr('놓음'))} ${pl.length}/${ps.length}</span>`;
+    <span class="no-i18n">${esc(tr('바닥'))} ${fmt(area, 1)} m² · ${esc(tr('자리'))} ${fl0.length} · ${fm==='pallet' ? `${esc(tr('파렛트'))} ${pals} · ` : ''}${esc(tr('놓음'))} ${pl.length}/${ps.length}</span>
+    <button class="btn sm" data-stga="sel" data-perm="v" title="이 리스트에서 가져온 짐만 모두 선택 — 끌면 함께 움직이고 Delete는 함께 삭제">전체 선택</button><button class="btn sm" data-stga="queue" data-perm="v" title="이 리스트에서 놓은 짐을 모두 대기열로 되돌림">모두 대기열로</button><button class="btn sm" data-stga="del" data-perm="v" title="이 리스트 품목을 검토안에서 모두 삭제 (현황·라이브러리는 그대로)">모두 삭제</button>`;
 }
+// 창고 보관 검토로 가져온 짐 한꺼번에 다루기 (2026-12-07)
+const stgPieces = () => { const sid = S && S.space && S.space.stgList; return sid ? S.pieces.filter(p => S.items[p.item] && S.items[p.item].stg===sid) : []; };
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('[data-stga]'); if (!b || APP!=='review' || !S || !S.space.stgList) return;
+  const act = b.dataset.stga, sid = S.space.stgList, ps = stgPieces();
+  if (!ps.length) return flash('이 리스트에서 가져온 짐이 없습니다');
+  if (act==='sel'){
+    fmulti.clear(); multi.clear(); ps.forEach(p => multi.add(p.id)); sel = {kind:'p', id:ps[0].id}; renderAll(); renderDetail();
+    flash(`${ps.length}${tr('개 선택 — 끌면 함께 움직이고 Delete는 함께 삭제, Esc는 선택 해제')}`); return;
+  }
+  if (act==='queue'){
+    const pl = ps.filter(p => p.placed && !p.pin), pinned = ps.filter(p => p.placed && p.pin).length;
+    if (!pl.length) return flash(pinned ? '고정된 짐만 남았습니다 — [고정 해제] 후 옮기세요' : '놓은 짐이 없습니다');
+    pushHist(); pl.forEach(p => { p.placed = false; }); sel = null; multi.clear(); renderAll(); renderDetail();
+    flash(`${pl.length}${tr('개를 대기열로 되돌렸습니다')}` + (pinned ? ` · ${tr('고정')} ${pinned}${tr('개는 그대로')}` : '')); return;
+  }
+  if (act==='del'){
+    if (!confirm('정말 삭제하시겠습니까?')) return;
+    pushHist(true);
+    const map = {}, items = [];
+    S.items.forEach((it, i) => { if (it.stg===sid) return; map[i] = items.length; items.push(it); });
+    const cnt = {}, n = S.items.length - items.length;
+    S.items = items;
+    S.pieces = S.pieces.filter(q => map[q.item] !== undefined).map(q => { const ni = map[q.item]; cnt[ni] = cnt[ni] === undefined ? 0 : cnt[ni] + 1; return {...q, item:ni, id:ni + '-' + cnt[ni]}; });
+    delete S.space.stgList; delete S.space.stgName; delete S.space.stgForm;
+    sel = null; multi.clear(); renderHead(); renderTable(); renderListHead(); renderAll(); renderDetail();
+    flash(`${n}${tr('개 품목을 검토안에서 삭제했습니다 — 현황과 라이브러리는 그대로입니다')}`);
+  }
+});
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('[data-stgf]'); if (!b || !S || !S.space.stgList) return;
   const fm = b.dataset.stgf; if ((S.space.stgForm==='box' ? 'box' : 'pallet')===fm) return;
