@@ -676,7 +676,7 @@ body.el-armed #svg{cursor:crosshair}
           <label class="f">보조 색상<input data-eq="color2" type="color" style="height:30px;padding:0"></label>
           <label class="f" style="grid-column:1/-1">비고<input data-eq="note"></label>
         </div>
-        <div class="btns" style="margin-top:8px"><button class="btn pri" id="eqSave" data-perm="u">저장</button><button class="btn" id="eqCopy" data-perm="c" title="지금 화면의 내용(모양 편집 포함)을 새 설비로 저장합니다 — 원래 설비는 바뀌지 않습니다">다른 이름으로 저장</button><button class="btn" id="eqDel" data-perm="d">삭제</button><button class="btn" id="eqShape" data-perm="u" title="정면·측면·윗면에 도형을 그려 모양을 직접 고칩니다">모양 편집기</button></div>
+        <div class="btns" style="margin-top:8px"><button class="btn pri" id="eqSave" data-perm="u">저장</button><button class="btn" id="eqCopy" data-perm="c" title="지금 화면의 내용(모양 편집 포함)을 새 설비로 저장합니다 — 원래 설비는 바뀌지 않습니다">다른 이름으로 저장</button><button class="btn" id="eqDel" data-perm="d">삭제</button><button class="btn" id="eqShape" data-perm="u" title="정면·측면·윗면에 도형을 그려 모양을 직접 고칩니다">모양 편집기</button><button class="btn" id="eqToEl" data-perm="c" title="이 설비(크기·색·모양)를 건물 요소 템플릿으로 옮깁니다 — 건물 기준 [건물 요소 추가]에서 사용">건물 요소로 옮기기</button></div>
         <p class="note" id="eqShapeNote" style="margin-top:4px;color:var(--point);font-weight:700"></p>
         <div id="eqView" style="height:380px;margin-top:8px;border:1px solid var(--line-lt);background:#F3F5F8;position:relative"></div>
         <p class="note" style="margin-top:4px">미리보기: 바닥 60×60 격자 · 점선은 작업 여유. 끌기로 회전, 휠로 확대.</p>
@@ -3745,9 +3745,10 @@ window.V3 = (function(){
   renderer.autoClear = false;
   box.insertBefore(renderer.domElement, box.firstChild);
   const scene = new THREE.Scene();
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x8a93a3, 0.55));
-  const sun = new THREE.DirectionalLight(0xffffff, 0.6); sun.position.set(0.5, 1, 0.4); scene.add(sun);
-  const sun2 = new THREE.DirectionalLight(0xffffff, 0.2); sun2.position.set(-0.6, 0.5, -0.8); scene.add(sun2);
+  // 조명(2026-12-07): 설비 사양·모양 편집기 미리보기와 비슷하게 밝게 — 흰색이 회색으로 보이지 않게
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xb8c0cc, 0.75));
+  const sun = new THREE.DirectionalLight(0xffffff, 0.4); sun.position.set(0.5, 1, 0.4); scene.add(sun);
+  const sun2 = new THREE.DirectionalLight(0xffffff, 0.3); sun2.position.set(-0.6, 0.5, -0.8); scene.add(sun2);
   const persp = new THREE.PerspectiveCamera(38, 1, 0.05, 500);
   const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, -200, 500);
   let cam = persp, view = 'iso', labMode = 'no', showDims = true, controls = null, eqBox = false;
@@ -5322,6 +5323,29 @@ $('eqForm').addEventListener('input', e => { const ko = e.target.dataset.eqo; if
   const k = e.target.dataset.eq; if (!k || !eqCur) return; if (e.target.type==='checkbox'){ eqCur[k] = e.target.checked; eqPrev(); return; } eqCur[k] = ['L','W','H','kg','clear'].includes(k) ? Math.max(0, Number(e.target.value) || 0) : e.target.value; eqPrev(); });
 $('eqForm').addEventListener('change', e => { const k = e.target.dataset.eq; if (k==='shape' && eqCur){ eqCur.shape = e.target.value; eqPrev(); } });
 $('eqNew').onclick = () => eqEdit({name:'', maker:'', model:'', shape:'상자', L:1000, W:1000, H:1500, kg:0, clear:500, color:'#5B6B82', color2:'#E8E6DF', note:''});
+$('eqToEl').onclick = () => {   // 설비 사양 → 건물 요소 옮기기 (2026-12-07)
+  if (!eqCur) return;
+  const nm0 = [eqCur.name, eqCur.model].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  modal(`<h3>${tr('건물 요소로 옮기기')}</h3><p class="note" style="margin-bottom:8px">${tr('크기·색·모양 편집 내용을 건물 요소 템플릿으로 만듭니다. 사내 배치에 이미 놓은 설비는 그대로 남습니다.')}</p>
+    <div class="grid2" style="max-width:520px"><label class="f" style="grid-column:1/-1">이름<input id="e2eNm" class="no-i18n" value="${esc(nm0)}"></label>
+      <label class="f">분류<select id="e2eCat">${EL_CATS.map(c => `<option${c==='기타' ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <label class="f">요소 종류<select id="e2eKind"><option>고정물</option><option>기둥</option><option>방</option></select></label>
+      <label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="e2eDel" checked style="width:auto"> 설비 사양에서는 지우기 (끄면 복사만)</label></div>
+    <div class="btns" style="margin-top:10px"><button class="btn pri" id="e2eOk" data-perm="c">옮기기</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
+  $('e2eOk').onclick = async () => {
+    const nm = $('e2eNm').value.trim(), cat = $('e2eCat').value, kind = $('e2eKind').value, del = $('e2eDel').checked;
+    if (!nm) return flash('이름을 넣으세요');
+    if ((ELS || []).some(t => t.cat===cat && normNm(t.name)===normNm(nm))) return flash('같은 분류에 같은 이름의 건물 요소가 있습니다 — 이름을 바꾸세요');
+    const pp = {kind, L:Math.round(eqCur.L) || 1000, D:Math.round(eqCur.W) || 1000, H:Math.round(eqCur.H) || 1000, color:eqCur.color || '#98A0AB'};
+    const parts = eqCur.opt && eqCur.opt.parts; if (parts && parts.list && parts.list.length) pp.parts = JSON.parse(JSON.stringify(parts));
+    const sort = Math.max(0, ...(ELS || []).map(t => Number(t.sort) || 0)) + 1;
+    const {error} = await sb.from('space_element').insert({cat, name:nm, params:pp, sort, is_default:false, created_by:USER || null, updated_by:USER || null});
+    if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
+    await loadEls(); closeModal(); if (typeof renderElBar==='function') renderElBar();
+    flash(`「${nm}」 ${tr('건물 요소로 만들었습니다')} (${cat})`);
+    if (del && eqCur.id) await $('eqDel').onclick();   // 사용처 확인 + 확인창은 기존 [삭제]와 같음
+  };
+};
 $('eqCopy').onclick = () => {   // 다른 이름으로 저장 (2026-12-05)
   if (!eqCur) return;
   modal(`<h3>다른 이름으로 저장</h3><p class="note" style="margin-bottom:8px">지금 화면의 내용(모양 편집 포함)을 새 설비로 저장합니다. 원래 설비는 바뀌지 않습니다.</p>
