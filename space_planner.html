@@ -1099,7 +1099,7 @@ const hasParts = o => !!(o && o.parts && o.parts.list && o.parts.list.length);
 // 창문·문·셔터 직접 그린 모양(2026-12-07): 벽 방향에 맞춰 세움 — len = 벽 방향 길이, dep = 벽 두께, 바닥 = 창턱
 function wallPartsGroup(f, ohMM){
   const along = f.lx >= f.wy, len = along ? f.lx : f.wy, dep = along ? f.wy : f.lx;
-  const eg = equipGroup({name:f.name, color:f.color || '#98A0AB', opt:{parts:f.parts}}, len, dep, Math.max(100, ohMM), {cin:0, cout:0});
+  const eg = equipGroup({name:f.name, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, len, dep, Math.max(100, ohMM), {cin:0, cout:0});
   if (!along) eg.rotation.y = -Math.PI/2;   // 부품 x(길이) → 세계 z, 부품 깊이 → 세계 -x
   return {eg, along, dep};
 }
@@ -2573,7 +2573,7 @@ $('detailBox').addEventListener('click', e => {
     if (a==='ftpl') return fixToTemplate(f);
     if (isRO(f)) return roMsg();
     if (a==='funshape'){ pushHist(); delete f.parts; renderAll(); renderDetail(); return; }
-    shpOpen({name:f.name || f.kind, model:'', L:f.lx, W:f.wy, H:Number(f.oh) || 1800, color:f.color || '#98A0AB', opt:{parts:f.parts}}, parts => { pushHist(); if (parts) f.parts = parts; else delete f.parts; renderAll(); renderDetail(); flash('모양을 적용했습니다 — [저장]을 누르세요'); });
+    shpOpen({name:f.name || f.kind, model:'', L:f.lx, W:f.wy, H:Number(f.oh) || 1800, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, parts => { pushHist(); if (parts) f.parts = parts; else delete f.parts; renderAll(); renderDetail(); flash('모양을 적용했습니다 — [저장]을 누르세요'); });
     return;
   }
   if (a==='signed' && sel && sel.kind==='f'){ const f = S.fixed.find(q => q.id===sel.id); if (f){ if (isRO(f)) return roMsg(); signEdit(f); } return; }
@@ -3627,7 +3627,7 @@ function emPrev3d(t){
   }
   const g = emR.grp; while (g.children.length) g.remove(g.children[0]);
   const pp = t.params || {}, M = 0.001, L = Math.max(50, Number(pp.L) || 1000), W = Math.max(50, elWall(pp.kind) ? Number(pp.T) || WALL_T : Number(pp.D) || 1000), H = Math.max(50, Number(pp.H) || 2500);
-  if (pp.parts && pp.parts.list && pp.parts.list.length) g.add(equipGroup({name:t.name, color:pp.color || '#98A0AB', opt:{parts:pp.parts}}, L, W, H, {cin:0, cout:0}, {edges:true}));
+  if (pp.parts && pp.parts.list && pp.parts.list.length) g.add(equipGroup({name:t.name, color:pp.color || '#98A0AB', tower:false, opt:{parts:pp.parts}}, L, W, H, {cin:0, cout:0}, {edges:true}));
   else { const geo = new THREE.BoxGeometry(L*M, H*M, W*M), m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:hx(pp.color || '#98A0AB'), transparent:pp.kind==='방', opacity:pp.kind==='방' ? 0.55 : 1})); m.position.set(L*M/2, H*M/2, W*M/2); g.add(m); const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x565C64})); ed.position.copy(m.position); g.add(ed); }
   const ext = Math.max(L, W)*M + 1.2, n = Math.ceil(ext / 0.6) + 2, gm = new THREE.LineBasicMaterial({color:0xC4CCD7});
   const fl = new THREE.Mesh(new THREE.PlaneGeometry(n*0.6, n*0.6), new THREE.MeshLambertMaterial({color:0xDCE1E8})); fl.rotation.x = -Math.PI/2; fl.position.set(L*M/2, -0.002, W*M/2); g.add(fl);
@@ -3653,7 +3653,7 @@ async function emSaveRow(row, isNew){
 }
 $('emForm').addEventListener('click', async e => {
   const b = e.target.closest('[data-ema]'); if (!b || !emCur) return; const a = b.dataset.ema, pp = emCur.params;
-  if (a==='shape'){ shpOpen({name:emCur.name, model:'', L:pp.L || 1000, W:elWall(pp.kind) ? (pp.T || WALL_T) : (pp.D || 1000), H:pp.H || 1000, color:pp.color || '#98A0AB', opt:{parts:pp.parts}}, parts => { if (parts) pp.parts = parts; else delete pp.parts; renderElemPane(); flash('모양을 적용했습니다 — [저장]해야 템플릿에 남습니다'); }); return; }
+  if (a==='shape'){ shpOpen({name:emCur.name, model:'', L:pp.L || 1000, W:elWall(pp.kind) ? (pp.T || WALL_T) : (pp.D || 1000), H:pp.H || 1000, color:pp.color || '#98A0AB', tower:false, opt:{parts:pp.parts}}, parts => { if (parts) pp.parts = parts; else delete pp.parts; renderElemPane(); flash('모양을 적용했습니다 — [저장]해야 템플릿에 남습니다'); }); return; }
   if (a==='unshape'){ delete pp.parts; emForm(); return; }
   if (a==='catren'){   // 추가 분류 이름 바꾸기 — 그 분류 템플릿 전체
     const old = emCur.cat, nw = (prompt(tr('새 분류 이름'), old) || '').trim(); if (!nw || nw===old) return;
@@ -4082,7 +4082,7 @@ window.V3 = (function(){
       if (f.kind==='다리') continue;
       if (f.parts && f.parts.list && f.parts.list.length && !elWall(f.kind)){   // 직접 그린 모양 (2026-12-05)
         const s = isSelF(f), hh = Number(f.oh) > 0 ? Number(f.oh) : (f.parts.H || 1800);
-        const eg = equipGroup({name:f.name, color:f.color || '#98A0AB', opt:{parts:f.parts}}, f.lx, f.wy, hh, {cin:0, cout:0}, {edges:true, fade:s ? 0.6 : 0}); eg.position.set(f.x*MM, 0, f.y*MM); world.add(eg);
+        const eg = equipGroup({name:f.name, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, f.lx, f.wy, hh, {cin:0, cout:0}, {edges:true, fade:s ? 0.6 : 0}); eg.position.set(f.x*MM, 0, f.y*MM); world.add(eg);
         eg.traverse(m => { if (m.isMesh){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } });
         if (s) addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hh*MM, f.wy*MM, mat(0xF2B705, {transparent:true, opacity:0.25}), edgeSel, null);
         anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, hh*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue;
@@ -5164,7 +5164,7 @@ function bldDraw(fit){
         else if (o.sym==='tree') treeObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
         else if (o.sym==='porch') porchObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
         else if (o.sym==='car' || o.sym==='truck') vehObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
-        else if (o.parts && o.parts.list && o.parts.list.length){ const eg = equipGroup({name:o.name, color:o.color || '#98A0AB', opt:{parts:o.parts}}, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : (o.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o.x)*M, 0, (oy + o.y)*M); g.add(eg); }
+        else if (o.parts && o.parts.list && o.parts.list.length){ const eg = equipGroup({name:o.name, color:o.color || '#98A0AB', tower:false, opt:{parts:o.parts}}, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : (o.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o.x)*M, 0, (oy + o.y)*M); g.add(eg); }
         else if (o.kind!=='창문' && o.kind!=='문' && o.kind!=='셔터' && o.kind!=='통로') box(ox + o.x, oy + o.y, 0, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : 2600, o.color ? hx(o.color) : 0x3A3D42, 0.95, 0x1E2023);
       }
       bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, 3, (oy + Wd/2)*M), t:f.bldg, id:f.id});
@@ -5181,7 +5181,7 @@ function bldDraw(fit){
         const oh = Number(o.oh) || 0;
         if (o.kind==='간판'){ signObjs(o, L, Wd).forEach(m => { m.position.x += ox*M; m.position.y += z1*M; m.position.z += oy*M; g.add(m); }); continue; }
         if (o.sym==='tree'){ treeObjs(o).forEach(m => { m.position.x += ox*M; m.position.y += z1*M; m.position.z += oy*M; g.add(m); }); continue; }
-        if (o.parts && o.parts.list && o.parts.list.length && !elWall(o.kind)){ const eg = equipGroup({name:o.name, color:o.color || '#98A0AB', opt:{parts:o.parts}}, o.lx, o.wy, oh > 0 ? oh : (o.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o.x)*M, z1*M, (oy + o.y)*M); g.add(eg); continue; }
+        if (o.parts && o.parts.list && o.parts.list.length && !elWall(o.kind)){ const eg = equipGroup({name:o.name, color:o.color || '#98A0AB', tower:false, opt:{parts:o.parts}}, o.lx, o.wy, oh > 0 ? oh : (o.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o.x)*M, z1*M, (oy + o.y)*M); g.add(eg); continue; }
         if (o.kind==='방' || o.kind==='벽'){   // 옥상 위 실(전기실 등): 불투명 + 평지붕 또는 경사지붕(rf)
           const hh = oh > 0 ? oh : Math.max(500, H - DT); box(ox + o.x, oy + o.y, z1, o.lx, o.wy, hh, o.color ? hx(o.color) : (o.kind==='벽' ? pm : 0xC9CDD3), 0.95, 0x565C64);
           if (o.kind==='방'){ box(ox + o.x - 50, oy + o.y - 50, z1 + hh, o.lx + 100, o.wy + 100, 120, 0x8B95A5, 1, 0x565C64);
@@ -5231,7 +5231,7 @@ function bldDraw(fit){
     }
     if (showIn) for (const o0 of (f.fixed || [])){
       const oh = Number(o0.oh) || 0;
-      if (o0.parts && o0.parts.list && o0.parts.list.length && !elWall(o0.kind)){ const eg = equipGroup({name:o0.name, color:o0.color || '#98A0AB', opt:{parts:o0.parts}}, o0.lx, o0.wy, oh > 0 ? oh : (o0.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o0.x)*M, (zz + SLAB)*M, (oy + o0.y)*M); g.add(eg); continue; }   // 직접 그린 모양
+      if (o0.parts && o0.parts.list && o0.parts.list.length && !elWall(o0.kind)){ const eg = equipGroup({name:o0.name, color:o0.color || '#98A0AB', tower:false, opt:{parts:o0.parts}}, o0.lx, o0.wy, oh > 0 ? oh : (o0.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o0.x)*M, (zz + SLAB)*M, (oy + o0.y)*M); g.add(eg); continue; }   // 직접 그린 모양
       // 2026-12-05: 벽에 붙은 창·문·셔터는 외벽 바깥면에 그려 [외벽 진하기]를 올려도 창 색이 그대로 보이게
       const o = elWall(o0.kind) && o0.wall ? {...o0, x:o0.x + (o0.wall==='서' ? -o0.lx : o0.wall==='동' ? o0.lx : 0), y:o0.y + (o0.wall==='북' ? -o0.wy : o0.wall==='남' ? o0.wy : 0)} : o0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.color ? hx(o.color) : 0x6B7585, 1, null);
