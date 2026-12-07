@@ -709,9 +709,11 @@ body.el-armed #svg{cursor:crosshair}
         <p class="note" style="margin-top:4px">건물 기준의 [건물 요소 추가]에서 고르는 목록입니다. 기본 템플릿도 고쳐 저장하거나 다른 이름으로 저장할 수 있습니다.</p>
       </div>
       <div class="box">
-        <div class="boxh"><h3 id="emTitle">건물 요소</h3></div>
+        <div class="boxh"><h3 id="emTitle">건물 요소</h3><span class="note" id="emMeta"></span></div>
         <div id="emForm"></div>
-        <div style="margin-top:10px"><div class="note" style="font-weight:700">미리보기 <span style="font-weight:400">— 창호는 정면, 그 밖은 평면</span></div><div id="emPrev" style="min-height:200px;border:1px solid var(--line-lt);background:#FBFCFD;display:flex;align-items:center;justify-content:center"></div></div>
+        <div id="emView" style="height:380px;margin-top:8px;border:1px solid var(--line-lt);background:#F3F5F8;position:relative;display:none"></div>
+        <p class="note" id="emViewNote" style="margin-top:4px;display:none">미리보기: 바닥 60×60 격자 · 끌기로 회전, 휠로 확대.</p>
+        <div id="emPrevWrap" style="margin-top:10px"><div class="note" style="font-weight:700">미리보기 <span style="font-weight:400">— 창호·간판은 정면</span></div><div id="emPrev" style="min-height:200px;border:1px solid var(--line-lt);background:#FBFCFD;display:flex;align-items:center;justify-content:center"></div></div>
       </div>
     </div>
   </div>
@@ -3509,14 +3511,15 @@ $('emBody').addEventListener('click', e => { const r = e.target.closest('[data-e
 $('emNew').onclick = () => { emCur = {id:null, cat:emCatSel || '기타', name:'새 요소', is_default:false, params:{kind:'고정물', L:1000, D:1000, H:1800, color:'#98A0AB'}}; renderElemPane(); };
 function emForm(){
   const t = emCur, box = $('emForm');
-  if (!t){ box.innerHTML = `<p class="note">${esc(tr('왼쪽 목록에서 템플릿을 고르거나 [+ 새 템플릿]을 누르세요'))}</p>`; $('emPrev').innerHTML = ''; $('emTitle').textContent = tr('건물 요소'); return; }
+  $('emTitle').textContent = tr('건물 요소');
+  if (!t){ box.innerHTML = `<p class="note">${esc(tr('왼쪽 목록에서 템플릿을 고르거나 [+ 새 템플릿]을 누르세요'))}</p>`; $('emPrev').innerHTML = ''; $('emMeta').textContent = ''; emPrev3d(null); return; }
   const pp = t.params, wk = elWall(pp.kind), ws = pp.ws || {}, num = (k, lab, v) => `<label class="f">${esc(tr(lab))}<input data-emk="${k}" type="number" value="${Math.round(Number(v) || 0)}"></label>`;
   const hasParts = pp.parts && pp.parts.list && pp.parts.list.length;
-  $('emTitle').textContent = `${t.name || ''}${t.id ? '' : ' (' + tr('새 템플릿') + ')'}`;
-  box.innerHTML = `<div class="grid2">
+  $('emMeta').textContent = t.id ? `${t.updated_by || t.created_by || '-'} · ${t.updated_at ? kst(t.updated_at) : '-'}` : tr('저장 전');   // 설비 사양과 같은 제목줄(2026-12-07)
+  box.innerHTML = `<div class="grid3">
     <label class="f">${esc(tr('분류'))}<span style="display:flex;gap:6px"><select data-emk="cat" style="flex:1">${catOpts(t.cat)}</select>${t.id && !EL_CATS.includes(t.cat) ? `<button class="btn sm" data-ema="catren" data-perm="u" title="이 분류의 템플릿 전체 분류 이름을 바꿉니다">${esc(tr('이름 바꾸기'))}</button>` : ''}</span></label>
     <label class="f">${esc(tr('종류'))}<select data-emk="kind">${FKINDS.map(k => `<option value="${k}"${k===pp.kind ? ' selected' : ''}>${esc(tr(k))}</option>`).join('')}</select></label>
-    <label class="f" style="grid-column:1/-1">${esc(tr('이름'))}<input data-emk="name" class="no-i18n" value="${esc(t.name || '')}"></label>
+    <label class="f">${esc(tr('이름'))}<input data-emk="name" class="no-i18n" value="${esc(t.name || '')}"></label>
     ${num('L', '가로·폭 (mm)', pp.L)}${wk ? num('H', '높이 (mm)', pp.H) + num('sill', '창턱 높이 (mm)', pp.sill) + num('T', '두께 (mm, 벽 방향 깊이)', pp.T || WALL_T) : num('D', '세로·깊이 (mm)', pp.D) + num('H', '높이 (mm, 0=천장까지)', pp.H) + (pp.kind==='간판' ? num('sill', '설치 높이 (mm, 바닥~간판 아래)', pp.sill) : '')}
     ${wk ? `<label class="f">${esc(tr('짝수 (장수)'))}<input data-emw="n" type="number" min="1" max="60" value="${Math.max(1, Math.round(Number(ws.n) || 1))}"></label>
       <label class="f">${esc(tr('열림 방식'))}<select data-emw="op">${EL_OPS.map(([v, l]) => `<option value="${v}"${v===(ws.op || 'fix') ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label>
@@ -3525,10 +3528,35 @@ function emForm(){
     <label class="f">${esc(tr('색'))}<input type="color" data-emk="color" value="${esc(pp.color || '#98A0AB')}" style="height:30px;padding:0"></label>
     ${pp.sym ? `<label class="f">${esc(tr('특수 모양'))}<input value="${esc(pp.sym)}" disabled class="no-i18n"></label>` : ''}
   </div>
-  ${!wk ? `<div class="btns" style="margin-top:8px;align-items:center"><button class="btn sm" data-ema="shape" data-perm="v">${esc(tr('모양 편집'))}</button>${hasParts ? `<button class="btn sm" data-ema="unshape" data-perm="v">${esc(tr('모양 지우기'))}</button><span class="note">◆ ${esc(tr('직접 그린 모양'))} (${pp.parts.list.length})</span>` : `<span class="note">${esc(tr('상자·원기둥·단면 등으로 직접 그려 3D에 그대로 보이게 합니다'))}</span>`}</div>` : ''}
-  <div class="btns" style="margin-top:10px"><button class="btn pri" data-ema="save" data-perm="u">${esc(tr('저장'))}</button><button class="btn" data-ema="saveas" data-perm="c">${esc(tr('다른 이름으로 저장'))}</button>${t.id ? `<button class="btn" data-ema="fav" data-perm="u">${t.fav ? '★ ' + esc(tr('즐겨찾기 빼기')) : '☆ ' + esc(tr('즐겨찾기'))}</button><button class="btn" data-ema="del" data-perm="d">${esc(tr('삭제'))}</button>` : ''}</div>
+  <div class="btns" style="margin-top:8px;align-items:center"><button class="btn pri" data-ema="save" data-perm="u">${esc(tr('저장'))}</button><button class="btn" data-ema="saveas" data-perm="c">${esc(tr('다른 이름으로 저장'))}</button>${t.id ? `<button class="btn" data-ema="del" data-perm="d">${esc(tr('삭제'))}</button>` : ''}${!wk ? `<button class="btn" data-ema="shape" data-perm="v" title="${esc(tr('상자·원기둥·단면 등으로 직접 그려 3D에 그대로 보이게 합니다'))}">${esc(tr('모양 편집기'))}</button>${hasParts ? `<button class="btn" data-ema="unshape" data-perm="v">${esc(tr('모양 지우기'))}</button>` : ''}` : ''}${t.id ? `<button class="btn" data-ema="fav" data-perm="u">${t.fav ? '★ ' + esc(tr('즐겨찾기 빼기')) : '☆ ' + esc(tr('즐겨찾기'))}</button>` : ''}${hasParts && !wk ? `<span class="note">◆ ${esc(tr('직접 그린 모양'))} (${pp.parts.list.length})</span>` : ''}</div>
   ${t.is_default ? `<p class="note" style="margin-top:4px">${esc(tr('기본 템플릿입니다. [저장]하면 기본 템플릿이 바뀌고, 원본을 두려면 [다른 이름으로 저장]을 쓰세요.'))}</p>` : ''}`;
-  $('emPrev').innerHTML = elSvg({...pp, name:t.name}, true);
+  const flat = wk || pp.kind==='간판';   // 창호·간판은 정면 그림, 그 밖은 설비 사양처럼 3D
+  $('emPrevWrap').style.display = flat ? '' : 'none'; $('emPrev').innerHTML = flat ? elSvg({...pp, name:t.name}, true) : '';
+  emPrev3d(flat ? null : t);
+}
+// 건물 요소 3D 미리보기 (2026-12-07, 설비 사양 미리보기와 같은 방식)
+let emR = null;
+function emPrev3d(t){
+  const show = !!t; $('emView').style.display = show ? '' : 'none'; $('emViewNote').style.display = show ? '' : 'none';
+  if (!show || !window.THREE) return;
+  if (!emR){
+    const box = $('emView'), r = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); r.setClearColor(0xF3F5F8); box.appendChild(r.domElement);
+    const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0xa8b0bc, 0.85)); const dl = new THREE.DirectionalLight(0xffffff, 0.5); dl.position.set(3, 5, 4); sc.add(dl);
+    const cam = new THREE.PerspectiveCamera(35, 1, 0.05, 200), grp = new THREE.Group(); sc.add(grp);
+    const ctl = new THREE.OrbitControls(cam, r.domElement); ctl.maxPolarAngle = Math.PI/2; ctl.addEventListener('change', () => r.render(sc, cam));
+    emR = {box, r, sc, cam, grp, ctl, lastId:null};
+    new ResizeObserver(() => { const w = box.clientWidth, h = box.clientHeight; if (!w || !h) return; r.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); r.render(sc, cam); }).observe(box);
+  }
+  const g = emR.grp; while (g.children.length) g.remove(g.children[0]);
+  const pp = t.params || {}, M = 0.001, L = Math.max(50, Number(pp.L) || 1000), W = Math.max(50, Number(pp.D) || 1000), H = Math.max(50, Number(pp.H) || 2500);
+  if (pp.parts && pp.parts.list && pp.parts.list.length) g.add(equipGroup({name:t.name, color:pp.color || '#98A0AB', opt:{parts:pp.parts}}, L, W, H, {cin:0, cout:0}, {edges:true}));
+  else { const geo = new THREE.BoxGeometry(L*M, H*M, W*M), m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:hx(pp.color || '#98A0AB'), transparent:pp.kind==='방', opacity:pp.kind==='방' ? 0.55 : 1})); m.position.set(L*M/2, H*M/2, W*M/2); g.add(m); const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x565C64})); ed.position.copy(m.position); g.add(ed); }
+  const ext = Math.max(L, W)*M + 1.2, n = Math.ceil(ext / 0.6) + 2, gm = new THREE.LineBasicMaterial({color:0xC4CCD7});
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(n*0.6, n*0.6), new THREE.MeshLambertMaterial({color:0xDCE1E8})); fl.rotation.x = -Math.PI/2; fl.position.set(L*M/2, -0.002, W*M/2); g.add(fl);
+  for (let i = 0; i <= n; i++){ const a = -n*0.3 + i*0.6; [[L*M/2 + a, W*M/2 - n*0.3, L*M/2 + a, W*M/2 + n*0.3], [L*M/2 - n*0.3, W*M/2 + a, L*M/2 + n*0.3, W*M/2 + a]].forEach(([x1, z1, x2, z2]) => g.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x1, 0, z1), new THREE.Vector3(x2, 0, z2)]), gm))); }
+  const R = Math.hypot(L, W, H)*M; emR.ctl.target.set(L*M/2, H*M*0.4, W*M/2);
+  if (emR.lastId !== (t.id || 'new') || emR.lastR !== R){ emR.cam.position.set(L*M/2 - R*1.1, R*0.95, W*M/2 - R*1.6); emR.lastId = t.id || 'new'; emR.lastR = R; }
+  emR.ctl.update(); requestAnimationFrame(() => { const w = emR.box.clientWidth, h = emR.box.clientHeight; if (w && h){ emR.r.setSize(w, h); emR.cam.aspect = w / h; emR.cam.updateProjectionMatrix(); } emR.r.render(emR.sc, emR.cam); });
 }
 $('emForm').addEventListener('change', e => {
   if (!emCur) return; const k = e.target.dataset.emk, w = e.target.dataset.emw, pp = emCur.params;
