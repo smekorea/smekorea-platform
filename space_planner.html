@@ -1090,6 +1090,7 @@ function elDetail(f){
 }
 let ELS = EL_DEF.slice();
 async function loadEls(){
+  EQV++;
   const {data, error} = await sb.from('space_element').select('*').order('sort').order('id');
   ELS = !error && data && data.length ? data : EL_DEF.slice(); return ELS;
 }
@@ -1200,7 +1201,7 @@ const normNm = v => String(v || '').trim().toLowerCase();
 let RACKS = [];
 const RACK_DEF = {bays:1, bw:900, d:450, h:1800, shelves:[5], bottom:100, post:40, pc:'#E8E2CF', sc:'#E8E2CF', load:150, cap:0, unit:'릴', aisle:900};
 const PALT_DEF = {L:1100, W:1100, H:150, mat:'플라스틱', color:'#2F6FD0', maxH:1500, maxKg:1000};
-async function loadRacks(){ const {data, error} = await sb.from('space_rack').select('*').order('sort').order('id'); if (!error) RACKS = data || []; return RACKS; }
+async function loadRacks(){ EQV++; const {data, error} = await sb.from('space_rack').select('*').order('sort').order('id'); if (!error) RACKS = data || []; return RACKS; }
 const rackP = r => ({...(r.kind==='파렛트' ? PALT_DEF : RACK_DEF), ...(r.params || {})});
 function rackShelves(p){ const n = Math.max(1, Number(p.bays) || 1), s = Array.isArray(p.shelves) && p.shelves.length ? p.shelves : [5]; return Array.from({length:n}, (_, i) => Math.max(1, Math.min(15, Math.round(Number(s[i] ?? s[s.length - 1]) || 1)))); }
 function rackEq(r){   // 설비처럼 쓰는 모양 정보
@@ -1244,12 +1245,19 @@ function palletParts(p, L, W, H, add){
 }
 // 사내 배치에 올린 건물 요소(it.etpl = 템플릿 id) → 설비처럼 그리기 위한 사양 (2026-12-07)
 const EL_EQ = {};
+let EQV = 0;   // 설비·랙·건물 요소 목록이 바뀔 때마다 +1 → equipOf 기억값 무효 (2026-12-07 속도)
+const EQ_MEMO = new WeakMap();
 function elAsEq(t){
   const pp = t.params || {}, k = `${t.id}|${t.updated_at || ''}`; if (EL_EQ[k]) return EL_EQ[k];
   return EL_EQ[k] = {id:'el' + t.id, name:t.name, model:'', maker:'', L:Math.max(50, Number(pp.L) || 1000), W:Math.max(50, Number(pp.D) || 1000), H:Math.max(50, Number(pp.H) || (pp.parts && pp.parts.H) || 1800), kg:0, clear:0, shape:'상자', tower:false, color:pp.color || '#98A0AB', color2:pp.color || '#98A0AB', opt:hasParts(pp) ? {parts:pp.parts} : {}, isEl:true};
 }
 function equipOf(it){
-  if (!it) return null; if (isStoreIt(it)) return rackOf(it);
+  if (!it) return null;
+  const mk = `${EQV}|${it.name}|${it.spec}|${it.etpl}|${it.note}|${it.pack}`, mm = EQ_MEMO.get(it); if (mm && mm.k===mk) return mm.v;
+  const v = equipOf0(it); EQ_MEMO.set(it, {k:mk, v}); return v;
+}
+function equipOf0(it){
+  if (isStoreIt(it)) return rackOf(it);
   if (it.etpl != null){ const t = (ELS || []).find(q => String(q.id)===String(it.etpl)) || (ELS || []).find(q => q.name===it.name); return t ? elAsEq(t) : null; } const n = normNm(it.name), s = normNm(it.spec); if (!n && !s) return null;
   if (s){ const m = EQUIP.filter(e => e.model && normNm(e.model)===s); if (m.length) return m.find(e => normNm(e.name)===n) || m[0]; }
   return EQUIP.find(e => normNm(`${e.name} ${e.model || ''}`)===n) || EQUIP.find(e => e.model && normNm(e.model)===n) || EQUIP.find(e => normNm(e.name)===n) || null;
@@ -1633,6 +1641,14 @@ function eqMat(c, op, t){
   const face = new THREE.MeshLambertMaterial({map:new THREE.CanvasTexture(cv)});
   return EQ_MAT[k] = [base, base, base, base, base, face];   // 정면(y=0) = three -z 면
 }
+// 같은 설비 모양은 한 번 만들고 복사해서 씀 (2026-12-07 속도) — 도형·재질 공유, 화면 비울 때 지우지 않음(keep)
+const EG_CACHE = new Map();
+function equipGroupC(e, L, W, H, ex, opts){
+  const pl = e.opt && e.opt.parts && e.opt.parts.list, k = [EQV, e.id || e.name, e.updated_at || '', e.color, e.color2, e.shape, e.tower, Math.round(L), Math.round(W), Math.round(H), JSON.stringify(ex || {}), opts && opts.fade || 0, opts && opts.edges ? 1 : 0, pl ? pl.length : 0].join('|');
+  let g0 = EG_CACHE.get(k);
+  if (!g0){ if (EG_CACHE.size > 400) EG_CACHE.clear(); g0 = equipGroup(e, L, W, H, ex, opts); g0.traverse(o => { if (o.geometry) o.geometry.userData.keep = true; }); EG_CACHE.set(k, g0); }
+  return g0.clone();
+}
 function equipGroup(e, L, W, H, ex, opts){
   const M = 0.001, g = new THREE.Group(), fade = opts && opts.fade, edges = opts && opts.edges;
   const fop = op => fade ? Math.min(op, fade) : op;
@@ -1954,7 +1970,8 @@ function layoutPallet(pinned){
   }
 }
 // 설비 간 필요 간격 (2026-12-03 상무님): 같은 라인 = 0(콘베어로 붙음) / 라인이 걸리면 = 라인 간 간격 / 단독끼리 = max(단독 간격, 각 작업 여유)
-const clrOf = p => { const e = equipOf(S.items[p.item]); return e ? (Number(e.clear) || 0) : 0; };
+const clrOf = p => { const it = S.items[p.item]; if (it && it.clr != null && it.clr !== '') return Number(it.clr) || 0; const e = equipOf(it); return e ? (Number(e.clear) || 0) : 0; };   // it.clr = 이 품목만 작업 여유(2026-12-07)
+const wallOkP = p => { const it = S.items[p.item]; return !!it && (it.wallOk === true || (it.wallOk === undefined && it.etpl != null)); };   // 벽에 붙여도 됨(건물 요소에서 불러온 것은 기본 켬)
 const lineKeyOf = p => { if (p.grp) return 'g:' + p.grp; const it = S.items[p.item], m = /^(.*) #\d+/.exec((it && it.note) || ''); return m ? 'n:' + m[1] : null; };
 const lineGap = () => { const v = Number(S.space.site.line); return Number.isFinite(v) && S.space.site.line !== '' ? v : SITE_DEF.line; };
 const inLineGap = () => { const v = Number(S.space.site.inLine); return Number.isFinite(v) && S.space.site.inLine !== '' && v >= 0 ? v : SITE_DEF.inLine; };
@@ -2057,7 +2074,7 @@ function resolve(){
       const mateD = mates.length ? Math.min(...mates.map(q => rectDist(p, q))) : 0;
       if (near.length){ const q = near.sort((a, b) => rectDist(p, a) - rectDist(p, b))[0], ln = lineKeyOf(p) || lineKeyOf(q); p.bad = `${ln ? '라인 간격 부족' : '간격 부족'} (${fmt(rectDist(p, q))} / ${fmt(gapPair(p, q))} mm)`; }
       else if (mates.length && mateD > inLineGap() + 0.5) p.bad = `라인 안 간격 초과 (${fmt(Math.round(mateD))} / ${fmt(inLineGap())} mm 이내)`;
-      else if (!isStoreP(p) && Math.min(p.x, p.y, L - (p.x + p.lx), W - (p.y + p.wy)) < Wc - 0.5) p.bad = `벽 간격 부족 (${fmt(Wc)} mm 미만)`;
+      else if (!isStoreP(p) && !wallOkP(p) && Math.min(p.x, p.y, L - (p.x + p.lx), W - (p.y + p.wy)) < Wc - 0.5) p.bad = `벽 간격 부족 (${fmt(Wc)} mm 미만)`;
       else { const az = rackAisle(p); if (az && (az.x < -0.5 || az.y < -0.5 || az.x + az.lx > L + 0.5 || az.y + az.wy > W + 0.5 || ps.some(q => q !== p && q.placed !== false && ov(az, q)) || BLK().some(f => ov(az, f)))) p.bad = `랙 앞 통로 부족 (${fmt(az.A)} mm 필요)`; }
     }
   }
@@ -2519,7 +2536,9 @@ function renderDetail(){
   </div>`;
   if (MODE()==='site'){
     const eq = equipOf(it);
-    html += eq ? `<dl class="pinfo" style="background:#F6F8FB;border-color:var(--line-lt)"><dt>설비 사양</dt><dd><span class="no-i18n">${esc(eq.name)}</span> 연결됨</dd><dt>모양</dt><dd>${esc(tr(eq.shape || '상자'))} · ${fmt(eq.L)}×${fmt(eq.W)}×H${fmt(eq.H)}</dd><dt>작업 여유</dt><dd>${fmt(eq.clear || 0)} mm</dd></dl>`
+    html += eq ? `<dl class="pinfo" style="background:#F6F8FB;border-color:var(--line-lt)"><dt>설비 사양</dt><dd><span class="no-i18n">${esc(eq.name)}</span> 연결됨</dd><dt>모양</dt><dd>${esc(tr(eq.shape || '상자'))} · ${fmt(eq.L)}×${fmt(eq.W)}×H${fmt(eq.H)}</dd><dt>작업 여유</dt><dd>${fmt(eq.clear || 0)} mm</dd></dl>
+      <div class="grid2" style="margin-top:4px"><label class="f" title="비워 두면 설비 사양 값을 씁니다">작업 여유 (이 품목만, mm)<input data-sk="clr" type="number" min="0" placeholder="${fmt(eq.clear || 0)}" value="${it.clr != null && it.clr !== '' ? Number(it.clr) : ''}"></label>
+        <label class="f" style="flex-direction:row;align-items:center;gap:6px;padding-top:18px" title="벽 간격 판정에서 뺍니다 — 에어컨처럼 벽에 붙이는 것"><input type="checkbox" data-sk="wallOk" style="width:auto"${it.wallOk === true || (it.wallOk === undefined && it.etpl != null) ? ' checked' : ''}> 벽에 붙여도 됨</label></div>`
       : `<dl class="pinfo" style="background:#FFF7E0;border-color:#E9C46A"><dt>설비 사양</dt><dd>미등록 — 상자로 표시합니다</dd></dl><div class="btns" style="margin-top:4px"><button class="btn sm" data-act="toeq" data-perm="c">설비 사양에 등록</button></div>`;
   }
   if (MODE()==='pallet'){
@@ -2572,6 +2591,11 @@ $('detailBox').addEventListener('change', e => {
     renderAll(); return;
   }
   if (ik){ const i = selItem(); if (i == null) return; updateItem(i, ik, e.target.value); }
+  const sk = e.target.dataset.sk;   // 품목별 작업 여유·벽 붙임 (2026-12-07)
+  if (sk){ const i = selItem(); if (i == null) return; const it = S.items[i]; pushHist();
+    if (sk==='clr'){ const v = String(e.target.value).trim(); if (v==='') delete it.clr; else it.clr = Math.max(0, Number(v) || 0); }
+    if (sk==='wallOk') it.wallOk = e.target.checked;
+    renderAll(); renderDetail(); }
 });
 function updateItem(i, key, val){
   const it = S.items[i];
@@ -4009,7 +4033,7 @@ window.V3 = (function(){
 
   function build(){
     pending = false;
-    while (world.children.length){ const o = world.children.pop(); o.traverse(q => { if (q.geometry && !q.isSprite) q.geometry.dispose(); }); }
+    while (world.children.length){ const o = world.children.pop(); o.traverse(q => { if (q.geometry && !q.isSprite && !q.geometry.userData.keep) q.geometry.dispose(); }); }
     pickable.length = 0; anchors.length = 0; marks.length = 0;
     const L = S.space.L*MM, W = S.space.W*MM, H = S.space.H*MM;
     trayDepth = trayLayout();
@@ -4140,7 +4164,7 @@ window.V3 = (function(){
         // 회전: p.r(시계 방향 90° 횟수). 예전 저장 건은 가로·세로가 바뀌었으면 90°로 봄
         const k = p.r != null ? ((p.r % 4) + 4) % 4 : (Math.abs(p.lx - it.L) > 1 && Math.abs(p.lx - it.W) <= 1 ? 3 : 0);
         const Lr = k % 2 ? p.wy : p.lx, Wr = k % 2 ? p.lx : p.wy, th = -k*Math.PI/2, cs = Math.round(Math.cos(th)), sn = Math.round(Math.sin(th));
-        const eg = equipGroup({...eq, color:it.color || eq.color}, Lr, Wr, it.H, itemConv(it), {fade:tray ? 0.8 : 0});
+        const eg = equipGroupC({...eq, color:it.color || eq.color}, Lr, Wr, it.H, itemConv(it), {fade:tray ? 0.8 : 0});
         const cxs = [[0, 0], [Lr, 0], [0, Wr], [Lr, Wr]].map(([a, b]) => [a*cs + b*sn, -a*sn + b*cs]);
         eg.rotation.y = th; eg.position.set((x - Math.min(...cxs.map(c => c[0])))*MM, z*MM, (y - Math.min(...cxs.map(c => c[1])))*MM);
         eg.traverse(o => { if (o.isMesh){ o.userData = {kind:'p', id:p.id}; pickable.push(o); } });
@@ -4476,7 +4500,7 @@ let APP = 'review', curFloor = null, FLOORS = [], reviewKeep = null;
 const flName = r => r ? `${r.bldg} ${r.floor}F` : '';
 const stCls = st => st==='확정' ? 's3' : st==='실측' ? 's2' : 's1';
 async function loadFloors(){ const {data} = await sb.from('space_floor').select('*').order('bldg').order('floor'); FLOORS = data || []; return FLOORS; }
-async function loadEquip(){ const {data} = await sb.from('space_equip').select('*').order('sort').order('name'); EQUIP = (data || []).map(r => ({...r, L:r.L ?? r.l, W:r.W ?? r.w, H:r.H ?? r.h})); return EQUIP; }
+async function loadEquip(){ EQV++; const {data} = await sb.from('space_equip').select('*').order('sort').order('name'); EQUIP = (data || []).map(r => ({...r, L:r.L ?? r.l, W:r.W ?? r.w, H:r.H ?? r.h})); return EQUIP; }
 let containerKeep = null, baseSub = 'floor';
 const BASE_APPS = ['floor', 'equip', 'line', 'rack', 'elem'];
 function setAppClass(a){
@@ -5199,7 +5223,7 @@ function bldDraw(fit){
         if (e && !q.pals){   // 2026-12-05: 설비·랙은 층 3D와 같은 실제 모양으로 (회전 반영)
           const k = q.r != null ? ((q.r % 4) + 4) % 4 : (Math.abs(q.lx - it.L) > 1 && Math.abs(q.lx - it.W) <= 1 ? 3 : 0);
           const Lr = k % 2 ? q.wy : q.lx, Wr = k % 2 ? q.lx : q.wy, th = -k*Math.PI/2, cs = Math.round(Math.cos(th)), sn = Math.round(Math.sin(th));
-          const eg = equipGroup({...e, color:it.color || e.color}, Lr, Wr, Math.max(50, Math.min(H - SLAB, it.H || q.h || 1000)), itemConv(it));
+          const eg = equipGroupC({...e, color:it.color || e.color}, Lr, Wr, Math.max(50, Math.min(H - SLAB, it.H || q.h || 1000)), itemConv(it));
           const cxs = [[0, 0], [Lr, 0], [0, Wr], [Lr, Wr]].map(([a, b]) => [a*cs + b*sn, -a*sn + b*cs]);
           eg.rotation.y = th; eg.position.set((ox + q.x - Math.min(...cxs.map(c => c[0])))*M, (zz + SLAB + (q.z || 0))*M, (oy + q.y - Math.min(...cxs.map(c => c[1])))*M); g.add(eg);
         } else box(ox + q.x, oy + q.y, zz + SLAB + (q.z || 0), q.lx, q.wy, Math.max(50, Math.min(H - SLAB, q.h || it.H || 1000)), col, 0.92, 0x2A2E34);
