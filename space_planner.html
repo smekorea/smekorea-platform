@@ -609,7 +609,9 @@ body.el-armed #svg{cursor:crosshair}
           <h3>플래너 리스트</h3>
           <div class="btns">
             <button class="btn sm" id="bAddRow" data-perm="v">+ 행 추가</button>
-            <button class="btn sm pri" id="bEqAdd" data-perm="v" style="display:none">설비·라인 불러오기</button><button class="btn sm" id="bRkAdd" data-perm="v" style="display:none">랙·파렛트 불러오기</button>
+            <div class="dd" id="ddLoad" style="display:none"><button class="btn sm pri" data-dd="ddLoad" data-perm="v" title="설비·라인 / 랙·파렛트 / 건물 요소(에어컨 등)를 대기열에 올립니다">불러오기 ▾</button>
+              <div class="ddm"><button class="btn" data-ddgo="bEqAdd" data-perm="v">설비·라인</button><button class="btn" data-ddgo="bRkAdd" data-perm="v">랙·파렛트</button><button class="btn" data-ddgo="bElaAdd" data-perm="v">건물 요소 (에어컨 등)</button></div></div>
+            <button class="btn sm" id="bEqAdd" data-perm="v" style="display:none">설비·라인 불러오기</button><button class="btn sm" id="bRkAdd" data-perm="v" style="display:none">랙·파렛트 불러오기</button><button class="btn sm" id="bElaAdd" data-perm="v" style="display:none">건물 요소 불러오기</button>
             <div class="dd cont-only" id="ddXls"><button class="btn sm" data-dd="ddXls" data-perm="v">엑셀 올리기 ▾</button>
               <div class="ddm"><button class="btn" data-ddgo="bXlsUp" data-perm="v">파일 올리기 (.xlsx·.csv)</button><button class="btn" data-ddgo="bPaste" data-perm="v">복사해서 붙여넣기</button></div></div>
             <button class="btn sm cont-hide" id="bPaste" data-perm="v">엑셀 붙여넣기</button>
@@ -1240,8 +1242,15 @@ function palletParts(p, L, W, H, add){
   const nb = 7, bwd = Math.min(100, L / (nb*1.6)); for (let i = 0; i < nb; i++) add(i * (L - bwd) / (nb - 1), 0, H - deck, bwd, W, deck, c);
   [0, (W - 100)/2, W - 100].forEach(y => { [0, (L - 100)/2, L - 100].forEach(x => add(x, y, deck, 100, 100, blk, dk)); add(0, y, 0, L, 100, deck, c); });
 }
+// 사내 배치에 올린 건물 요소(it.etpl = 템플릿 id) → 설비처럼 그리기 위한 사양 (2026-12-07)
+const EL_EQ = {};
+function elAsEq(t){
+  const pp = t.params || {}, k = `${t.id}|${t.updated_at || ''}`; if (EL_EQ[k]) return EL_EQ[k];
+  return EL_EQ[k] = {id:'el' + t.id, name:t.name, model:'', maker:'', L:Math.max(50, Number(pp.L) || 1000), W:Math.max(50, Number(pp.D) || 1000), H:Math.max(50, Number(pp.H) || (pp.parts && pp.parts.H) || 1800), kg:0, clear:0, shape:'상자', tower:false, color:pp.color || '#98A0AB', color2:pp.color || '#98A0AB', opt:hasParts(pp) ? {parts:pp.parts} : {}, isEl:true};
+}
 function equipOf(it){
-  if (!it) return null; if (isStoreIt(it)) return rackOf(it); const n = normNm(it.name), s = normNm(it.spec); if (!n && !s) return null;
+  if (!it) return null; if (isStoreIt(it)) return rackOf(it);
+  if (it.etpl != null){ const t = (ELS || []).find(q => String(q.id)===String(it.etpl)) || (ELS || []).find(q => q.name===it.name); return t ? elAsEq(t) : null; } const n = normNm(it.name), s = normNm(it.spec); if (!n && !s) return null;
   if (s){ const m = EQUIP.filter(e => e.model && normNm(e.model)===s); if (m.length) return m.find(e => normNm(e.name)===n) || m[0]; }
   return EQUIP.find(e => normNm(`${e.name} ${e.model || ''}`)===n) || EQUIP.find(e => e.model && normNm(e.model)===n) || EQUIP.find(e => normNm(e.name)===n) || null;
 }
@@ -2618,7 +2627,7 @@ function renderSpace(){
   document.querySelectorAll('#modeSeg .btn').forEach(b => b.classList.toggle('on', b.dataset.mode===sp.mode));
   $('palSet').style.display = sp.mode==='pallet' ? '' : 'none';
   $('siteSet').style.display = sp.mode==='site' ? '' : 'none';
-  $('bEqAdd').style.display = sp.mode==='site' ? '' : 'none'; $('bRkAdd').style.display = sp.mode==='site' ? '' : 'none';
+  $('ddLoad').style.display = sp.mode==='site' ? '' : 'none';   // 2026-12-07: 불러오기 ▾ 하나로(설비·라인 / 랙·파렛트 / 건물 요소)
   document.querySelectorAll('[data-pal]').forEach(el => { el.value = sp.pal[el.dataset.pal]; });
   document.querySelectorAll('[data-site]').forEach(el => { el.value = sp.site[el.dataset.site]; });
 }
@@ -5980,6 +5989,33 @@ $('bRkAdd').onclick = rkaOpen;
 $('modalBox').addEventListener('change', e => { if (e.target.id==='rkaKind') rkaFill(); if (e.target.id==='rkaId') rkaInfo(); });
 $('modalBox').addEventListener('click', e => { if (e.target.id==='bRkaAdd') rkaAdd(); });
 loadRacks().then(() => { if (S && S.items && S.items.some(isStoreIt)) renderAll(); }).catch(() => {});   // 사내 배치의 랙·파렛트 모양용
+// 사내 배치: 건물 요소 불러오기 (2026-12-07) — 에어컨·고정물 등 템플릿을 이 배치 건 대기열에(건물 기준은 그대로), 창호는 제외
+loadEls().then(() => { if (S && S.items && S.items.some(it => it.etpl != null)) renderAll(); }).catch(() => {});
+const elaList = () => (ELS || []).filter(t => !elWall((t.params || {}).kind) && (t.params || {}).kind!=='간판' && !(t.params || {}).sym);
+async function elaOpen(){
+  await loadEls(); const L0 = elaList(); if (!L0.length){ flash('기준정보 ▸ 건물 요소에 올릴 수 있는 템플릿이 없습니다'); return; }
+  const cats = elCats().filter(c => L0.some(t => t.cat===c)), c0 = cats.includes('에어컨') ? '에어컨' : cats[0];
+  modal(`<h3>${tr('건물 요소 불러오기')}</h3><p class="note" style="margin-bottom:8px">${tr('이 배치 건의 대기열에 올립니다(건물 기준은 바뀌지 않음). 계속 있는 시설은 건물 기준 [건물 요소 추가]로 넣으세요. 창문·문·셔터는 건물 기준에서만 넣습니다.')}</p>
+    <div style="display:grid;grid-template-columns:90px 1fr;gap:8px;align-items:center;max-width:560px">
+      <span>분류</span><select id="elaCat">${cats.map(c => `<option${c===c0 ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <span>이름</span><select id="elaId" class="no-i18n"></select>
+      <span>수량</span><input id="elaQty" type="number" min="1" value="1" style="width:90px">
+    </div><div class="note no-i18n" id="elaInfo" style="margin-top:8px"></div>
+    <div class="btns" style="margin-top:10px"><button class="btn pri" id="bElaOk" data-perm="v">추가</button><button class="btn" data-close data-perm="v">닫기</button><span class="note" id="elaMsg"></span></div>`);
+  elaFill();
+}
+function elaFill(){ const c = $('elaCat').value; $('elaId').innerHTML = elaList().filter(t => t.cat===c).map(t => { const pp = t.params || {}; return `<option value="${esc(t.id)}">${esc(t.name)} · ${fmt(pp.L)}×${fmt(pp.D)}×H${fmt(pp.H)}</option>`; }).join(''); elaInfo(); }
+function elaInfo(){ const t = elaList().find(q => String(q.id)===$('elaId').value); $('elaInfo').textContent = t ? `${tr((t.params || {}).kind || '')}${hasParts(t.params) ? ' · ◆ ' + tr('직접 그린 모양') : ''}` : ''; }
+function elaAdd(){
+  const t = elaList().find(q => String(q.id)===$('elaId').value); if (!t) return; const pp = t.params || {}, e = elAsEq(t), q = Math.max(1, Math.round(Number($('elaQty').value) || 1));
+  S.items.push(Object.assign(toItem([t.name, '', '완제품', e.L, e.W, e.H, q, 1, 0, 1, 'N', 'Y', '', '']), {etpl:t.id}));
+  pushHist(); if (MANUAL()) buildPieces(true); else { buildPieces(); autoLayout(); } dirtyItems = false; sortKey = null; lSortKey = null; sel = null;
+  renderHead(); renderTable(); renderListHead(); renderAll();
+  $('elaMsg').textContent = `${t.name} ${q}${tr('개 추가')}`; flash(`${t.name} ${q}${tr('개를 대기열에 추가했습니다')}`);
+}
+$('bElaAdd').onclick = elaOpen;
+$('modalBox').addEventListener('change', e => { if (e.target.id==='elaCat') elaFill(); if (e.target.id==='elaId') elaInfo(); });
+$('modalBox').addEventListener('click', e => { if (e.target.id==='bElaOk') elaAdd(); });
 /* ---------- 색 고르기 창 (2026-12-03 상무님: 엑셀처럼) ----------
    화면의 모든 색 칸(input type=color)을 누르면 테마 색(10색 × 밝기 6단) · 표준 색 · 최근에 사용한 색 · 다른 색… 창이 열림.
    고르면 칸 값을 바꾸고 input·change 이벤트를 보내 기존 처리 그대로 동작 */
