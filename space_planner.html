@@ -972,6 +972,17 @@ const glassN = (f, len) => f && f.ws ? Math.max(1, Number(f.ws.n) || 1) : Math.m
 const GLASS_C2 = '#F2FAFF';
 // 기본 템플릿 — DB(space_element)가 비었거나 못 읽을 때도 씀. 치수 mm: L 가로(폭), D 깊이(창호는 벽 두께), H 높이(0=천장까지), sill 창턱
 const EL_CATS = ['창문','문','자동문','셔터·대형문','계단·승강','기둥·벽체','간판','기타','마당','옥상'];
+// 분류 직접 추가 (2026-12-07): 기본 분류 + 템플릿에 쓰인 추가 분류(가나다) — 쓰는 템플릿이 없으면 자동으로 사라짐
+const elCats = () => [...EL_CATS, ...[...new Set((typeof ELS !== 'undefined' ? ELS : []).map(t => t.cat).filter(c => c && !EL_CATS.includes(c) && c!=='내 템플릿'))].sort((a, b) => a.localeCompare(b, 'ko'))];
+const catOpts = sel => { const L = elCats(); if (sel && !L.includes(sel)) L.push(sel); return L.map(c => `<option${c===sel ? ' selected' : ''}>${esc(c)}</option>`).join('') + `<option value="__new">${esc(tr('+ 새 분류…'))}</option>`; };
+document.addEventListener('focusin', e => { if (e.target.matches && e.target.matches('select')) e.target.dataset.prev = e.target.value; }, true);
+document.addEventListener('change', e => {   // 「+ 새 분류…」 고르면 이름 입력 → 바로 선택 (다른 change 처리보다 먼저)
+  const sl = e.target; if (!sl.matches || !sl.matches('select') || sl.value!=='__new') return;
+  const nm = (prompt(tr('새 분류 이름을 넣으세요 (예: 에어컨)')) || '').trim();
+  if (!nm || nm==='내 템플릿' || nm==='__new'){ sl.value = sl.dataset.prev && sl.dataset.prev!=='__new' ? sl.dataset.prev : (sl.options[0] && sl.options[0].value); if (!nm) e.stopImmediatePropagation(); return; }
+  if (![...sl.options].some(o => o.value===nm)){ const o = document.createElement('option'); o.textContent = nm; o.value = nm; o.className = 'no-i18n'; sl.insertBefore(o, sl.querySelector('option[value="__new"]')); }
+  sl.value = nm; sl.dataset.prev = nm;
+}, true);
 const EL_DEF = (() => {
   const W = (n, op, glass, dir) => ({n, op, glass:glass !== false, dir:dir || 'h'});
   const R = [];
@@ -3010,7 +3021,7 @@ function elForm(){
 function elRender(){
   const tf = $('modalBox').style.transform;
   modal(`<h3 class="eldrag" title="끌어서 창을 옮길 수 있습니다">${esc(tr(elRepl ? '모양 바꾸기' : '건물 요소 추가'))}${elRepl ? ' <span class="note" style="font-weight:400">— 고른 모양을 선택한 요소에 적용(위치·벽은 그대로)</span>' : ''} <span class="note" style="font-weight:400">— 제목줄을 끌면 창이 움직입니다</span><button class="btn sm" data-close data-perm="v" style="float:right">닫기</button></h3>
-    <div class="elp"><div class="elcats">${EL_CATS.concat('내 템플릿').map(c => `<button class="btn sm${c===elCat?' on':''}" data-elc="${esc(c)}" data-perm="v">${esc(c)}</button>`).join('')}</div>
+    <div class="elp"><div class="elcats">${elCats().concat('내 템플릿').map(c => `<button class="btn sm${c===elCat?' on':''}" data-elc="${esc(c)}" data-perm="v">${esc(c)}</button>`).join('')}</div>
     <div class="elcards" id="elCards">${elCards()}</div><div class="eledit" id="elEdit">${elForm()}</div></div>`);
   $('modalBox').classList.add('elw'); $('modalBox').style.transform = tf;
 }
@@ -3483,7 +3494,7 @@ let emCur = null, emSort = {k:'sort', asc:true}, emCatSel = '';
 const EMCOLS = [{k:'cat', h:'분류', w:90}, {k:'name', h:'이름', w:220}, {k:'kind', h:'종류', w:60}, {k:'L', h:'가로', w:62}, {k:'D', h:'깊이·높이', w:70}, {k:'def', h:'구분', w:70}, {k:'fav', h:'★', w:34}];
 const emVal = (t, k) => { const pp = t.params || {}; return k==='kind' ? pp.kind || '' : k==='L' ? Number(pp.L) || 0 : k==='D' ? Number(elWall(pp.kind) ? pp.H : pp.D) || 0 : k==='def' ? (t.is_default ? 0 : 1) : k==='fav' ? (t.fav ? 1 : 0) : t[k] ?? ''; };
 function renderElemPane(){
-  const cats = [...new Set([...EL_CATS, ...ELS.map(t => t.cat)])];
+  const cats = elCats();
   $('emCat').innerHTML = `<option value="">${esc(tr('전체 분류'))}</option>` + cats.map(c => `<option${c===emCatSel ? ' selected' : ''}>${esc(c)}</option>`).join('');
   $('emHead').innerHTML = EMCOLS.map(c => `<th class="sortable" data-ems="${c.k}">${esc(tr(c.h))}${emSort.k===c.k ? `<span class="sort-icon">${emSort.asc ? '↑' : '↓'}</span>` : ''}</th>`).join('');
   let rows = ELS.filter(t => !emCatSel || t.cat===emCatSel);
@@ -3503,7 +3514,7 @@ function emForm(){
   const hasParts = pp.parts && pp.parts.list && pp.parts.list.length;
   $('emTitle').textContent = `${t.name || ''}${t.id ? '' : ' (' + tr('새 템플릿') + ')'}`;
   box.innerHTML = `<div class="grid2">
-    <label class="f">${esc(tr('분류'))}<select data-emk="cat">${[...new Set([...EL_CATS, t.cat])].map(c => `<option${c===t.cat ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+    <label class="f">${esc(tr('분류'))}<span style="display:flex;gap:6px"><select data-emk="cat" style="flex:1">${catOpts(t.cat)}</select>${t.id && !EL_CATS.includes(t.cat) ? `<button class="btn sm" data-ema="catren" data-perm="u" title="이 분류의 템플릿 전체 분류 이름을 바꿉니다">${esc(tr('이름 바꾸기'))}</button>` : ''}</span></label>
     <label class="f">${esc(tr('종류'))}<select data-emk="kind">${FKINDS.map(k => `<option value="${k}"${k===pp.kind ? ' selected' : ''}>${esc(tr(k))}</option>`).join('')}</select></label>
     <label class="f" style="grid-column:1/-1">${esc(tr('이름'))}<input data-emk="name" class="no-i18n" value="${esc(t.name || '')}"></label>
     ${num('L', '가로·폭 (mm)', pp.L)}${wk ? num('H', '높이 (mm)', pp.H) + num('sill', '창턱 높이 (mm)', pp.sill) + num('T', '두께 (mm, 벽 방향 깊이)', pp.T || WALL_T) : num('D', '세로·깊이 (mm)', pp.D) + num('H', '높이 (mm, 0=천장까지)', pp.H) + (pp.kind==='간판' ? num('sill', '설치 높이 (mm, 바닥~간판 아래)', pp.sill) : '')}
@@ -3538,6 +3549,12 @@ $('emForm').addEventListener('click', async e => {
   const b = e.target.closest('[data-ema]'); if (!b || !emCur) return; const a = b.dataset.ema, pp = emCur.params;
   if (a==='shape'){ shpOpen({name:emCur.name, model:'', L:pp.L || 1000, W:pp.D || 1000, H:pp.H || 1000, color:pp.color || '#98A0AB', opt:{parts:pp.parts}}, parts => { if (parts) pp.parts = parts; else delete pp.parts; renderElemPane(); flash('모양을 적용했습니다 — [저장]해야 템플릿에 남습니다'); }); return; }
   if (a==='unshape'){ delete pp.parts; emForm(); return; }
+  if (a==='catren'){   // 추가 분류 이름 바꾸기 — 그 분류 템플릿 전체
+    const old = emCur.cat, nw = (prompt(tr('새 분류 이름'), old) || '').trim(); if (!nw || nw===old) return;
+    if (EL_CATS.includes(nw) && !confirm(`「${nw}」 ${tr('기본 분류로 합칩니다. 진행할까요?')}`)) return;
+    const {error} = await sb.from('space_element').update({cat:nw, updated_by:USER || null, updated_at:new Date().toISOString()}).eq('cat', old);
+    if (error){ alert('저장하지 못했습니다.\n' + error.message); return; }
+    await loadEls(); emCur.cat = nw; if (emCatSel===old) emCatSel = nw; renderElemPane(); renderElBar(); flash(`${tr('분류 이름을 바꿨습니다')}: ${old} → ${nw}`); return; }
   if (a==='save'){ if (!emCur.name){ flash('이름을 넣으세요'); return; } if (emCur.is_default && !confirm('기본 템플릿을 고칩니다. 저장할까요?')) return; if (await emSaveRow(emCur, !emCur.id)) flash('저장했습니다'); return; }
   if (a==='saveas'){
     modal(`<h3>다른 이름으로 저장</h3><label class="f">이름<input id="emsaNm" class="no-i18n" value="${esc(emCur.name || '')}"></label><div class="btns" style="margin-top:10px"><button class="btn pri" id="emsaOk" data-perm="c">저장</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
@@ -3556,7 +3573,7 @@ function fixToParams(f){
 }
 function fixToTemplate(f){
   modal(`<h3>템플릿으로 저장</h3><p class="note" style="margin-bottom:8px">이 요소의 크기·모양·색을 [건물 요소 추가] 목록에 저장합니다.</p>
-    <div class="grid2"><label class="f">분류<select id="ftCat">${EL_CATS.map(c => `<option${c===(elWall(f.kind) ? (f.kind==='창문' ? '창문' : '문') : f.kind==='간판' ? '간판' : '기타') ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label><label class="f">이름<input id="ftNm" class="no-i18n" value="${esc(f.name || f.kind)}"></label></div>
+    <div class="grid2"><label class="f">분류<select id="ftCat">${catOpts(elWall(f.kind) ? (f.kind==='창문' ? '창문' : '문') : f.kind==='간판' ? '간판' : '기타')}</select></label><label class="f">이름<input id="ftNm" class="no-i18n" value="${esc(f.name || f.kind)}"></label></div>
     <div class="btns" style="margin-top:10px"><button class="btn pri" id="ftOk" data-perm="c">저장</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
   $('ftOk').onclick = async () => { const nm = $('ftNm').value.trim(), cat = $('ftCat').value; if (!nm){ flash('이름을 넣으세요'); return; }
     const {error} = await sb.from('space_element').insert({cat, name:nm, params:fixToParams(f), sort:900, is_default:false, created_by:USER || null, updated_by:USER || null, updated_at:new Date().toISOString()});
@@ -5325,10 +5342,10 @@ $('eqForm').addEventListener('change', e => { const k = e.target.dataset.eq; if 
 $('eqNew').onclick = () => eqEdit({name:'', maker:'', model:'', shape:'상자', L:1000, W:1000, H:1500, kg:0, clear:500, color:'#5B6B82', color2:'#E8E6DF', note:''});
 $('eqToEl').onclick = () => {   // 설비 사양 → 건물 요소 옮기기 (2026-12-07)
   if (!eqCur) return;
-  const nm0 = [eqCur.name, eqCur.model].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+  const nm0 = (eqCur.model && !String(eqCur.name || '').includes(eqCur.model) ? `${eqCur.name} ${eqCur.model}` : String(eqCur.name || '')).replace(/\s+/g, ' ').trim();   // 설비명에 모델이 이미 있으면 다시 안 붙임
   modal(`<h3>${tr('건물 요소로 옮기기')}</h3><p class="note" style="margin-bottom:8px">${tr('크기·색·모양 편집 내용을 건물 요소 템플릿으로 만듭니다. 사내 배치에 이미 놓은 설비는 그대로 남습니다.')}</p>
     <div class="grid2" style="max-width:520px"><label class="f" style="grid-column:1/-1">이름<input id="e2eNm" class="no-i18n" value="${esc(nm0)}"></label>
-      <label class="f">분류<select id="e2eCat">${EL_CATS.map(c => `<option${c==='기타' ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <label class="f">분류<select id="e2eCat">${catOpts('기타')}</select></label>
       <label class="f">요소 종류<select id="e2eKind"><option>고정물</option><option>기둥</option><option>방</option></select></label>
       <label class="f" style="grid-column:1/-1;flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="e2eDel" checked style="width:auto"> 설비 사양에서는 지우기 (끄면 복사만)</label></div>
     <div class="btns" style="margin-top:10px"><button class="btn pri" id="e2eOk" data-perm="c">옮기기</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
