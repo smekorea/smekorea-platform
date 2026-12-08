@@ -5072,7 +5072,7 @@ function bldInit(){
   box.addEventListener('click', e => { const l = e.target.closest('[data-blf]'); if (l) bldGoFloor(l.dataset.blf); });
 }
 function bldRender(){
-  if (!bldR) return; const {r, sc, cam, box} = bldR; r.render(sc, cam);
+  if (!bldR) return; const {r, sc, cam, box} = bldR; bldWallShade(cam); r.render(sc, cam);
   box.querySelectorAll('.lb').forEach(e => e.remove());
   const w = box.clientWidth, h = box.clientHeight;
   for (const L of ($('bldNoLbl') && $('bldNoLbl').checked ? [] : bldR.labels)){ const v = L.p.clone().project(cam); if (v.z > 1 || Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) continue;
@@ -5330,9 +5330,35 @@ document.addEventListener('input', e => {
   signEdRender(k2!=='s');
 });
 document.addEventListener('change', e => { if (signEd && e.target.dataset && (e.target.dataset.sgk==='c' || e.target.dataset.sgk==='src' || e.target.dataset.sgk==='font' || e.target.dataset.sgk==='vert' || e.target.id==='sgBg' || e.target.id==='sgBgOn')){ const k2 = e.target.dataset.sgk, it = signEd.sg.items[signEd.sel]; if (e.target.id==='sgBg' || e.target.id==='sgBgOn') signEd.sg.bg = $('sgBgOn').checked ? $('sgBg').value : ''; else if (it){ if (k2==='vert') it.vert = e.target.checked; else it[k2] = e.target.value; } signEdRender(); } });
+/* 이 층만 보기(5S 포함) = 사내 배치 3D와 같은 모양 (2026-12-09): 바닥색·격자, 옅은 반투명 외벽 + 진한 파랑 모서리, 카메라 쪽 벽은 더 옅게 */
+const BLD_WALL_OP = {low:[0.1, 0.03], mid:[0.3, 0.07], high:[0.55, 0.12]};
+function bldV3Floor(g, ox, oy, zz, L, Wd, SLAB, sp){
+  const M = 0.001, tile = sp.tile >= 100 ? sp.tile : 0, fc = sp.floorC ? hx(sp.floorC) : (tile ? 0xC4CCD7 : 0xA9B3C1);
+  const geo = new THREE.BoxGeometry(L*M, SLAB*M, Wd*M), m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({color:fc})); m.position.set((ox + L/2)*M, (zz + SLAB/2)*M, (oy + Wd/2)*M); g.add(m);
+  const gs = tile || 1000, gC = sp.gridC ? hx(sp.gridC) : null, gO = sp.gridOp != null ? Number(sp.gridOp) : 1; if (gO <= 0.01) return;
+  const zt = (zz + SLAB + 2)*M, grp = {};
+  const put = (n, a) => { const c = gC != null ? gC : (tile && n % 5 ? 0xAFB8C5 : 0x8B95A5), o = gC != null && tile && n % 5 ? gO * 0.55 : gO, k = c + '|' + o; (grp[k] = grp[k] || {c, o, p:[]}).p.push(...a); };
+  for (let x = gs, n = 1; x < L - 10; x += gs, n++) put(n, [(ox + x)*M, zt, oy*M, (ox + x)*M, zt, (oy + Wd)*M]);
+  for (let y = gs, n = 1; y < Wd - 10; y += gs, n++) put(n, [ox*M, zt, (oy + y)*M, (ox + L)*M, zt, (oy + y)*M]);
+  Object.values(grp).forEach(q => { const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(q.p, 3)); g.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({color:q.c, transparent:q.o < 1, opacity:q.o}))); });
+}
+function bldV3Walls(g, ox, oy, zz, L, Wd, H, SLAB, sp, ext){
+  const M = 0.001, z0 = zz + SLAB, h = H - SLAB, col = sp.wallC ? hx(sp.wallC) : hx(ext.wall || EXT_DEF.wall), cy = z0 + h/2;
+  const add = (w, cx, cz, ry, n) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w*M, h*M), new THREE.MeshBasicMaterial({color:col, transparent:true, opacity:0.2, side:THREE.DoubleSide, depthWrite:false})); m.position.set(cx*M, cy*M, cz*M); m.rotation.y = ry; g.add(m); bldR.walls.push({m, n:new THREE.Vector3(...n), c:m.position.clone(), op:sp.wallOp}); };
+  add(L, ox + L/2, oy, 0, [0, 0, -1]); add(L, ox + L/2, oy + Wd, 0, [0, 0, 1]); add(Wd, ox, oy + Wd/2, Math.PI/2, [-1, 0, 0]); add(Wd, ox + L, oy + Wd/2, Math.PI/2, [1, 0, 0]);
+  const pts = [], cs = [[ox, oy], [ox + L, oy], [ox + L, oy + Wd], [ox, oy + Wd]];
+  cs.forEach(([x, y]) => pts.push(x*M, z0*M, y*M, x*M, (z0 + h)*M, y*M));
+  cs.forEach(([x, y], i) => { const [x2, y2] = cs[(i + 1) % 4]; pts.push(x*M, (z0 + 3)*M, y*M, x2*M, (z0 + 3)*M, y2*M); });
+  const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); g.add(new THREE.LineSegments(bg, new THREE.LineBasicMaterial({color:0x1B3A6B})));
+}
+function bldWallShade(cam){
+  if (!bldR || !bldR.walls || !bldR.walls.length) return; let lv = 'mid'; try { lv = localStorage.getItem('spaceplan_wall') || 'mid'; } catch(e) {}
+  const k = {low:0.45, mid:1, high:1.7}[lv] || 1;
+  for (const w of bldR.walls){ const [far, near] = w.op != null ? [Math.min(1, w.op * k), Math.min(1, w.op * k * 0.25)] : (BLD_WALL_OP[lv] || BLD_WALL_OP.mid); w.m.material.opacity = cam.position.clone().sub(w.c).dot(w.n) > 0 ? near : far; }
+}
 function bldDraw(fit){
   bldInit(); if (!bldR) return;
-  const g = bldR.grp; while (g.children.length) g.remove(g.children[0]); bldR.labels = [];
+  const g = bldR.grp; while (g.children.length) g.remove(g.children[0]); bldR.labels = []; bldR.walls = [];
   const M = 0.001, gap = bldSolo ? 0 : Number($('bldGap').value) || 0, showIn = $('bldIn').checked || !!bldSolo, SLAB = 180;   // 이 층만 보기: 기둥·창호 항상, 지붕 없음
   const box = (x, y, z, sx, sy, sz, c, op, edge) => { const geo = new THREE.BoxGeometry(sx*M, sz*M, sy*M); const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:op >= 1})); m.position.set((x + sx/2)*M, (z + sz/2)*M, (y + sy/2)*M); g.add(m);
     if (edge != null){ const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:edge, transparent:true, opacity:.55})); e.position.copy(m.position); g.add(e); } };
@@ -5415,9 +5441,9 @@ function bldDraw(fit){
       bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, (z1 + 1200)*M, (oy + Wd/2)*M), t:`${f.bldg}`, id:f.id});
       maxX = Math.max(maxX, ox + L); maxY = Math.max(maxY, oy + Wd); maxZ = Math.max(maxZ, zz + H); continue;
     }
-    box(ox, oy, zz, L, Wd, SLAB, 0xD3D9E1, 1, 0x8B95A5);
+    if (bldSolo) bldV3Floor(g, ox, oy, zz, L, Wd, SLAB, sp); else box(ox, oy, zz, L, Wd, SLAB, 0xD3D9E1, 1, 0x8B95A5);
     const ext = extOf(sp), trim = hx(ext.trim || EXT_DEF.trim);
-    {   // 외벽: 동별 외벽 설정(기본 검은 계열 가로줄 판넬 + 모서리 빨간 테두리) — 진하기는 건물 전체 [외벽 진하기]
+    if (bldSolo) bldV3Walls(g, ox, oy, zz, L, Wd, H, SLAB, sp, ext); else {   // 외벽: 동별 외벽 설정(기본 검은 계열 가로줄 판넬 + 모서리 빨간 테두리) — 진하기는 건물 전체 [외벽 진하기]
       const wop = showIn ? (Number($('bldWallOp').value) || 0.32) : Math.max(0.9, Number($('bldWallOp').value) || 0.9);
       const wm = new THREE.MeshLambertMaterial({color:0xffffff, map:panelTex(H - SLAB, ext.wall, ext.stripe, ext.sp), transparent:wop < 1, opacity:wop, depthWrite:wop >= 0.95});
       const geo = new THREE.BoxGeometry(L*M, (H - SLAB)*M, Wd*M), noFace = new THREE.MeshBasicMaterial({visible:false}), wmesh = new THREE.Mesh(geo, bldSolo ? [wm, wm, noFace, noFace, wm, wm] : wm);   // 이 층만 보기(5S 포함): 외벽 상자의 윗면(천장)·아랫면은 그리지 않음 — 내부가 보이게 (2026-12-09) wmesh.position.set((ox + L/2)*M, (zz + SLAB + (H - SLAB)/2)*M, (oy + Wd/2)*M); g.add(wmesh);
@@ -5430,7 +5456,7 @@ function bldDraw(fit){
         const x0 = Math.max(ox, r.x0), x1 = Math.min(ox + L, r.x1), y0 = Math.max(oy, r.y0), y1 = Math.min(oy + Wd, r.y1); if (x1 - x0 < 100 || y1 - y0 < 100) continue;
         if (us && x0 < (Number(us.ox) || 0) + (us.L || 0) && x1 > (Number(us.ox) || 0) && y0 < (Number(us.oy) || 0) + (us.W || 0) && y1 > (Number(us.oy) || 0)) continue;
         box(x0, y0, top, x1 - x0, y1 - y0, r.z0 - top, hx(ext.wall || EXT_DEF.wall), 1, 0x1E2023); }
-      if (ext.band && f.floor > 1){ const B = 120; box(ox - 25, oy - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy + Wd - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); box(ox + L - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); }   // 층 경계 띠
+      if (ext.band && f.floor > 1 && !bldSolo){ const B = 120; box(ox - 25, oy - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy + Wd - 25, zz, L + 50, 50, B, trim, 1, null); box(ox - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); box(ox + L - 25, oy - 25, zz, 50, Wd + 50, B, trim, 1, null); }   // 층 경계 띠
     }
     const cur = $('bldCur').checked && CURS[f.id];
     if (cur){   // 현황 배치: 놓인 짐(설비는 설비 사양 색, 물품은 분류 색)
@@ -5453,7 +5479,7 @@ function bldDraw(fit){
       // 2026-12-05: 벽에 붙은 창·문·셔터는 외벽 바깥면에 그려 [외벽 진하기]를 올려도 창 색이 그대로 보이게
       const o = elWall(o0.kind) && o0.wall ? {...o0, x:o0.x + (o0.wall==='서' ? -o0.lx : o0.wall==='동' ? o0.lx : 0), y:o0.y + (o0.wall==='북' ? -o0.wy : o0.wall==='남' ? o0.wy : 0)} : o0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.color ? hx(o.color) : 0x6B7585, 1, null);
-      else if (isPartition(o)){ const hh = Number(o.oh) > 0 ? Math.min(H - SLAB, Number(o.oh)) : H - SLAB; for (const q of roomSegs(o, L, Wd)) box(ox + q.x, oy + q.y, zz + SLAB, q.lx, q.wy, hh, o.color ? hx(o.color) : 0xB8C0CC, 0.6, 0x565C64); }
+      else if (isPartition(o)){ const hh = Number(o.oh) > 0 ? Math.min(H - SLAB, Number(o.oh)) : H - SLAB; for (const q of roomSegs(o, L, Wd)) box(ox + q.x, oy + q.y, zz + SLAB, q.lx, q.wy, hh, o.color ? hx(o.color) : bldSolo ? 0xC9D1DC : 0xB8C0CC, bldSolo ? 0.62 : 0.6, 0x565C64); }
       else if (o.kind==='방' || o.kind==='벽') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, Number(o.oh) > 0 ? Math.min(H - SLAB, Number(o.oh)) : H - SLAB, o.color ? hx(o.color) : o.kind==='벽' ? 0x8B95A5 : 0xB8C0CC, 0.55, 0x565C64);
       else if (elWall(o.kind) && hasParts(o)){ const {eg, along, dep} = wallPartsGroup(o, oh || (o.kind==='창문' ? 1000 : o.kind==='셔터' ? 3000 : 2100)); eg.position.set((ox + o.x + (along ? 0 : dep))*M, (zz + SLAB + (o.sill || 0))*M, (oy + o.y)*M); g.add(eg); }
       else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC, 0, o.type, o.ws, o.fc, o);
@@ -6469,14 +6495,15 @@ function s5Take(c, mode, W, H){
     const o = bldStack().out.find(q => q.f.id===c.main), mem = FLOORS.filter(q => c.ids.includes(q.id));
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; mem.forEach(q => { const sp = q.space || {}, ox = Number(sp.ox) || 0, oy = Number(sp.oy) || 0; x0 = Math.min(x0, ox); y0 = Math.min(y0, oy); x1 = Math.max(x1, ox + (sp.L || 0)); y1 = Math.max(y1, oy + (sp.W || 0)); });
     const zb = (o ? o.z : 0) * 0.001, hh = (((o && o.f.space) || {}).H || 3000) * 0.001, cx = (x0 + x1) / 2000, cy = (y0 + y1) / 2000, cz = zb + 1.2, tgt = [cx, cz, cy];
-    const dir = mode==='top' ? [0, 1, 0.0001] : mode==='nw' ? [-0.62, 1.0, -0.66] : mode==='front' ? [0, 0.72, 1.3] : [0.62, 1.0, 0.66], dl = Math.hypot(dir[0], dir[1], dir[2]);
+    // 정면: 긴 변이 가로로 오게(남북이 긴 사무동은 동쪽에서 봄)
+    const deep = (y1 - y0) > (x1 - x0) * 1.05, dir = mode==='top' ? [0, 1, 0.0001] : mode==='nw' ? [-0.62, 1.0, -0.66] : mode==='front' ? (deep ? [1.3, 0.72, 0] : [0, 0.72, 1.3]) : [0.62, 1.0, 0.66], dl = Math.hypot(dir[0], dir[1], dir[2]);
     cam.up.set(0, 1, 0); cam.fov = 32; cam.aspect = W / H; cam.updateProjectionMatrix();
     const cors = []; [x0, x1].forEach(px => [y0, y1].forEach(py => [0, hh].forEach(pz => cors.push(new THREE.Vector3(px * 0.001, zb + pz, py * 0.001)))));
     let D = Math.hypot(x1 - x0, y1 - y0) * 0.001 * 1.3;   // 바닥 모서리가 모두 화면 안(여백 약 7%)에 들어오도록 거리를 맞춤
     const place = () => { cam.position.set(cx + dir[0] / dl * D, cz + dir[1] / dl * D, cy + dir[2] / dl * D); cam.lookAt(tgt[0], tgt[1], tgt[2]); cam.updateMatrixWorld(true); cam.matrixWorldInverse.copy(cam.matrixWorld).invert(); };
     for (let k = 0; k < 7; k++){ place(); let mx = 0; cors.forEach(v => { const q = v.clone().project(cam); mx = Math.max(mx, Math.abs(q.x), Math.abs(q.y)); }); if (mx > 0.88 && mx < 0.96) break; D *= mx / 0.92; }
     place(); const pos = [cam.position.x, cam.position.y, cam.position.z];
-    r.setPixelRatio(1); r.setSize(W, H, false); r.render(sc, cam);
+    r.setPixelRatio(1); r.setSize(W, H, false); bldWallShade(cam); r.render(sc, cam);
     return {url:r.domElement.toDataURL('image/jpeg', 0.86), w:W, h:H, fov:32, aspect:W / H, pos, tgt, py:(o ? o.z : 0) * 0.001 + 0.03};
   } finally { bldSolo = sv.solo; bldSoloSet = sv.set; r.setPixelRatio(pr); r.setSize(sz.x, sz.y, false); }
 }
@@ -6727,7 +6754,7 @@ function s5StdEdit(id){
 /* ----- 2단계: 5S 점검 입력 · 상태 색 / 3단계: 통계 · 미점검 알림 (V20261208-09) ----- */
 /* V20261208-11: 권한 s5 분리(구역·기준=관리 f, 점검=c/u/d), 점검자=로그인 직원 고정, 지난 기록 수정 제한(전날까지, 관리자 예외),
    팀장 확인 버튼, 저장 후 다음 구역, 휴대폰 목록 보기, 작은 구역 번호 배지, 3D 이미지 브라우저 저장 */
-const S5_OK = 90, S5_WARN = 60, S5_DOW = ['일', '월', '화', '수', '목', '금', '토'], S5_SNAPV = '2';
+const S5_OK = 90, S5_WARN = 60, S5_DOW = ['일', '월', '화', '수', '목', '금', '토'], S5_SNAPV = '3';
 const s5Ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const s5Dow = ymd => new Date(ymd + 'T00:00:00').getDay();
 const s5AddDay = (ymd, n) => { const d = new Date(ymd + 'T00:00:00'); d.setDate(d.getDate() + n); return s5Ymd(d); };
