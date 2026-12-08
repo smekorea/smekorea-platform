@@ -5620,7 +5620,19 @@ async function loadLinkNames(force){
   try{
     var pRes=await sbFetchAll(function(){return SB.from('partners').select('name,alias1,alias2,is_active').order('name').order('id');});
     var mRes=await sbFetchAll(function(){return SB.from('makers').select('maker_name').order('maker_name');});
-    linkData.partners=pRes.data||[]; linkData.makers=(mRes.data||[]).map(function(x){return x.maker_name;}).filter(Boolean);
+    var aRes=await sbFetchAll(function(){return SB.from('maker_alias').select('standard_name,alias');});
+    var uRes=await SB.rpc('brand_usage_summary');
+    var mpRes=await sbFetchAll(function(){return SB.from('maker_partner_map').select('maker_name').order('id');});
+    linkData.partners=pRes.data||[];
+    // 메이커관리(makers) + 동일메이커관리(maker_alias 대표명·표기) + 매입매출 실적(brand_usage_summary, 단일표기 자동집계) 전체 통합
+    // — 기준정보 > 동일메이커관리 화면에 뜨는 메이커 전체와 같은 기준 (2026-12-08 상무님 결정)
+    var seen={}, mk=[];
+    var add=function(n){ n=(n||'').trim(); var k=linkKey(n); if(n&&k&&!seen[k]){ seen[k]=1; mk.push(n); } };
+    (mRes.data||[]).forEach(function(x){ add(x.maker_name); });
+    (aRes.data||[]).forEach(function(x){ add(x.standard_name); add(x.alias); });
+    (uRes.data||[]).forEach(function(x){ add(x.brand); });
+    (mpRes.data||[]).forEach(function(x){ add(x.maker_name); });   // 공급처만 지정된 메이커(동일메이커관리 목록에 포함)
+    linkData.makers=mk;
   }catch(e){ linkData.partners=linkData.partners||[]; linkData.makers=linkData.makers||[]; }
   var opt=function(a,tag){ return a.map(function(v){ return '<option value="'+escapeHtml(v)+'"'+(tag?' data-tag="'+tag+'"':'')+'>'; }).join(''); };
   var pNames=linkData.partners.filter(function(x){return x.name&&x.is_active!==false;}).map(function(x){return x.name;});
@@ -5651,13 +5663,15 @@ function vmPartnerStd(v){
   return (linkData.partners||[]).find(function(p){ return [p.name,p.alias1,p.alias2].some(function(n){ return n&&linkKey(n)===k; }); })||null;
 }
 function vmMakerStd(v){ var k=linkKey(v); return k?((linkData.makers||[]).find(function(n){ return linkKey(n)===k; })||null):null; }
+// 메이커 칸 등록 여부 판정 — 메이커 목록 + 거래처 정보(메이커사와 직거래하면 거래처가 곧 메이커, 2026-12-08 상무님 결정)
+function vmMakerKnown(v){ var ms=vmMakerStd(v); if(ms) return ms; var ps=vmPartnerStd(v); return ps?ps.name:null; }
 function hideDiaryVmHint(){ var el=document.getElementById('dm-vm-hint'); if(el){ el.style.display='none'; el.innerHTML=''; } }
 function diaryVmCheck(){
   var el=document.getElementById('dm-vm-hint'); if(!el||!linkData.partners) return;
   var pv=document.getElementById('dm-partner').value.trim(), mv=document.getElementById('dm-maker').value.trim(), msg=[];
   if(pv&&!vmPartnerStd(pv)&&pv.indexOf(',')<0)
     msg.push('「<b>'+escapeHtml(pv)+'</b>」은(는) 거래처 정보에 없는 이름입니다. <button type="button" onclick="diaryRegisterPartner()" style="margin-left:4px;padding:1px 8px;font-size:11px;border:1px solid #ea580c;background:#fff;color:#c2410c;border-radius:4px;cursor:pointer;font-family:inherit;">거래처 신규 등록</button>');
-  if(mv&&!vmMakerStd(mv)) msg.push('「<b>'+escapeHtml(mv)+'</b>」은(는) 메이커관리에 없는 메이커입니다. 관리자설정 &gt; 메이커관리에 등록해 주세요.');
+  if(mv&&!vmMakerKnown(mv)) msg.push('「<b>'+escapeHtml(mv)+'</b>」은(는) 메이커관리에 없는 메이커입니다. 기준정보 &gt; 동일메이커관리에 등록해 주세요.');
   if(msg.length){ el.innerHTML=msg.join('<br>'); el.style.display=''; } else hideDiaryVmHint();
 }
 async function diaryRegisterPartner(){
@@ -5701,7 +5715,7 @@ function checkLinkPjQ(){
   if((linkData.items||[]).some(function(i){ return linkKey(i.title).indexOf(qk)>=0; })){ hideLinkNewPartner(); return; }
   el.innerHTML='「<b>'+escapeHtml(q)+'</b>」은(는) 거래처 정보·메이커관리에 없는 이름입니다. 거래처로 신규 등록하시겠습니까? '
     +'<button type="button" onclick="linkRegisterPartner()" style="margin-left:6px;padding:2px 10px;font-size:11px;border:1px solid #ea580c;background:#fff;color:#c2410c;border-radius:4px;cursor:pointer;font-family:inherit;">거래처 신규 등록</button>'
-    +'<div style="color:#9aa1ab;">메이커라면 관리자설정 &gt; 메이커관리에 등록해 주세요.</div>';
+    +'<div style="color:#9aa1ab;">메이커라면 기준정보 &gt; 동일메이커관리에 등록해 주세요.</div>';
   el.style.display='';
 }
 async function linkRegisterPartner(){
@@ -6017,9 +6031,9 @@ function readLinkSel(obj){
         else{ if(!confirm('「'+pvn+'」은(는) 거래처 정보에 없는 업체입니다.\n\n거래처로 새로 등록하고 저장할까요?\n취소를 누르면 입력 화면으로 돌아갑니다.')) return false; pAdd=true; }
       }
       if(pmk){
-        var pmkk=linkKey(pmk), pstd=(linkData.makers||[]).find(function(n){ return linkKey(n)===pmkk; });
+        var pstd=vmMakerKnown(pmk);
         if(pstd) pmk=pstd;
-        else if(!confirm('「'+pmk+'」은(는) 메이커관리에 없는 메이커입니다.\n관리자설정 > 메이커관리에 신규로 등록해 주세요.\n\n확인 = 지금은 적은 이름 그대로 저장 / 취소 = 입력 화면으로 돌아가기')) return false;
+        else if(!confirm('「'+pmk+'」은(는) 메이커관리에 없는 메이커입니다.\n기준정보 > 동일메이커관리에 신규로 등록해 주세요.\n\n확인 = 지금은 적은 이름 그대로 저장 / 취소 = 입력 화면으로 돌아가기')) return false;
       }
       obj.partner=pvn; obj.maker=pmk||null;
       pjSel={refId:null,stage:+document.getElementById('dm-link-stage').value||null,ms:msInfo,
@@ -6051,9 +6065,9 @@ function readLinkSel(obj){
     }
   }
   if(maker){
-    var mk=linkKey(maker), std=(linkData.makers||[]).find(function(n){ return linkKey(n)===mk; });
+    var std=vmMakerKnown(maker);
     if(std) maker=std;
-    else if(!confirm('「'+maker+'」은(는) 메이커관리에 없는 메이커입니다.\n관리자설정 > 메이커관리에 신규로 등록해 주세요.\n\n확인 = 지금은 적은 이름 그대로 저장 / 취소 = 입력 화면으로 돌아가기')) return false;
+    else if(!confirm('「'+maker+'」은(는) 메이커관리에 없는 메이커입니다.\n기준정보 > 동일메이커관리에 신규로 등록해 주세요.\n\n확인 = 지금은 적은 이름 그대로 저장 / 취소 = 입력 화면으로 돌아가기')) return false;
   }
   obj.partner=vendor; obj.maker=maker||null;
   return {type:type,refId:null,stage:null,wkNew:{kind:isSched?'계획':'실적',dept:document.getElementById('dm-link-wk-dept').value,category:document.getElementById('dm-link-wk-cat').value,vendor:vendor,maker:maker,addPartner:addPartner}};
