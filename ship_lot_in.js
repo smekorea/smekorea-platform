@@ -55,7 +55,7 @@
 
   // ── 시작: DB 적용 여부 확인 ─────────────────────────────────────────────
   async function init() {
-    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&select=id,maker,inbound_lot_required,fifo_check,purchase_slip_mode,qr_sep,qr_order');
+    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&select=id,maker,inbound_lot_required,outbound_scan,lot_manual_required,fifo_check,purchase_slip_mode,qr_sep,qr_order');
     if (!ok(rows)) { LI.dbReady = false; return; }          // 컬럼 없음 = DB 미적용 → 기존 화면 그대로
     LI.dbReady = true;
     setMakers(rows);
@@ -64,7 +64,7 @@
     const act = (rows || []).filter(m => m.is_active !== false);
     LI.makers = act.filter(m => m.inbound_lot_required);
     LI.inSet = new Set(LI.makers.map(m => m.maker));
-    LI.fifoSet = new Set(act.filter(m => m.inbound_lot_required && m.fifo_check).map(m => m.maker));
+    LI.fifoSet = new Set(act.filter(m => m.inbound_lot_required && m.outbound_scan !== false && !m.lot_manual_required && m.fifo_check).map(m => m.maker));   // FIFO = 입고·출고(바코드) 모두 적용일 때
     applyModeVisibility();
   }
   function makerRow(name) { return LI.makers.find(m => m.maker === name) || null; }
