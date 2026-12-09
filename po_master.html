@@ -343,6 +343,11 @@
   .toast.show{transform:translateX(-50%) translateY(0);}
   .toast.error{background:var(--accent);}
   .toast.warn{background:var(--amber);}
+  .pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
+  .page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
+  .page-btn:hover{border-color:var(--accent2);color:var(--accent2);}
+  .page-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff;}
+  .page-btn:disabled{opacity:.3;cursor:default;}
 </style>
 <script src="smerp-fullscreen.js?v=1" defer></script>
 </head>
@@ -619,6 +624,7 @@
         <tr><td colspan="16" class="loading">조회 버튼을 눌러 PO 목록을 불러오세요</td></tr>
       </tbody>
     </table>
+    <div class="pagination" id="poPagination"></div>
   </div>
 </div>
 
@@ -836,6 +842,8 @@
   const PO_SORT_KEYS = ['type','entity','date','pono','mkpn','maker','lgpn',
                         'qty','shipped','remain','etd','eta','mode','resp','hqdate','mkcommit'];
   const PO_NUMKEYS   = ['qty','shipped','remain'];
+  const PO_PAGE_SIZE = 10;
+  let poPage = 1;
 
   function sortPO(key){
     if(poSortKey===key){ poSortAsc=!poSortAsc; }
@@ -866,6 +874,7 @@
 
   // ── PO 조회 ──
   async function loadPO() {
+    poPage = 1;
     await loadEntityTransit();
     const body = document.getElementById('poTableBody');
     body.innerHTML = '<tr><td colspan="16" class="loading">⏳ 조회 중...</td></tr>';
@@ -1118,10 +1127,18 @@
 
     if (!data.length) {
       body.innerHTML = '<tr><td colspan="16"><div class="empty-state"><div class="empty-icon">📭</div><p>조회 결과가 없습니다</p></div></td></tr>';
+      document.getElementById('poPagination').innerHTML = '';
       return;
     }
 
-    body.innerHTML = data.map((r, i) => {
+    const poTotalPages = Math.ceil(data.length/PO_PAGE_SIZE) || 1;
+    if (poPage > poTotalPages) poPage = poTotalPages;
+    if (poPage < 1) poPage = 1;
+    const poStartIdx = (poPage-1)*PO_PAGE_SIZE;
+    const pageRows = data.slice(poStartIdx, poStartIdx+PO_PAGE_SIZE);
+
+    body.innerHTML = pageRows.map((r, pi) => {
+      const i = poStartIdx + pi;
       const remain = (r.qty||0) - (r.shipped||0);
       const remainCls = remain <= 0 ? 'remain-zero' : 'remain-pos';
       const entityColor = r.entity==='GSMEIN'?'var(--accent)':r.entity==='SMECN'?'var(--accent3)':'var(--point)';
@@ -1166,7 +1183,20 @@
         <td class="td-mono">${r.mkcommit||'—'}</td>
       </tr>`;
     }).join('');
+    renderPoPagination(poTotalPages);
     initColResize('poTable','pm_col_v2');
+  }
+  function goPoPage(p){ poPage=p; renderTable(filteredData); }
+  function renderPoPagination(totalPages){
+    const pg=document.getElementById('poPagination'); if(!pg) return;
+    if(totalPages<=1){ pg.innerHTML=''; return; }
+    let h=`<button class="page-btn" onclick="goPoPage(${poPage-1})" ${poPage===1?'disabled':''}>‹</button>`;
+    const s=Math.max(1,poPage-2), e=Math.min(totalPages,poPage+2);
+    if(s>1) h+=`<button class="page-btn" onclick="goPoPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
+    for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===poPage?'active':''}" onclick="goPoPage(${i})">${i}</button>`;
+    if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goPoPage(${totalPages})">${totalPages}</button>`;
+    h+=`<button class="page-btn" onclick="goPoPage(${poPage+1})" ${poPage===totalPages?'disabled':''}>›</button>`;
+    pg.innerHTML=h;
   }
 
   // ── 출하현황 텍스트 ──

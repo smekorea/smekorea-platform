@@ -393,6 +393,11 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
   @keyframes fadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+  .pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
+  .page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
+  .page-btn:hover{border-color:var(--accent2);color:var(--accent2);}
+  .page-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff;}
+  .page-btn:disabled{opacity:.3;cursor:default;}
 </style>
 <link rel="stylesheet" href="smerp-mobile.css?v=1">
 <script src="smerp-mobile.js?v=1" defer></script>
@@ -511,7 +516,7 @@
 </div>
 
 <div class="sec-label past-toggle" id="pastLabel" style="display:none;" onclick="togglePast()" title="클릭하여 펼치기/접기"><span class="past-arrow" id="pastArrow">▶</span><div class="dot" style="background:#b91c1c"></div>지난 미완료 출하 (최근 30일) · 출하완료를 누락한 건 — 완료 처리해야 매출전표를 확정할 수 있습니다 <span class="count-badge" id="pastCount" style="margin-left:6px;">0건</span><span class="past-hint" id="pastHint">펼치기</span></div>
-<div class="past-section" id="pastSection" style="display:none;"><div class="past-wrap" id="pastList"></div></div>
+<div class="past-section" id="pastSection" style="display:none;"><div class="past-wrap" id="pastList"></div><div class="pagination" id="pastPagination"></div></div>
 
 <div class="sec-label"><div class="dot" style="background:var(--accent3)"></div>이번주 출하 일정 · 클릭하면 우측에 상세 표시</div>
 <div class="week-grid-section">
@@ -1110,6 +1115,7 @@
 
   // ── 지난 미완료 출하 (최근 30일, 오늘 이전 · 출하완료 안 된 건) ──
   async function loadPastUndone() {
+    pastPage = 1;
     const from = getLocalDate(-30).str, today = todayStr();
     let rows = [];
     try {
@@ -1128,6 +1134,8 @@
 
   // 리스트 + 접기/펼치기 (기본 접힘, 펼침 상태는 브라우저에 기억)
   let pastRows = [], pastSortKey = 'ship_date', pastSortAsc = true;
+  const PAST_PAGE_SIZE = 10;
+  let pastPage = 1;
   const PAST_OPEN_KEY = 'ship_past_open';
   const PAST_COLW_KEY = 'ship_past_colw_v1';
   const PAST_COLS = [
@@ -1165,16 +1173,21 @@
   function escPast(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function renderPastTable() {
     const box = document.getElementById('pastList');
-    if (!pastRows.length || !isPastOpen()) { if (!pastRows.length) box.innerHTML = ''; return; }
+    const pgBox = document.getElementById('pastPagination');
+    if (!pastRows.length || !isPastOpen()) { if (!pastRows.length) { box.innerHTML = ''; if (pgBox) pgBox.innerHTML = ''; } return; }
     let saved = {};
     try { saved = JSON.parse(localStorage.getItem(PAST_COLW_KEY) || '{}') || {}; } catch (e) { saved = {}; }
     const widths = PAST_COLS.map(c => saved[c.key] || c.w);
     const val = (r, k) => k === 'lot_status' ? pastLotVal(r) : k === 'customer' ? custDisp(r.customer, r.extra_category) : (r[k] || '');
-    const rows = pastRows.slice().sort((a, b) => {
+    const sortedRows = pastRows.slice().sort((a, b) => {
       const va = String(val(a, pastSortKey)), vb = String(val(b, pastSortKey));
       const c = va.localeCompare(vb, 'ko', { numeric:true });
       return pastSortAsc ? c : -c;
     });
+    const pastTotalPages = Math.ceil(sortedRows.length/PAST_PAGE_SIZE) || 1;
+    if (pastPage > pastTotalPages) pastPage = pastTotalPages;
+    if (pastPage < 1) pastPage = 1;
+    const rows = sortedRows.slice((pastPage-1)*PAST_PAGE_SIZE, pastPage*PAST_PAGE_SIZE);
     const head = PAST_COLS.map((c, i) => {
       const icon = pastSortKey === c.key ? `<span class="sort-icon">${pastSortAsc ? '↑' : '↓'}</span>` : '';
       return `<th class="${c.key === '_act' ? '' : 'sortable'}" style="width:${widths[i]}px" onclick="sortPast('${c.key}')">${c.label}${icon}<span class="col-resizer" onclick="event.stopPropagation()"></span></th>`;
@@ -1202,6 +1215,19 @@
     const total = widths.reduce((s, w) => s + w, 0);
     box.innerHTML = `<table class="past-table" id="pastTable" style="width:${total}px"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
     initColResize(document.getElementById('pastTable'));
+    renderPastPagination(pastTotalPages);
+  }
+  function goPastPage(p){ pastPage=p; renderPastTable(); }
+  function renderPastPagination(totalPages){
+    const pg=document.getElementById('pastPagination'); if(!pg) return;
+    if(totalPages<=1){ pg.innerHTML=''; return; }
+    let h=`<button class="page-btn" onclick="goPastPage(${pastPage-1})" ${pastPage===1?'disabled':''}>‹</button>`;
+    const s=Math.max(1,pastPage-2), e=Math.min(totalPages,pastPage+2);
+    if(s>1) h+=`<button class="page-btn" onclick="goPastPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
+    for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===pastPage?'active':''}" onclick="goPastPage(${i})">${i}</button>`;
+    if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goPastPage(${totalPages})">${totalPages}</button>`;
+    h+=`<button class="page-btn" onclick="goPastPage(${pastPage+1})" ${pastPage===totalPages?'disabled':''}>›</button>`;
+    pg.innerHTML=h;
   }
   // 독립 컬럼 리사이즈 — 드래그한 컬럼만 변경, 표 너비 = 컬럼 합
   function initColResize(table) {
