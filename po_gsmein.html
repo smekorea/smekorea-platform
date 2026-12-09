@@ -163,6 +163,9 @@
       <div style="font-size:16px;font-weight:700;margin-bottom:6px;" data-i18n="엑셀 파일을 드래그하거나 클릭하여 선택">엑셀 파일을 드래그하거나 클릭하여 선택</div>
       <div style="font-size:13px;color:var(--muted);"><span data-i18n="표준양식">표준양식</span> <strong>법인_PO입력</strong> <span data-i18n="시트 기준 · .xlsx 지원">시트 기준 · .xlsx 지원</span></div>
     </div>
+    <div style="margin-top:10px;padding:10px 14px;background:var(--point-bg);border:1px solid var(--border);border-left:3px solid var(--accent2);font-size:12px;color:var(--text);line-height:1.6;">
+      <span data-i18n="📌 1~2행: 헤더(수정 금지) · 3행: 가이드(예시, Ex)표시 — 수정 금지) · 4행부터 실제 데이터를 입력하세요">📌 1~2행: 헤더(수정 금지) · 3행: 가이드(예시, Ex)표시 — 수정 금지) · 4행부터 실제 데이터를 입력하세요</span>
+    </div>
     <div class="file-sel" id="fileSel">
       <span style="font-size:22px;">📊</span>
       <div><div id="fileName" style="font-size:14px;font-weight:700;color:var(--accent2);">—</div><div id="fileSize" style="font-size:11px;color:var(--muted);">—</div></div>
@@ -511,6 +514,7 @@ const I18N_GS_T = {
 "취소 처리":{zh:"执行取消",en:"Confirm Cancel"},
 "닫기":{zh:"关闭",en:"Close"},
 "PO를 완전히 삭제합니다. 이력에는 기록이 남습니다.":{zh:"将彻底删除该PO。历史记录中会保留。",en:"This PO will be deleted. A history record is kept."},
+"📌 1~2행: 헤더(수정 금지) · 3행: 가이드(예시, Ex)표시 — 수정 금지) · 4행부터 실제 데이터를 입력하세요":{zh:"📌 第1~2行：表头（请勿修改）· 第3行：填写指南（示例，标有Ex)——请勿修改）· 第4行起输入实际数据",en:"📌 Rows 1–2: Headers (do not edit) · Row 3: Guide (example, marked Ex) — do not edit) · Enter actual data from row 4"},
 };
 let GS_LANG = localStorage.getItem('wf_lang') || 'ko';
 function t(s){
@@ -832,13 +836,21 @@ async function downloadTemplate(){
   widths.forEach((w,i)=>{ ws.getColumn(i+1).width=w; });
   const hdr1=['법인구분 *','주문일자 *','PO No. *','LG P/N *','Maker P/N *','ERP품번','Description *','Specification','Maker *','주문수량 *','ETD요청일 *','ETA희망일','운송구분 *','비고'];
   const hdr2=['Entity *','Order Date *','PO No. *','LG P/N *','Maker P/N *','ERP Code','Description *','Specification','Maker *','Qty *','ETD Request *','ETA Hope','Transport *','Remark'];
-  const guide=['GSMEIN','YYYY-MM-DD','GSMEIN-YYMMDD-001','LG품번입력','메이커품번입력','ERP품번(선택)','부품명','사양(선택)','제조사명','숫자만','YYYY-MM-DD','YYYY-MM-DD','VSL 또는 AIR','선택입력'];
+  const guide=['Ex) GSMEIN','YYYY-MM-DD','Ex) GSMEIN-YYMMDD-001','LG품번입력','메이커품번입력','ERP품번(선택)','부품명','사양(선택)','제조사명','숫자만','YYYY-MM-DD','YYYY-MM-DD','VSL 또는 AIR','선택입력'];
   const r1=ws.addRow(hdr1); r1.height=22;
   r1.eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF1E3A5F'}};c.font={bold:true,color:{argb:'FFFFFFFF'},size:11};c.alignment={horizontal:'center',vertical:'middle',wrapText:true};c.border={top:{style:'thin',color:{argb:'FFFFFFFF'}},bottom:{style:'thin',color:{argb:'FFFFFFFF'}},left:{style:'thin',color:{argb:'FFFFFFFF'}},right:{style:'thin',color:{argb:'FFFFFFFF'}}};});
   const r2=ws.addRow(hdr2); r2.height=20;
   r2.eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF2563EB'}};c.font={bold:true,color:{argb:'FFFFFFFF'},size:10};c.alignment={horizontal:'center',vertical:'middle',wrapText:true};c.border={top:{style:'thin',color:{argb:'FFFFFFFF'}},bottom:{style:'thin',color:{argb:'FFFFFFFF'}},left:{style:'thin',color:{argb:'FFFFFFFF'}},right:{style:'thin',color:{argb:'FFFFFFFF'}}};});
   const r3=ws.addRow(guide); r3.height=26;
   r3.eachCell(c=>{c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFFF9C4'}};c.font={italic:true,color:{argb:'FF7C6B2E'},size:10};c.alignment={horizontal:'center',vertical:'middle'};c.border={top:{style:'thin',color:{argb:'FFE5D57A'}},bottom:{style:'thin',color:{argb:'FFE5D57A'}},left:{style:'thin',color:{argb:'FFE5D57A'}},right:{style:'thin',color:{argb:'FFE5D57A'}}};});
+  // (V신규) 1~3행(헤더·가이드)은 잠금 유지, 4행부터 입력 가능하도록 보호 적용 — 가이드행 오입력/삭제 방지
+  const maxDataRow=2000, maxCol=widths.length;
+  for(let row=4; row<=maxDataRow; row++){
+    for(let col=1; col<=maxCol; col++){
+      ws.getCell(row,col).protection={locked:false};
+    }
+  }
+  await ws.protect('', {selectLockedCells:true, selectUnlockedCells:true});
   const buf=await wb.xlsx.writeBuffer();
   const blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
