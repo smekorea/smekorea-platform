@@ -130,6 +130,11 @@
 .po-actbtn{padding:3px 9px;border-radius:2px;border:1px solid var(--border);background:#fff;font-size:11px;font-weight:700;cursor:pointer;font-family:'Noto Sans KR',sans-serif;margin:0 1px;}
 .po-actbtn.edit{color:var(--point);border-color:var(--border);}
 .po-actbtn.cancel{color:var(--accent);border-color:var(--accent);}
+.pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
+.page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
+.page-btn:hover{border-color:var(--accent2);color:var(--accent2);}
+.page-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff;}
+.page-btn:disabled{opacity:.3;cursor:default;}
 </style>
 <script src="smerp-fullscreen.js?v=1" defer></script>
 </head>
@@ -327,6 +332,7 @@
         </tbody>
       </table>
     </div>
+    <div class="pagination" id="listPagination"></div>
   </div>
 </div>
 
@@ -890,6 +896,8 @@ async function submitManual(){
 let listData=[],ddData={pono:[],maker:[],mkpn:[],lgpn:[],erp:[]};
 let makerLeadMap={};
 let listSortKey='etd', listSortAsc=true;
+const LIST_PAGE_SIZE=10;
+let listPage=1;
 
 function sortList(key){
   if(listSortKey===key){ listSortAsc=!listSortAsc; }
@@ -966,6 +974,7 @@ document.addEventListener('click',e=>{
   });
 });
 async function searchPO(){
+  listPage=1;
   await loadMakerLeadTimes();
   const from=document.getElementById('s-from').value,to=document.getElementById('s-to').value;
   const pono=document.getElementById('s-pono').value.trim(),maker=document.getElementById('s-maker').value.trim();
@@ -1182,10 +1191,15 @@ function renderList(){
   }
   if(!sorted.length){
     document.getElementById('listBody').innerHTML=`<tr><td colspan="17"><div class="empty-state"><div class="empty-icon">📭</div><p>${t('조회 결과가 없습니다')}</p></div></td></tr>`;
+    document.getElementById('listPagination').innerHTML='';
     return;
   }
   document.getElementById('excelBtn').style.display='flex';
-  document.getElementById('listBody').innerHTML=sorted.map(r=>{
+  const listTotalPages=Math.ceil(sorted.length/LIST_PAGE_SIZE)||1;
+  if(listPage>listTotalPages) listPage=listTotalPages;
+  if(listPage<1) listPage=1;
+  const pageRows=sorted.slice((listPage-1)*LIST_PAGE_SIZE, listPage*LIST_PAGE_SIZE);
+  document.getElementById('listBody').innerHTML=pageRows.map(r=>{
     let rowBg='';
     rowBg='background:#fff;';
     const subStyle=r._sub?'opacity:0.6;':'';
@@ -1230,7 +1244,20 @@ function renderList(){
       <td style="text-align:center;white-space:nowrap;">${poActionBtns(r)}</td>
     </tr>`;
   }).join('');
+  renderListPagination(listTotalPages);
   initColResize('listTable','gs_col_v2');
+}
+function goListPage(p){ listPage=p; renderList(); }
+function renderListPagination(totalPages){
+  const pg=document.getElementById('listPagination'); if(!pg) return;
+  if(totalPages<=1){ pg.innerHTML=''; return; }
+  let h=`<button class="page-btn" onclick="goListPage(${listPage-1})" ${listPage===1?'disabled':''}>‹</button>`;
+  const s=Math.max(1,listPage-2), e=Math.min(totalPages,listPage+2);
+  if(s>1) h+=`<button class="page-btn" onclick="goListPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
+  for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===listPage?'active':''}" onclick="goListPage(${i})">${i}</button>`;
+  if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goListPage(${totalPages})">${totalPages}</button>`;
+  h+=`<button class="page-btn" onclick="goListPage(${listPage+1})" ${listPage===totalPages?'disabled':''}>›</button>`;
+  pg.innerHTML=h;
 }
 function exportExcel(){
   if(!listData.length){showToast(t('⚠ 먼저 조회해주세요'),'warn');return;}

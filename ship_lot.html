@@ -462,6 +462,12 @@
   .toast{position:fixed;bottom:32px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--accent3);color:#fff;font-weight:700;font-size:14px;padding:12px 24px;border-radius:50px;transition:transform 0.4s cubic-bezier(0.34,1.56,0.64,1);z-index:200;white-space:nowrap;}
   .toast.show{transform:translateX(-50%) translateY(0);}
   .toast.error{background:#e02424;}
+
+  .pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
+  .page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
+  .page-btn:hover{border-color:var(--accent);color:var(--accent);}
+  .page-btn.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .page-btn:disabled{opacity:.3;cursor:default;}
 </style>
 <style id="lotx-style">
 /* ══ 입출고LOT관리 — 출하LOT관리/입고LOT관리 전환 (준비본, DB 적용 후에만 보임 · 메이커 설정은 기준정보 › LOT관리 적용업체) ══ */
@@ -829,6 +835,7 @@
       <tbody id="histTbody"><tr><td colspan="14" style="text-align:center;padding:24px;color:var(--muted);">조회 버튼을 눌러 이력을 검색하세요</td></tr></tbody>
     </table>
   </div>
+  <div class="pagination" id="histPagination"></div>
 </div>
 
 <!-- ══ 소리 설정 탭 ══ -->
@@ -3341,8 +3348,11 @@
   // ══ 체크이력 ══
   let historyResults = [];
   let histSelectedIds = new Set();
+  const HIST_PAGE_SIZE = 10;
+  let _histPage = 1;
   async function loadHistory() {
     histSelectedIds = new Set();
+    _histPage = 1;
     document.getElementById('histSelectAll').checked = false;
     document.getElementById('histSelCount').textContent = '0';
     const from = document.getElementById('histFrom').value;
@@ -3440,12 +3450,29 @@
     return codes.length > 1 ? codes.join(' / ') : r.item_code;
   }
 
+  function goHistPage(p){ _histPage=p; renderHistoryTable(); }
+  function renderHistPagination(totalPages){
+    const pg=document.getElementById('histPagination'); if(!pg) return;
+    if(totalPages<=1){ pg.innerHTML=''; return; }
+    let h=`<button class="page-btn" onclick="goHistPage(${_histPage-1})" ${_histPage===1?'disabled':''}>‹</button>`;
+    const s=Math.max(1,_histPage-2), e=Math.min(totalPages,_histPage+2);
+    if(s>1) h+=`<button class="page-btn" onclick="goHistPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
+    for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===_histPage?'active':''}" onclick="goHistPage(${i})">${i}</button>`;
+    if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goHistPage(${totalPages})">${totalPages}</button>`;
+    h+=`<button class="page-btn" onclick="goHistPage(${_histPage+1})" ${_histPage===totalPages?'disabled':''}>›</button>`;
+    pg.innerHTML=h;
+  }
   function renderHistoryTable() {
     if (historyResults.length === 0) {
       document.getElementById('histTbody').innerHTML = '<tr><td colspan="14" style="text-align:center;padding:20px;color:var(--muted);">조회 결과가 없습니다</td></tr>';
+      document.getElementById('histPagination').innerHTML = '';
       return;
     }
-    document.getElementById('histTbody').innerHTML = historyResults.map(r => {
+    const totalPages = Math.ceil(historyResults.length/HIST_PAGE_SIZE)||1;
+    if(_histPage>totalPages) _histPage=totalPages;
+    if(_histPage<1) _histPage=1;
+    const pageRows = historyResults.slice((_histPage-1)*HIST_PAGE_SIZE, _histPage*HIST_PAGE_SIZE);
+    document.getElementById('histTbody').innerHTML = pageRows.map(r => {
       const typeTag = r.scan_type==='QR' ? '<span class="tag-scan tag-qr">QR</span>'
         : r.scan_type==='바코드1_품번' ? '<span class="tag-scan tag-b1">품번</span>'
         : '<span class="tag-scan tag-b2">LOT</span>';
@@ -3479,6 +3506,7 @@
         <td>${r.scanned_by||'-'}</td>
       </tr>`;
     }).join('');
+    renderHistPagination(totalPages);
   }
   function updateHistSelCount() {
     document.getElementById('histSelCount').textContent = histSelectedIds.size;

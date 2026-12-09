@@ -120,6 +120,11 @@ thead th.num,thead th.ctr{text-align:center;}
 .loading{padding:26px;text-align:center;color:var(--text-sub);font-size:12px;}
 .empty{padding:26px;text-align:center;color:var(--text-sub);font-size:12px;}
 .foot{font-size:11px;color:var(--text-sub);padding:7px 2px;}
+.pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
+.page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
+.page-btn:hover{border-color:var(--accent);color:var(--accent);}
+.page-btn.active{background:var(--accent);border-color:var(--accent);color:#fff;}
+.page-btn:disabled{opacity:.3;cursor:default;}
 
 /* 모달 */
 .mask{display:none;position:fixed;inset:0;background:rgba(20,25,35,.45);z-index:50;align-items:center;justify-content:center;}
@@ -169,11 +174,11 @@ thead th.num,thead th.ctr{text-align:center;}
     <div class="note" id="stkNote"></div>
     <div class="bar">
       <span class="bar-lbl">기준월</span>
-      <select id="stkYm" onchange="renderStock()"></select>
+      <select id="stkYm" onchange="_stkPage=1;renderStock()"></select>
       <span class="bar-lbl" style="margin-left:8px;">단위</span>
       <div class="seg"><button id="stkU1" class="on" onclick="setStockUnit('qty')">수량</button><button id="stkU2" onclick="setStockUnit('amt')">금액</button></div>
-      <input type="text" id="stkKw" placeholder="품번·품명 검색" style="width:170px;margin-left:8px;" oninput="renderStock()">
-      <label class="bar-lbl" style="margin-left:8px;"><input type="checkbox" id="stkDiff" onchange="renderStock()"> 전산-실물 차이만</label>
+      <input type="text" id="stkKw" placeholder="품번·품명 검색" style="width:170px;margin-left:8px;" oninput="_stkPage=1;renderStock()">
+      <label class="bar-lbl" style="margin-left:8px;"><input type="checkbox" id="stkDiff" onchange="_stkPage=1;renderStock()"> 전산-실물 차이만</label>
       <button class="btn btn-sm" style="margin-left:auto;" onclick="exportStock()">엑셀 다운로드</button>
     </div>
     <div class="tbl-wrap"><table id="stkTbl">
@@ -192,6 +197,7 @@ thead th.num,thead th.ctr{text-align:center;}
       <tbody id="stkBody"><tr><td colspan="10"><div class="loading">불러오는 중...</div></td></tr></tbody>
     </table></div>
     <div class="foot" id="stkFoot"></div>
+    <div class="pagination" id="stkPagination"></div>
   </div>
 
   <!-- ═══ 발주예측 ═══ -->
@@ -562,8 +568,22 @@ function unitPrice(code){
 }
 
 /* ══════════ 재고현황 ══════════ */
+const STK_PAGE_SIZE = 10;
+let _stkPage = 1;
 function setStockUnit(u){ stockUnit=u; $('stkU1').classList.toggle('on',u==='qty'); $('stkU2').classList.toggle('on',u==='amt'); renderStock(); }
 function sortStock(k){ stockSort = {key:k, dir: stockSort.key===k ? -stockSort.dir : -1}; renderStock(); }
+function goStkPage(p){ _stkPage=p; renderStock(); }
+function renderStkPagination(totalPages){
+  const pg=$('stkPagination'); if(!pg) return;
+  if(totalPages<=1){ pg.innerHTML=''; return; }
+  let h=`<button class="page-btn" onclick="goStkPage(${_stkPage-1})" ${_stkPage===1?'disabled':''}>‹</button>`;
+  const s=Math.max(1,_stkPage-2), e=Math.min(totalPages,_stkPage+2);
+  if(s>1) h+=`<button class="page-btn" onclick="goStkPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
+  for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===_stkPage?'active':''}" onclick="goStkPage(${i})">${i}</button>`;
+  if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goStkPage(${totalPages})">${totalPages}</button>`;
+  h+=`<button class="page-btn" onclick="goStkPage(${_stkPage+1})" ${_stkPage===totalPages?'disabled':''}>›</button>`;
+  pg.innerHTML=h;
+}
 
 function stockRows(ym){
   const st = STOCK[ym] || {};
@@ -603,9 +623,13 @@ function renderStock(){
 
   $('stkNote').innerHTML = `재고조사는 확정 자료입니다(매월 ${CFG.stock_upload_day}일 이내 업로드). 월평균판매는 기준월 직전 ${CFG.recent_months}개월 매출 평균입니다.`;
 
-  if(!rows.length){ $('stkBody').innerHTML = '<tr><td colspan="10"><div class="empty">조건에 맞는 품목이 없습니다.</div></td></tr>'; $('stkFoot').textContent=''; return; }
+  if(!rows.length){ $('stkBody').innerHTML = '<tr><td colspan="10"><div class="empty">조건에 맞는 품목이 없습니다.</div></td></tr>'; $('stkFoot').textContent=''; $('stkPagination').innerHTML=''; return; }
+  const totalPages = Math.ceil(rows.length/STK_PAGE_SIZE)||1;
+  if(_stkPage>totalPages) _stkPage=totalPages;
+  if(_stkPage<1) _stkPage=1;
+  const pageRows = rows.slice((_stkPage-1)*STK_PAGE_SIZE, _stkPage*STK_PAGE_SIZE);
   const amtMode = stockUnit==='amt';
-  $('stkBody').innerHTML = rows.map(r=>{
+  $('stkBody').innerHTML = pageRows.map(r=>{
     const price = r.real>0 ? r.amt/r.real : 0;
     const cv = v => amtMode ? nf(v*price) : nf(v);
     return `<tr>
@@ -621,7 +645,8 @@ function renderStock(){
       <td class="num ${r.months!=null&&r.months<1?'danger':''}">${r.months!=null?nf1(r.months):'-'}</td>
     </tr>`;
   }).join('');
-  $('stkFoot').textContent = `${rows.length.toLocaleString()}건 표시 · 단위 ${amtMode?'금액(원)':'수량(개)'}`;
+  $('stkFoot').textContent = `전체 ${rows.length.toLocaleString()}건 · 단위 ${amtMode?'금액(원)':'수량(개)'}`;
+  renderStkPagination(totalPages);
   applyResize('stkTbl','stock');
 }
 
