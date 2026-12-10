@@ -487,6 +487,27 @@
 .exc-none{color:#B3261E;font-weight:700;}
 .exc-empty{padding:24px;text-align:center;color:var(--muted);font-size:12.5px;}
 .exc-help{font-size:11.5px;color:var(--muted);line-height:1.6;margin-bottom:10px;}
+.exc-split{display:flex;gap:14px;align-items:flex-start;margin-bottom:14px;}
+.exc-left{flex:1;min-width:0;}
+.exc-left .exc-wrap{margin-bottom:0;}
+.exc-4m{width:470px;flex-shrink:0;border:1px solid var(--line-lt);border-top:2px solid var(--point);background:#fff;}
+.exc-4m-hd{padding:8px 12px;border-bottom:1px solid var(--line-lt);font-size:13px;font-weight:700;color:var(--point);}
+.exc-4m-head{padding:8px 12px;font-size:12.5px;font-weight:700;color:#111827;background:var(--point-bg);border-bottom:1px solid var(--line-lt);line-height:1.5;}
+.exc-4m-note{padding:6px 12px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line-lt);line-height:1.5;}
+.m4{padding:8px 12px;border-bottom:1px solid var(--line-lt);}
+.m4:last-child{border-bottom:none;}
+.m4.on{background:#F8FAFC;}
+.m4-t{display:flex;align-items:center;gap:6px;cursor:pointer;font-size:12.5px;font-weight:700;color:#111827;}
+.m4-t .nm{min-width:74px;}
+.m4-t .bar{flex:1;height:8px;background:var(--bg-sub);position:relative;}
+.m4-t .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--point);}
+.m4-t .pc{width:96px;text-align:right;font-weight:700;}
+.m4-sub{font-size:11.5px;color:var(--muted);margin:4px 0 2px;line-height:1.5;}
+.m4-it{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#111827;padding:2px 0 2px 8px;cursor:pointer;}
+.m4-it:hover{background:var(--bg-sub);}
+.m4-it .r{white-space:nowrap;}
+.m4-it.hot .r,.m4-it.hot .n{color:#B3261E;font-weight:700;}
+@media (max-width:1100px){.exc-split{flex-direction:column;}.exc-4m{width:100%;}}
 @media (max-width:768px){.ship-tab-bar{padding:0 12px;}.exc-bar input[type=text]{width:100%;}}
 </style>
 <script src="smerp-fullscreen.js?v=1" defer></script>
@@ -2985,6 +3006,23 @@ const EXC_COLW_KEY = 'ship_exc_colw_v1';
 let excRows = [], excOn = new Set(EXC_GUBUN.map(g => g.key)), excGroupBy = 'manager', excGroupFilter = null;
 let excSortKey = 'ship_date', excSortAsc = false, excGSortKey = '_total', excGSortAsc = false;
 let excGroupsCur = [];
+// (V20261210-08) 4M 분석 — 발생률 분모(기간 내 완료 품목 전체 줄 수, DB 함수 ship_exc_base)
+let excBase = {}, excM4Filter = null, excM4Items = [];
+const EXC_M4 = [
+  { key: 'Man',      label: 'Man (사람)' },
+  { key: 'Machine',  label: 'Machine (바코드·설비)' },
+  { key: 'Material', label: 'Material (부품·거래처)' },
+  { key: 'Method',   label: 'Method (절차)' }
+];
+// 분류 기준(상무님 OK 2026-12-10): 사유 바코드/라벨 → Machine, 품목없음·미입고·수량부족·MOQ·품번 → Material,
+//   사유 없는 검수없이 출하·수량 미확인 → Method, 사유 없는 초과·부족 → Man, 그 외 사유(추가출하·직납 등) → Method
+function exc4m(r) {
+  const rs = r.reason || '';
+  if (/바코드|라벨/.test(rs)) return 'Machine';
+  if (/품목없음|미입고|수량부족|MOQ|P\s*\/?\s*NO|품번/i.test(rs)) return 'Material';
+  if (!rs && (r.gubun === '초과' || r.gubun === '부족')) return 'Man';
+  return 'Method';
+}
 
 function excCanView() { return !window.SMERP_AUTH || window.SMERP_AUTH.can('v', 'ship_exception'); }
 // (V20261210-07) 예외점검을 출하관리 옆 탭으로 — 권한(ship_exception v) 있을 때만 탭 표시, 주소 #exc 로 바로 열기
@@ -3038,15 +3076,23 @@ async function loadExc() {
   const box = document.getElementById('excBody');
   box.innerHTML = '<div class="exc-empty">불러오는 중...</div>';
   try {
-    const rows = await sbGetAll('ship_qty_exception_v',
-      `ship_date=gte.${a}-01&ship_date=lte.${excLastDay(b)}&order=ship_date.desc,ship_schedule_id.desc,item_id`);
+    const [rows, baseRows] = await Promise.all([
+      sbGetAll('ship_qty_exception_v',
+        `ship_date=gte.${a}-01&ship_date=lte.${excLastDay(b)}&order=ship_date.desc,ship_schedule_id.desc,item_id`),
+      fetch(SB_URL + '/rest/v1/rpc/ship_exc_base', { method: 'POST', headers: SB_HEADERS,
+        body: JSON.stringify({ p_from: `${a}-01`, p_to: excLastDay(b) }) }).then(res => res.ok ? res.json() : []).catch(() => [])
+    ]);
+    excBase = {};
+    (Array.isArray(baseRows) ? baseRows : []).forEach(x => {
+      (excBase[x.dim] = excBase[x.dim] || {})[x.k === '' ? '(미기재)' : x.k] = Number(x.total) || 0;
+    });
     excRows = rows.map(r => Object.assign(r, {
       recv: r.recv_manager || '',
       checker: r.checked_by || r.lot_completed_by || '',
       reason: r.force_reason || (r.gubun === '검수없이 출하' ? (r.nolot_reason || '') : ''),
       slip: r.slip_id ? `${r.slip_no || ('#' + r.slip_id)} ${r.slip_status || ''}` : ''
     }));
-    excGroupFilter = null;
+    excGroupFilter = null; excM4Filter = null;
     renderExc();
   } catch (e) {
     console.error(e);
@@ -3063,6 +3109,7 @@ function excFiltered(withGroup) {
   return excRows.filter(r => {
     if (!excOn.has(r.gubun)) return false;
     if (withGroup && excGroupFilter && excGroupVal(r, excGroupFilter.key) !== excGroupFilter.val) return false;
+    if (withGroup && excM4Filter && exc4m(r) !== excM4Filter) return false;
     if (!q) return true;
     return [r.customer, r.item_code, r.maker, r.maker_pn, r.description, r.manager, r.recv, r.checker, r.reason]
       .some(v => String(v || '').toLowerCase().includes(q));
@@ -3152,12 +3199,18 @@ function renderExc() {
     </tr>`;
   }).join('');
   const total = widths.reduce((s2, w) => s2 + w, 0);
-  const fltHtml = excGroupFilter ? `<span class="flt" onclick="pickExcGroup(null)">필터: ${excEsc(EXC_GROUPS.find(g => g.key === excGroupFilter.key).label)} = ${excEsc(excGroupFilter.val)} ✕</span>` : '';
+  const fltHtml = (excGroupFilter ? `<span class="flt" onclick="pickExcGroup(null)">필터: ${excEsc(EXC_GROUPS.find(g => g.key === excGroupFilter.key).label)} = ${excEsc(excGroupFilter.val)} ✕</span>` : '')
+    + (excM4Filter ? ` <span class="flt" onclick="pickExc4mClass(null)">4M: ${excEsc(EXC_M4.find(m => m.key === excM4Filter).label)} ✕</span>` : '');
   box.innerHTML = `
     <div class="exc-help">초과·부족 = 실제 출하수량(강제완료 입력값 또는 바코드 합계)이 출하지시와 다른 품목 · 수량 미확인 = 강제완료됐지만 실제 출하수량이 입력되지 않은 품목(11/24 이전 방식) · 사유(수량일치) = 수량은 같지만 강제완료 사유가 남은 품목 · 검수없이 출하 = 바코드 검수완료 전에 출하완료한 품목. 아래 상세 줄을 누르면 출하LOT 화면이 새 탭으로 열립니다.</div>
     <div class="exc-cards">${cards}</div>
-    <div class="exc-sec">담당자·항목별 집계 <select onchange="setExcGroup(this.value)" style="height:26px;border:1px solid var(--border);border-radius:2px;font-family:'Noto Sans KR',sans-serif;font-size:12px;">${gOpts}</select><span style="font-size:11.5px;color:var(--muted);font-weight:400;">줄을 누르면 아래 상세가 그 항목으로 걸러집니다</span></div>
-    <div class="exc-wrap"><table class="exc-table" id="excGroupTable"><thead><tr>${gHead}</tr></thead><tbody>${gBody}</tbody></table></div>
+    <div class="exc-split">
+      <div class="exc-left">
+        <div class="exc-sec">담당자·항목별 집계 <select onchange="setExcGroup(this.value)" style="height:26px;border:1px solid var(--border);border-radius:2px;font-family:'Noto Sans KR',sans-serif;font-size:12px;">${gOpts}</select><span style="font-size:11.5px;color:var(--muted);font-weight:400;">줄을 누르면 아래 상세가 그 항목으로 걸러집니다</span></div>
+        <div class="exc-wrap"><table class="exc-table" id="excGroupTable"><thead><tr>${gHead}</tr></thead><tbody>${gBody}</tbody></table></div>
+      </div>
+      ${excBuild4m(base)}
+    </div>
     <div class="exc-sec">상세 (${rows.length.toLocaleString()}줄) ${fltHtml}</div>
     <div class="exc-wrap"><table class="exc-table" id="excDetailTable" style="width:${total}px"><thead><tr>${dHead}</tr></thead><tbody>${dBody || `<tr><td colspan="${EXC_COLS.length}" class="exc-empty">조건에 맞는 건이 없습니다.</td></tr>`}</tbody></table></div>`;
   excInitResize(document.getElementById('excDetailTable'));
@@ -3172,6 +3225,76 @@ function pickExcGroup(val) {
   else excGroupFilter = { key: excGroupBy, val: val };
   renderExc();
 }
+
+// ── (V20261210-08) 4M 분석 창 — 집계 오른쪽 ──
+//   발생률 = 예외 줄 ÷ 기간 내 완료 품목 전체 줄(ship_exc_base). 평균의 2배 이상 + 5건 이상 = 빨강
+function excRateTop(rows, dim, minN, topN, exclBlank) {
+  const cnt = new Map();
+  rows.forEach(r => { const k = excGroupVal(r, dim); cnt.set(k, (cnt.get(k) || 0) + 1); });
+  const tot = excBase[dim] || {};
+  return Array.from(cnt.entries())
+    .filter(([k, n]) => n >= minN && tot[k] && !(exclBlank && k === '(미기재)'))
+    .map(([k, n]) => ({ dim, k, n, total: tot[k], rate: n / tot[k] }))
+    .sort((a, b) => b.rate - a.rate || b.n - a.n).slice(0, topN);
+}
+function excPct(v) { return (v * 100).toFixed(1) + '%'; }
+function excBuild4m(base) {
+  const all = (excBase.ALL || {}).ALL || 0;
+  excM4Items = [];
+  if (!base.length) return '<div class="exc-4m"><div class="exc-4m-hd">4M 분석</div><div class="exc-empty">분석할 건이 없습니다.</div></div>';
+  const avg = all ? base.length / all : 0;
+  const by = {}; EXC_M4.forEach(m => { by[m.key] = []; });
+  base.forEach(r => by[exc4m(r)].push(r));
+  const itemsHtml = (list, label) => list.map(it => {
+    const idx = excM4Items.push({ dim: it.dim, val: it.k }) - 1;
+    const hot = avg && it.rate >= avg * 2 && it.n >= 5;
+    return `<div class="m4-it ${hot ? 'hot' : ''}" onclick="pickExc4mItem(${idx})" title="${excEsc(label)} — 누르면 상세를 이 항목으로 거름"><span>${excEsc(label)} · ${excEsc(it.k)}</span><span class="r"><span class="n">${it.n}</span>/${it.total.toLocaleString()} = ${excPct(it.rate)}</span></div>`;
+  }).join('');
+  const sub = txt => `<div class="m4-sub">${txt}</div>`;
+  const ctAll = excBase.check_type || {};
+  const manEx = base.filter(r => r.check_type === 'manual').length, bcEx = base.filter(r => r.check_type === 'barcode').length;
+  const manRate = ctAll.manual ? manEx / ctAll.manual : 0, bcRate = ctAll.barcode ? bcEx / ctAll.barcode : 0;
+  const nolot = base.filter(r => r.gubun === '검수없이 출하'), nolotNo = nolot.filter(r => !r.reason).length;
+  const unk = base.filter(r => r.gubun === '수량 미확인').length;
+  const detail = {
+    Man: sub(`사유 없는 초과·부족 ${by.Man.length}줄 · 출하지시자·검수완료자별 전체 예외 발생률`)
+      + itemsHtml(excRateTop(base, 'manager', 5, 3), '출하지시자') + itemsHtml(excRateTop(base, 'checker', 5, 2, true), '검수완료자'),
+    Machine: sub(`바코드리딩불가·라벨 등 ${by.Machine.length}줄 · 수기확인 품목 발생률 ${excPct(manRate)} / 바코드 품목 ${excPct(bcRate)}${bcRate ? ` (${(manRate / bcRate).toFixed(1)}배)` : ''}`)
+      + itemsHtml(excRateTop(by.Machine, 'maker', 3, 2), '메이커') + itemsHtml(excRateTop(by.Machine, 'customer', 3, 2), '거래처'),
+    Material: sub(`품목없음·수량부족·MOQ·품번 불일치 ${by.Material.length}줄 · 메이커·거래처별 전체 예외 발생률`)
+      + itemsHtml(excRateTop(base, 'maker', 5, 3), '메이커') + itemsHtml(excRateTop(base, 'customer', 5, 3), '거래처'),
+    Method: sub(`검수없이 출하 ${nolot.length}줄(사유 미기재 ${nolot.length ? Math.round(nolotNo * 100 / nolot.length) : 0}%) · 수량 미확인 ${unk}줄`)
+      + itemsHtml(excRateTop(by.Method, 'customer', 5, 3), '거래처') + itemsHtml(excRateTop(by.Method, 'manager', 5, 2), '출하지시자')
+  };
+  const top = EXC_M4.slice().sort((a, b) => by[b.key].length - by[a.key].length)[0];
+  const topPct = Math.round(by[top.key].length * 100 / base.length);
+  const headTxt = {
+    Man: '사유 없는 초과·부족(사람 착오 가능성)이 가장 많습니다',
+    Machine: '바코드를 읽지 못해 수기·강제 처리한 건이 가장 많습니다',
+    Material: '품목 미입고·수량부족·품번 불일치가 가장 많습니다',
+    Method: `검수 절차를 건너뛰거나 기록이 빠진 건이 가장 많습니다 — 검수없이 출하 ${nolot.length}줄 중 사유 미기재 ${nolotNo}줄`
+  }[top.key];
+  const cards = EXC_M4.map(m => {
+    const n = by[m.key].length, pc = n * 100 / base.length;
+    return `<div class="m4 ${excM4Filter === m.key ? 'on' : ''}">
+      <div class="m4-t" onclick="pickExc4mClass('${m.key}')" title="누르면 상세를 이 4M으로 거름"><span class="nm">${excEsc(m.label)}</span><span class="bar"><i style="width:${pc.toFixed(1)}%"></i></span><span class="pc">${n.toLocaleString()}줄 ${pc.toFixed(0)}%</span></div>
+      ${detail[m.key]}
+    </div>`;
+  }).join('');
+  return `<div class="exc-4m">
+    <div class="exc-4m-hd">4M 분석</div>
+    <div class="exc-4m-head">${excEsc(top.label)} ${topPct}% — ${excEsc(headTxt)}</div>
+    <div class="exc-4m-note">예외 ${base.length.toLocaleString()}줄 / 완료 품목 ${all.toLocaleString()}줄 = 평균 발생률 ${excPct(avg)} · 항목 옆 숫자는 「예외/전체 = 발생률」, 빨강 = 평균 2배 이상·5건 이상</div>
+    ${cards}
+  </div>`;
+}
+function pickExc4mItem(i) {
+  const it = excM4Items[i]; if (!it) return;
+  if (EXC_GROUPS.some(g => g.key === it.dim)) excGroupBy = it.dim;
+  excGroupFilter = (excGroupFilter && excGroupFilter.key === it.dim && excGroupFilter.val === it.val) ? null : { key: it.dim, val: it.val };
+  renderExc();
+}
+function pickExc4mClass(k) { excM4Filter = (k === null || excM4Filter === k) ? null : k; renderExc(); }
 
 // 독립 컬럼 리사이즈 — 드래그한 컬럼만 변경, 표 너비 = 컬럼 합, localStorage(EXC_COLW_KEY)
 function excInitResize(table) {
