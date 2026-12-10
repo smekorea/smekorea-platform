@@ -1867,6 +1867,7 @@ body.m-legend-on #cat-legend{display:flex;}
         <label class="lk-chk"><input type="checkbox" id="dm-lk-wk" onchange="onLinkChk('wk')"> <span id="dm-lk-wk-lab">주간보고</span></label>
         <label class="lk-chk"><input type="checkbox" id="dm-lk-pj" onchange="onLinkChk('pj')"> 프로젝트 (세부진척현황)</label>
         <label class="lk-chk" id="dm-lk-ms-wrap" title="프로젝트를 체크해야 선택할 수 있습니다 — 프로젝트의 단계 상태를 마스터에 표시"><input type="checkbox" id="dm-lk-ms" onchange="onLinkChk('ms')"> 부품개발 마스터</label>
+        <label class="lk-chk" title="회사·해외법인의 수상·인증·언론보도 등을 전사 캘린더·연혁의 연혁·수상에 기록합니다"><input type="checkbox" id="dm-lk-hist" onchange="onLinkChk('hist')"> 회사연혁</label>
         <label class="lk-chk" title="상태가 「일정」인 건을 그 주 금주계획에 올립니다 — 연동하지 않으려면 체크를 해제하세요"><input type="checkbox" id="dm-lk-plan" onchange="this.dataset.touched='1'"> 금주계획</label>
         <label class="lk-chk" id="dm-lk-vis-wrap" title="거래처 방문·미팅·식사를 업무보고 거래처관계관리 방문현황에 올립니다 — 일정이면 계획, 완료면 실행"><input type="checkbox" id="dm-lk-vis" onchange="this.dataset.touched='1';visChkUI()"> 거래처 방문</label>
         <select id="dm-link-type" class="dm-input" style="display:none;" onchange="onLinkTypeChange()">
@@ -1875,6 +1876,7 @@ body.m-legend-on #cat-legend{display:flex;}
           <option value="weekly">주간업무</option>
           <option value="weekly_row" id="dm-link-opt-row" hidden>주간업무 (업무보고에서 등록한 줄)</option>
           <option value="project">부품개발 (세부진척현황·마스터)</option>
+          <option value="history">회사연혁</option>
         </select>
         <label id="dm-link-all-wrap" style="display:none;align-items:center;gap:4px;font-size:12px;cursor:pointer;"><input type="checkbox" id="dm-link-all" onchange="fillLinkTargets();if(linkDual)fillLinkTargets('project')"> 전체 부서 보기</label>
         <span id="dm-link-state" style="margin-left:auto;font-size:11px;font-weight:700;padding:2px 8px;border-radius:10px;display:none;"></span>
@@ -1919,6 +1921,17 @@ body.m-legend-on #cat-legend{display:flex;}
             <div class="dm-field"><label class="dm-label">대분류</label><select id="dm-link-wk-cat" class="dm-input"></select></div>
             <div class="dm-field" style="flex:2;align-self:flex-end;font-size:11px;color:#6b7280;padding-bottom:8px;">거래처·메이커는 위 일지 칸 값으로 등록됩니다.</div>
           </div>
+        </div>
+      </div>
+      <div id="dm-link-hist-row" style="display:none;margin-top:8px;">
+        <div class="dm-row" style="margin-bottom:0;">
+          <div class="dm-field"><label class="dm-label">구분 <span style="color:#C8001E;">*</span></label><select id="dm-link-hist-kind" class="dm-input">
+            <option value="">선택하세요</option><option value="수상">수상</option><option value="인증">인증</option><option value="언론보도">언론보도</option><option value="기타연혁">기타연혁</option>
+          </select></div>
+          <div class="dm-field"><label class="dm-label">법인</label><select id="dm-link-hist-entity" class="dm-input">
+            <option value="HQ">한국 HQ</option><option value="GSMEIN">인도 GSMEIN</option><option value="SMECN">중국 SMECN</option><option value="SMETH">태국 SMETH</option><option value="ALL">전 법인 공통</option>
+          </select></div>
+          <div class="dm-field" style="flex:2;align-self:flex-end;font-size:11px;color:#6b7280;padding-bottom:8px;">일지의 제목·내용이 전사 캘린더·연혁의 연혁·수상에 그대로 기록됩니다.</div>
         </div>
       </div>
       <div id="dm-vis-box" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed rgba(26,79,160,.25);">
@@ -5526,7 +5539,7 @@ const LINK_NUM='①②③④⑤⑥⑦⑧';
 const LINK_DEPTS=['개발기획팀','자재구매팀','개발구매팀','출하팀','제조팀'];
 const LINK_CATS=['영업','구매','품질','재고','마감','사내','기타'];
 const LINK_CORP={'SMEIN(N)':'GSMEIN','SMECN':'SMECN','SMETH':'SMETH'};
-const LINK_LABEL={directive:'지시',project:'프로젝트',weekly:'주간업무',weekly_row:'주간업무'};
+const LINK_LABEL={directive:'지시',project:'프로젝트',weekly:'주간업무',weekly_row:'주간업무',history:'회사연혁'};
 var linkData={};          // 종류별로 불러온 목록 (창을 열 때마다 새로 읽는다)
 var linkPreset=null;      // 수정 중인 일지에 이미 걸려 있는 연동 {type,refId,stage}
 var linkQuiet=null;       // 배열이면 연동 알림을 모아 둔다(엑셀 업로드 일괄 등록)
@@ -5543,18 +5556,21 @@ var linkDual=false, linkDualWk=false, linkPresetPj=null, linkPresetWk=null;   //
 function linkPjOn(){ return document.getElementById('dm-link-type').value==='project'||linkDual; }
 function linkMsChk(){ var m=document.getElementById('dm-lk-ms'); return !!(m&&m.checked&&linkPjOn()); }
 function setLinkChecks(type,dual,dualWk,ms){
-  var d=document.getElementById('dm-lk-dir'), w=document.getElementById('dm-lk-wk'), p=document.getElementById('dm-lk-pj'), m=document.getElementById('dm-lk-ms'); if(!d) return;
+  var d=document.getElementById('dm-lk-dir'), w=document.getElementById('dm-lk-wk'), p=document.getElementById('dm-lk-pj'), m=document.getElementById('dm-lk-ms'), h=document.getElementById('dm-lk-hist'); if(!d) return;
   linkDual=!!dual&&type==='directive'; linkDualWk=!linkDual&&!!dualWk&&type==='directive';
   d.checked=type==='directive'; p.checked=type==='project'||linkDual; w.checked=p.checked||type==='weekly'||type==='weekly_row'||linkDualWk;
+  if(h) h.checked=type==='history';
   w.disabled=p.checked; m.disabled=!p.checked; m.checked=!!ms&&p.checked;
   document.getElementById('dm-lk-ms-wrap').style.opacity=p.checked?'':'.45';
   document.getElementById('dm-lk-wk-lab').textContent=p.checked?'주간보고 (신규개발 줄로 자동)':type==='weekly_row'?'주간보고 (업무보고에서 등록한 줄)':linkDualWk?'주간보고 (새 줄)':'주간보고';
 }
 function onLinkChk(which){
-  var d=document.getElementById('dm-lk-dir'), w=document.getElementById('dm-lk-wk'), p=document.getElementById('dm-lk-pj'), m=document.getElementById('dm-lk-ms'), note=document.getElementById('dm-link-note');
+  var d=document.getElementById('dm-lk-dir'), w=document.getElementById('dm-lk-wk'), p=document.getElementById('dm-lk-pj'), m=document.getElementById('dm-lk-ms'), h=document.getElementById('dm-lk-hist'), note=document.getElementById('dm-link-note');
   if(which==='pj'&&!p.checked) m.checked=false;
+  if(which==='hist'&&h.checked){ d.checked=false; p.checked=false; w.checked=false; m.checked=false; }
+  else if(which!=='hist'&&h&&h.checked) h.checked=false;
   var row=!!(linkPreset&&linkPreset.type==='weekly_row');
-  var type=d.checked?'directive':p.checked?'project':w.checked?(row?'weekly_row':'weekly'):'';
+  var type=h&&h.checked?'history':d.checked?'directive':p.checked?'project':w.checked?(row?'weekly_row':'weekly'):'';
   document.getElementById('dm-link-type').value=type;
   setLinkChecks(type,d.checked&&p.checked,d.checked&&w.checked&&!p.checked,m.checked);
   if(note){ note.textContent=''; note.style.display='none'; }
@@ -5826,10 +5842,11 @@ async function onLinkTypeChange(){
   document.getElementById('dm-link-wk-row').style.display=(type==='weekly'||linkDualWk)?'':'none';
   document.getElementById('dm-link-wk').style.display=linkDualWk?'none':'';
   if(linkDualWk) document.getElementById('dm-link-wk-new').style.display='';
+  document.getElementById('dm-link-hist-row').style.display=type==='history'?'':'none';
   document.getElementById('dm-link-ms-box').style.display=linkMsChk()&&document.getElementById('dm-link-pj').value?'':'none';
-  document.getElementById('dm-link-all-wrap').style.display=type?'flex':'none';
+  document.getElementById('dm-link-all-wrap').style.display=type&&type!=='history'?'flex':'none';
   updateLinkHint();
-  if(!type||type==='weekly_row') return;
+  if(!type||type==='weekly_row'||type==='history') return;
   var busy={directive:'dm-link-dir',project:'dm-link-pj',weekly:'dm-link-wk'}[type];
   ['dm-link-dir','dm-link-pj','dm-link-wk'].forEach(function(x){ var e=document.getElementById(x); if(e.value) e.dataset.keep=e.value; });
   document.getElementById(busy).innerHTML='<option value="">불러오는 중…</option>';
@@ -5917,7 +5934,7 @@ function updateLinkPath(){
   var type=document.getElementById('dm-link-type').value;
   var msOn=linkMsChk()&&!!document.getElementById('dm-link-ms').value;
   var pjT=['세부진척현황','주간업무(신규개발)'].concat(msOn?[document.getElementById('dm-link-ms').value==='new'?'마스터 신규':document.getElementById('dm-link-ms-st').value?'마스터 단계':'마스터 연결']:[]);
-  var tgt={directive:['지시사항'].concat(linkDual?pjT:linkDualWk?['주간업무(새 줄)']:[]),weekly:['주간업무'],weekly_row:['주간업무'],project:pjT}[type];
+  var tgt={directive:['지시사항'].concat(linkDual?pjT:linkDualWk?['주간업무(새 줄)']:[]),weekly:['주간업무'],weekly_row:['주간업무'],project:pjT,history:['연혁·수상']}[type];
   if(!tgt){ el.style.display='none'; return; }
   el.innerHTML='반영: <b>일지</b> → '+tgt.join(' · ');
   el.style.display='';
@@ -5935,6 +5952,12 @@ function updateLinkHint(){
     return;
   }
   if(type==='weekly_row'){ el.innerHTML='업무보고 주간업무에서 등록한 줄과 1:1로 연결되어 있습니다. 저장하면 그 줄의 내용·작성일자도 함께 바뀝니다.'; el.style.display=''; return; }
+  if(type==='history'){
+    var schedH=document.getElementById('dm-status').value==='일정';
+    el.innerHTML=schedH?'<b style="color:#C8001E;">상태가 「일정」이라 지금은 반영되지 않습니다.</b> 완료·진행중으로 바꿔 저장할 때 전사 캘린더·연혁의 연혁·수상에 반영됩니다.'
+      :'저장하면 일지의 제목·내용이 전사 캘린더·연혁의 연혁·수상에 반영됩니다.';
+    el.style.display=''; return;
+  }
   if((linkDual||linkDualWk)&&document.getElementById('dm-status').value==='일정'){ el.innerHTML='<b style="color:#C8001E;">상태가 「일정」이라 지금은 지시사항·'+(linkDual?'세부진척현황':'주간보고')+' 모두 반영되지 않습니다.</b> 완료·진행중으로 바꿔 저장할 때 반영되니, 그때 체크와 대상을 다시 확인해 주세요.'; el.style.display=''; return; }
   var where={directive:linkDual?'선택한 지시사항의 활동내용과 선택한 프로젝트의 세부진척현황(주간업무에는 신규개발 줄)':linkDualWk?'선택한 지시사항의 활동내용과 주간업무 새 줄':'선택한 지시사항의 활동내용',project:'선택한 프로젝트의 세부 진척현황(주간업무에는 신규개발 줄로 표시)',weekly:'선택한 주간업무 줄의 일자별 활동'}[type];
   var sched=document.getElementById('dm-status').value==='일정';
@@ -5951,7 +5974,10 @@ function resetLinkUI(r){
     // v1.29: 금주계획 연동 전(11/9 이전)에 만든 업무 일정은 열 때 체크된 상태로
     pc.checked=r?(!!r.link_plan||(!r.link_plan&&String(r.created_at||'')<'2026-11-09'&&r.category!=='개인업무')):true; setTimeout(planChkByCat,0); })();
   visReset(r);
-  linkPreset=(r&&r.link_type&&r.link_ref_id)?{type:r.link_type,refId:r.link_ref_id,stage:r.link_stage||''}:null;
+  linkPreset=(r&&r.link_type&&(r.link_ref_id||r.link_type==='history'))?{type:r.link_type,refId:r.link_ref_id,stage:r.link_stage||''}:null;
+  var hkEl=document.getElementById('dm-link-hist-kind'), heEl=document.getElementById('dm-link-hist-entity');
+  if(hkEl) hkEl.value=(r&&r.history_kind)||'';
+  if(heEl) heEl.value=(r&&r.history_entity)||'HQ';
   var mkEl=document.getElementById('dm-maker'); if(mkEl&&!r) mkEl.value='';
   linkData.dirs=linkData.items=linkData.weekly=null;
   ['dm-link-dir','dm-link-pj','dm-link-wk'].forEach(function(id){ var e=document.getElementById(id); e.innerHTML=''; delete e.dataset.keep; });
@@ -5978,15 +6004,15 @@ function resetLinkUI(r){
   // 저장된 연동 상태 표시 (2026-10-14) — 수정 창을 열자마자 연동 여부를 알 수 있게
   var st=document.getElementById('dm-link-state');
   if(st){
-    if(r&&r.link_type&&r.link_ref_id){
+    if(r&&r.link_type&&(r.link_ref_id||r.link_type==='history')){
       var done=!!r.link_log_id;
       // 입력·연동 경로 (2026-10-14): 입력한 곳(굵게) → 연동된 곳 — 업무보고 화면과 같은 표기
       var lkSet=function(first){
-        var tgt={directive:['지시사항'],project:['진척현황','주간업무'],weekly:['주간업무'],weekly_row:['주간업무']}[r.link_type]||[];   // 저장된 연동 표시
+        var tgt={directive:['지시사항'],project:['진척현황','주간업무'],weekly:['주간업무'],weekly_row:['주간업무'],history:['연혁·수상']}[r.link_type]||[];   // 저장된 연동 표시
         var path=r.origin==='업무보고'?[first,'일지'].concat(tgt.filter(function(x){return x!==first;})):['일지'].concat(tgt);
         st.innerHTML='🔗 입력·연동: <b>'+path[0]+'</b> → '+path.slice(1).join(' → ')+' · '+(done?'반영 완료':'반영 전');
       };
-      lkSet(r.link_type==='directive'?'지시사항':r.link_type==='project'?'진척현황':'주간업무');
+      lkSet(r.link_type==='directive'?'지시사항':r.link_type==='project'?'진척현황':r.link_type==='history'?'연혁·수상':'주간업무');
       if(SB&&r.origin==='업무보고'&&r.link_type==='project'&&r.link_log_id){   // 프로젝트 활동은 입력한 탭(주간업무·진척현황·마스터)을 dev_logs.origin 에서 읽는다
         SB.from('dev_logs').select('origin').eq('id',r.link_log_id).single().then(function(q){
           var o=q&&q.data&&q.data.origin; if(['주간업무','진척현황','마스터','금주계획'].indexOf(o)>=0) lkSet(o);
@@ -6005,6 +6031,11 @@ function readLinkSel(obj){
   var isSched=obj.status==='일정';
   if(type==='weekly_row') return (linkPreset&&linkPreset.type==='weekly_row')?{type:type,refId:linkPreset.refId,stage:null}:null;
   if(!isSched&&!obj.title&&!obj.content){ alert('업무보고에 반영할 제목이나 내용을 입력해주세요.'); return false; }
+  if(type==='history'){
+    var hk=document.getElementById('dm-link-hist-kind').value, he=document.getElementById('dm-link-hist-entity').value;
+    if(!hk){ alert('회사연혁 구분을 선택해주세요.'); return false; }
+    return {type:type,refId:null,stage:null,historyKind:hk,historyEntity:he||'HQ'};
+  }
   var pjSel=null;
   if(type==='project'||(type==='directive'&&linkDual)){
     var pv=document.getElementById('dm-link-pj').value;
@@ -6174,9 +6205,11 @@ async function applyDiaryLink(id,sel){
     }
     if(want.pjNew) refId=await createLinkPjNew(want.pjNew,rec,want.ms);
     var stage=want.type==='project'?(want.stage||null):null;
-    var same=(rec.link_type||null)===(want.type||null)&&String(rec.link_ref_id||'')===String(refId||'')&&String(rec.link_stage||'')===String(stage||'');
+    var same=(rec.link_type||null)===(want.type||null)&&String(rec.link_ref_id||'')===String(refId||'')&&String(rec.link_stage||'')===String(stage||'')
+      &&(want.type!=='history'||(String(rec.history_kind||'')===String(want.historyKind||'')&&String(rec.history_entity||'')===String(want.historyEntity||'')));
     var res=same? await SB.from('work_diary').select('*').eq('id',id).single()
-                : await SB.from('work_diary').update({link_type:want.type||null,link_ref_id:refId||null,link_stage:stage}).eq('id',id).select().single();
+                : await SB.from('work_diary').update({link_type:want.type||null,link_ref_id:refId||null,link_stage:stage,
+                    history_kind:want.type==='history'?want.historyKind:null,history_entity:want.type==='history'?(want.historyEntity||'HQ'):null}).eq('id',id).select().single();
     if(res.error) throw res.error;
     Object.assign(rec,res.data);
     if(want.type==='project'&&want.ms&&refId) await applyLinkMaster(refId,want.ms,stage,rec.date,!!want.pjNew);
@@ -6244,8 +6277,8 @@ async function applyLinkMaster(itemId,ms,stage,date,isNew){
 function linkCellHtml(r){
   if(!r||!r.link_type) return '';
   var done=!!r.link_log_id;
-  var first={directive:'지시사항',project:'진척현황',weekly:'주간업무',weekly_row:'주간업무'}[r.link_type]||'';
-  var tgt={directive:['지시사항'],project:['진척현황','주간업무'],weekly:['주간업무'],weekly_row:['주간업무']}[r.link_type]||[];
+  var first={directive:'지시사항',project:'진척현황',weekly:'주간업무',weekly_row:'주간업무',history:'연혁·수상'}[r.link_type]||'';
+  var tgt={directive:['지시사항'],project:['진척현황','주간업무'],weekly:['주간업무'],weekly_row:['주간업무'],history:['연혁·수상']}[r.link_type]||[];
   var path=r.origin==='업무보고'?[first,'일지'].concat(tgt.filter(function(x){ return x!==first; })):['일지'].concat(tgt);
   return '<span onclick="event.stopPropagation();editDiary(\''+r.id+'\')" title="'+(done?'반영 완료':'반영 전 (일정 등)')+' — 눌러서 연동 확인" style="cursor:pointer;display:inline-block;font-size:11px;line-height:1.4;padding:2px 6px;border-radius:8px;'
     +(done?'background:#e7f6ec;color:#15803d;':'background:#fff4e5;color:#b45309;')+'"><b>'+path[0]+'</b> → '+path.slice(1).join(' · ')+'</span>';
