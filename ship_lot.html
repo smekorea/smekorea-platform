@@ -2498,8 +2498,19 @@
     if (!row) return;
     const total = currentLotEntries.reduce((s,l)=>s+(parseFloat(l.qty)||0),0);
     if (total < (row.qty_required||0)) { showToast('⚠ 등록된 LOT 수량 합계가 필요수량보다 적습니다', true); return; }
+    // (V20261210-03) LOT 수기 합계가 출하지시보다 많으면 사유 필수 — 사유 없이 초과 완료되던 경로 차단
+    let overReason = null;
+    if (total > (row.qty_required||0)) {
+      const ans = prompt(`출하지시 수량보다 많습니다.\n출하지시 ${(row.qty_required||0).toLocaleString()} / LOT 합계 ${total.toLocaleString()} (초과 ${(total-(row.qty_required||0)).toLocaleString()})\n\n초과 출하 사유를 입력해주세요. (취소하면 완료하지 않습니다)`, '');
+      if (ans === null) return;
+      overReason = ans.trim();
+      if (!overReason) { showToast('⚠ 초과 출하 사유를 입력해주세요', true); return; }
+    }
     const now = new Date().toISOString();
-    await sbPatch('ship_lot_item', row.id, { is_done: true, checked_by: workerName, checked_at: now, qty_scanned: total });
+    const lotDoneBody = { is_done: true, checked_by: workerName, checked_at: now, qty_scanned: total };
+    if (overReason) lotDoneBody.force_reason = row.force_reason ? (row.force_reason + ' / 초과: ' + overReason) : ('초과: ' + overReason);
+    await sbPatch('ship_lot_item', row.id, lotDoneBody);
+    if (overReason) row.force_reason = lotDoneBody.force_reason;
     row.is_done = true; row.checked_by = workerName; row.qty_scanned = total; row.lot_count = currentLotEntries.length;
     showToast(`✓ ${row.item_code} LOT 등록 완료 (${currentLotEntries.length}건, ${workerName})`);
     closeLotModal();
@@ -3227,6 +3238,12 @@
     // (V20261124-08) 바코드리딩불가·수기 미확인 품목도 실제 출하수량을 정해야 거래명세서 수량이 맞음
     const noQty = perItem.filter(it => it.qty === null || !isFinite(it.qty) || it.qty < 0);
     if (noQty.length) { showToast('⚠ 모든 품목의 실제 출하수량을 입력해주세요 (' + noQty.map(it => it.itemCode).join(', ') + ')', true); return; }
+    // (V20261210-03) 실제 출하수량이 출하지시와 다른 품목(초과·부족)은 그 품목에 사유 필수 — 출하관리 「예외점검」에서 월별 확인
+    const diffNoReason = perItem.filter(it => {
+      const ir = itemRows.find(r => String(r.id) === String(it.itemId));
+      return ir && Number(it.qty) !== Number(ir.qty_required || 0) && !it.text;
+    });
+    if (diffNoReason.length) { showToast('⚠ 출하지시와 수량이 다른 품목은 사유를 입력해주세요 (' + diffNoReason.map(it => it.itemCode).join(', ') + ')', true); return; }
 
     // 품목별 사유·실제 출하수량을 ship_lot_item에 개별 저장
     for (const it of perItem) {
