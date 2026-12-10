@@ -818,12 +818,53 @@ function renderPo(){
 }
 
 let poDraft = [];
-function createPoFromForecast(){
+// (V20261210) 발주 단가 A/B/C 선택 — 단가테이블(price_rule, 메이커품번 기준) 연동
+//  A = 최저 매입단가(특별단가 포함) — 조건 탭 「최저단가 적용」 + 품번별 「최저단가 적용 허용」일 때만
+//  B = 본사 기준단가(국내및그외업체) — 기본값
+//  C = 기존 추정단가(재고·매출 평균)
+async function loadPoPriceOpts(){
+  const mpns=[...new Set(poDraft.flatMap(d=>String(d.maker_pn||'').split(' / ').map(v=>v.trim()).filter(Boolean)))];
+  let rules=[],pmap={},okSet=new Set(),condOn=false;
+  if(mpns.length){
+    try{
+      for(let i=0;i<mpns.length;i+=200){
+        const part=mpns.slice(i,i+200);
+        rules=rules.concat(await sbAll('price_rule','maker_pn,partner_id,partner_name,buy_price,valid_from',q=>q.eq('entity','KOREA').is('valid_to',null).not('buy_price','is',null).in('maker_pn',part)));
+        (await sbAll('maker_pn_master','maker_pn,lowest_price_ok',q=>q.in('maker_pn',part))).forEach(m=>{if(m.lowest_price_ok)okSet.add(m.maker_pn);});
+      }
+      const {data:cd}=await sb.from('price_condition').select('lowest_price_enabled').eq('entity','KOREA').eq('maker','SMART').maybeSingle();
+      condOn=!!(cd&&cd.lowest_price_enabled);
+    }catch(e){ console.warn('단가테이블 조회 실패',e); }
+  }
+  rules.forEach(r=>{(pmap[r.maker_pn]=pmap[r.maker_pn]||[]).push(r);});
+  poDraft.forEach(d=>{
+    const mp=String(d.maker_pn||'').split(' / ').map(v=>v.trim()).find(v=>pmap[v])||'';
+    const rs=pmap[mp]||[];
+    const base=rs.find(r=>r.partner_id==null);
+    const low=rs.slice().sort((a,b)=>Number(a.buy_price)-Number(b.buy_price))[0];
+    const aOk=condOn&&okSet.has(mp);
+    d.opts={
+      A: low?{price:Number(low.buy_price),src:low.partner_id==null?'기준단가':low.partner_name,ok:aOk}:null,
+      B: base?{price:Number(base.buy_price),src:'기준단가',ok:true}:null,
+      C: d.est_price>0?{price:Number(d.est_price),src:'추정단가',ok:true}:null
+    };
+    d.price_key=d.opts.B?'B':(d.opts.C?'C':'');
+    applyPoPrice(d);
+  });
+}
+function applyPoPrice(d){
+  const o=d.price_key&&d.opts&&d.opts[d.price_key];
+  d.unit_price=o?o.price:null;
+  d.price_note=o?('단가'+d.price_key+' '+o.src+' '+o.price):null;
+}
+function setPoPrice(i,k){const d=poDraft[i];if(!d.opts[k]||!d.opts[k].ok)return;d.price_key=k;applyPoPrice(d);renderPoDraft();}
+async function createPoFromForecast(){
   const codes = [...document.querySelectorAll('.fc-ck:checked')].map(c=>c.dataset.code);
   if(!codes.length){ alert('발주할 품목을 선택해주세요.'); return; }
   poDraft = codes.map(c=>{ const r = FC.find(x=>x.code===c); return {
     item_code:c, maker_pn:r.it.maker_pn||'', description:r.it.description||'',
-    qty_ordered:r.order, unit_price:r.price, target_ym:r.targetYm }; });
+    qty_ordered:r.order, unit_price:r.price, est_price:r.price, target_ym:r.targetYm }; });
+  await loadPoPriceOpts();
   openPoModal(true);
 }
 function openPoModal(fromFc){
@@ -840,14 +881,20 @@ function renderPoDraft(){
   if(!poDraft.length){ $('pmItems').innerHTML = '<div class="note">발주예측 탭에서 품목을 선택한 뒤 [선택 항목 발주 등록]을 누르면 품목이 채워집니다.</div>'; return; }
   $('pmItems').innerHTML = `<div class="tbl-wrap" style="max-height:320px;"><table>
     <thead><tr><th style="width:95px;">품목코드</th><th style="width:130px;">메이커품번</th><th>품명</th>
-    <th class="num" style="width:120px;">발주수량</th><th class="ctr" style="width:50px;"></th></tr></thead>
-    <tbody>${poDraft.map((d,i)=>`<tr>
+    <th class="num" style="width:120px;">발주수량</th><th style="width:230px;">발주단가 (A 최저 · B 기준 · C 추정)</th>
+    <th class="num" style="width:95px;">B 대비 절감</th><th class="ctr" style="width:50px;"></th></tr></thead>
+    <tbody>${poDraft.map((d,i)=>{const o=d.opts||{};const btn=k=>{const x=o[k];if(!x)return `<button class="btn btn-sm" disabled title="단가 없음" style="opacity:.35;">${k}</button>`;
+        const on=d.price_key===k;return `<button class="btn btn-sm${on?' btn-p':''}" ${x.ok?'':'disabled style="opacity:.45;"'} title="${esc(x.src)} ${x.price}${x.ok?'':' — 최저단가 적용 허용 품번 아님 (단가표 ⑤ 조건)'}" onclick="setPoPrice(${i},'${k}')">${k} ${Number(x.price).toLocaleString()}</button>`;};
+      const save=(o.B&&d.unit_price!=null)?(o.B.price-d.unit_price)*(d.qty_ordered||0):0;
+      return `<tr>
       <td>${esc(d.item_code)}</td><td>${esc(d.maker_pn)}</td><td>${esc(d.description)}</td>
       <td class="num"><input type="number" min="0" value="${d.qty_ordered}" style="width:105px;text-align:right;"
-        onchange="poDraft[${i}].qty_ordered=Number(this.value)||0"></td>
+        onchange="poDraft[${i}].qty_ordered=Number(this.value)||0;renderPoDraft();"></td>
+      <td style="white-space:nowrap;">${['A','B','C'].map(btn).join(' ')}</td>
+      <td class="num" style="${save>0?'color:#047857;font-weight:600;':''}">${save?Math.round(save).toLocaleString():''}</td>
       <td class="ctr"><button class="btn btn-sm" onclick="poDraft.splice(${i},1);renderPoDraft();">×</button></td>
-    </tr>`).join('')}</tbody></table></div>
-    <div class="foot">${poDraft.length}개 품목</div>`;
+    </tr>`;}).join('')}</tbody></table></div>
+    <div class="foot">${poDraft.length}개 품목 · 발주금액 ${Math.round(poDraft.reduce((a,d)=>a+(d.unit_price||0)*(d.qty_ordered||0),0)).toLocaleString()}원 · B(기준단가) 대비 절감 ${Math.round(poDraft.reduce((a,d)=>a+((d.opts&&d.opts.B&&d.unit_price!=null)?(d.opts.B.price-d.unit_price)*(d.qty_ordered||0):0),0)).toLocaleString()}원</div>`;
 }
 function closePoModal(){ $('poMask').classList.remove('on'); }
 
@@ -866,7 +913,7 @@ async function savePo(){
     }).select().single();
     if(e1) throw new Error(e1.message);
     const items = poDraft.map(d=>({ po_id:hd.id, item_code:d.item_code, maker_pn:d.maker_pn,
-      description:d.description, qty_ordered:d.qty_ordered, qty_received:0, unit_price:d.unit_price||null }));
+      description:d.description, qty_ordered:d.qty_ordered, qty_received:0, unit_price:d.unit_price||null, note:d.price_note||null }));
     const {data:ins, error:e2} = await sb.from('smart_po_item').insert(items).select('id,item_code,qty_ordered');
     if(e2) throw new Error(e2.message);
     let allocMsg='';
