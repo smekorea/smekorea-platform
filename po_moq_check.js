@@ -1,10 +1,13 @@
 // po_moq_check.js — (V20261210-04) 해외법인 PO 등록 시 MOQ·주문단위·BOX 점검
-// 기준: 기준정보 품번군 기준(maker_pn_leadtime) — 메이커 + 메이커품번 앞자리(가장 긴 일치)
+// 기준 1순위 (V20261210-05): 기준정보 품목 마스터의 품번별 MOQ·BOX MOQ (maker_pn_master, 보조메이커품번 포함)
+//   → 주문단위 = MOQ, BOX 올림 기준 = BOX MOQ의 80%
+// 기준 2순위: 품번군 기준(maker_pn_leadtime) — 메이커 + 메이커품번 앞자리(가장 긴 일치)
 //   moq(최소수량) / order_unit(주문단위 배수) / box_unit(BOX 수량) / box_threshold(BOX 올림 기준 수량)
 // 권장수량 계산은 스마트 자재관리 발주(adjustQty)와 같은 방식
 // 사용: await PoMoq.load(sb) → PoMoq.check(maker, mkpn, qty) / PoMoq.cell(r) / await PoMoq.confirmRows(rows)
 (function(){
-  let RULES = null;
+  let RULES = null, PN = null;
+  const BOX_RATIO = 0.8;
   const up = v => String(v == null ? '' : v).trim().toUpperCase();
   const fmt = n => Number(n || 0).toLocaleString();
   const tr = s => (window.SMERP_I18N && SMERP_I18N.t) ? SMERP_I18N.t(s) : s;
@@ -12,6 +15,20 @@
 
   async function load(sb){
     if (RULES) return RULES;
+    PN = {};
+    try {
+      for (let pg = 0;; pg++) {
+        const {data, error} = await sb.from('maker_pn_master').select('brand,maker_pn,sub_maker_pn,moq,box_moq')
+          .not('moq', 'is', null).order('id', {ascending:true}).range(pg*1000, pg*1000+999);
+        if (error) throw error;
+        (data || []).forEach(m => {
+          const r = {src:'품번', M: up(m.brand), moq: m.moq, order_unit: m.moq, box_unit: m.box_moq || null,
+                     box_threshold: (m.box_moq && m.box_moq > m.moq) ? Math.round(m.box_moq * BOX_RATIO) : null};
+          [m.maker_pn, m.sub_maker_pn].forEach(k => { if (k) (PN[up(k)] = PN[up(k)] || []).push(r); });
+        });
+        if (!data || data.length < 1000) break;
+      }
+    } catch(e) { console.warn('품번별 MOQ 로드 실패', e); }
     try {
       const {data, error} = await sb.from('maker_pn_leadtime').select('maker_name,pfx,moq,order_unit,box_unit,box_threshold');
       if (error) throw error;
@@ -25,6 +42,8 @@
     if (!RULES) return null;
     const M = up(maker), P = up(mkpn);
     if (!P) return null;
+    const hit = PN && PN[P];
+    if (hit) return hit.find(r => !M || !r.M || M.includes(r.M) || r.M.includes(M)) || hit[0];
     return RULES.find(r => P.startsWith(r.P) && (!M || !r.M || M.includes(r.M) || r.M.includes(M))) || null;
   }
   function recommend(qty, r){
