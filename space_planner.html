@@ -836,7 +836,6 @@ body.s5only #appTabs{display:none!important}
     <aside class="s5side">
       <div class="s5sum s5set" id="s5Sum"></div>
       <div class="s5ban" id="s5Ban"></div>
-      <div id="s5Mode"><button class="btn sm on" data-s5m="check" data-perm="v">점검</button><button class="btn sm" data-s5m="set" data-perm="f">구역 설정</button></div>
       <div id="s5Filter" class="s5set"><button class="btn sm on" data-s5f="all" data-perm="v">전체</button><button class="btn sm" data-s5f="daily" data-perm="v">매일</button><button class="btn sm" data-s5f="fri" data-perm="v">금요 대청소</button></div>
       <details class="s5sec s5chk"><summary>최근 30일 통계</summary><div id="s5Stat"></div></details>
       <details class="s5sec" open><summary>층별 5S 담당</summary><div id="s5Zones"></div></details>
@@ -6454,7 +6453,7 @@ document.addEventListener('click', e => {
   if (!e.target.closest('.dd')) document.querySelectorAll('.dd.open').forEach(d => d.classList.remove('open'));
 });
 /* ---------- 5S 관리 (2026-12-08): 층별 3D 표 + 좌측 패널(5S 정의·구역·인원·기준) ---------- */
-const S5 = {zones:[], stds:[], defs:[], fri:{dow:5, start:'08:20', end:'09:00'}, emps:[], snaps:{}, cells:[], filter:'all', who:null, sel:null, busy:false, first:true, mode:'check', date:'', ck:{}, view:'grid', more:{}, snapH:''};
+const S5 = {zones:[], stds:[], defs:[], fri:{dow:5, start:'08:20', end:'09:00'}, emps:[], snaps:{}, cells:[], filter:'all', who:null, sel:null, busy:false, first:true, mode:'set', date:'', ck:{}, view:'grid', more:{}, snapH:''};
 const S5_COLS = ['사무동', '현장동', '창고동'];
 const S5_CYC = {daily:'매일', fri:'금요 대청소', both:'매일 + 금요 대청소'};
 const S5_SN = ['정리', '정돈', '청소', '청결', '습관화', '기타'];
@@ -6530,7 +6529,6 @@ async function s5Init(force){
     if (!S5.date) S5.date = s5Ymd(new Date());
     await s5Load(); S5.cells = s5Cells(); s5SnapLoad(!!force);
     if (S5.first){ S5.first = false; S5.view = window.matchMedia && matchMedia('(max-width:760px)').matches ? 'list' : 'grid'; const n = new Date(); if (n.getDay()===S5.fri.dow && n.getHours() * 60 + n.getMinutes() >= s5Min(S5.fri.start) && n.getHours() * 60 + n.getMinutes() < s5Min(S5.fri.end)) S5.filter = 'fri'; }
-    if (S5.mode==='set' && !s5Mgr()) S5.mode = 'check';
     s5Render(); if (S5.view==='grid') await s5Snaps(false);
   } catch(e) { flash(tr('5S 화면을 불러오지 못했습니다') + ': ' + (e.message || e)); }
   finally { S5.busy = false; }
@@ -6927,7 +6925,7 @@ async function s5Big(key, view){
     <div class="s5bigl">${zs.map((z, i) => `<span class="s5mi st-${S5.mode==='check' ? s5St(z).st : (s5Has(z) ? 'set' : 'vac')}" data-bz="${z.id}"><i class="s5no">${i + 1}</i>${esc(z.name)} <b>${esc(S5.mode==='check' ? s5StTxt(z) : (s5Own(z)[0] || tr('담당 없음')))}</b></span>`).join('')}</div>
     <p class="note" style="margin-top:6px">${esc(tr('3D 도면은 스페이스 플래너의 건물 기준을 그대로 불러옵니다'))}</p>`);
   $('modalBox').classList.add('elw');
-  const pick = id => { S5.sel = id; s5Render(); if (S5.mode==='check') s5ChkOpen(id); else s5Edit(c.key, id); };
+  const pick = id => { if (!s5Mgr()) return; S5.sel = id; s5Render(); s5Edit(c.key, id); };
   $('s5BigSvg').addEventListener('click', e => { const g = e.target.closest('[data-s5z]'); if (g) pick(Number(g.dataset.s5z)); });
   document.querySelectorAll('#modalBox [data-bz]').forEach(b => { b.onclick = () => pick(Number(b.dataset.bz)); });
   document.querySelectorAll('#modalBox [data-bgv]').forEach(b => { b.onclick = () => s5Big(key, b.dataset.bgv); });
@@ -6936,12 +6934,10 @@ async function s5Big(key, view){
 $('s5Pane').addEventListener('click', e => {
   if (e.target.closest('summary button')) e.preventDefault();   // 제목줄 버튼이 접기/펼치기를 건드리지 않게
   const ed = e.target.closest('[data-s5ed]'); if (ed){ s5Edit(ed.dataset.s5ed); return; }
-  const z = e.target.closest('[data-s5z]'); if (z){ const id = Number(z.dataset.s5z), r = S5.zones.find(q => q.id===id); if (!r) return; S5.sel = id; s5Render();
-    if (S5.mode==='check'){ s5ChkOpen(id); return; }
+  const z = e.target.closest('[data-s5z]'); if (z){ const id = Number(z.dataset.s5z), r = S5.zones.find(q => q.id===id); if (!r) return; if (!s5Mgr()) return; S5.sel = id; s5Render();
     if (r.kind==='vehicle') s5VehEdit(id); else { const c = S5.cells.find(q => q.ids.includes(r.floor_id)); if (c) s5Edit(c.key, id); } return; }
   const bg = e.target.closest('[data-s5big]'); if (bg){ s5Big(bg.dataset.s5big); return; }
   const cl = e.target.closest('.s5cell'); if (cl && !e.target.closest('button') && !e.target.closest('[data-s5z]')){ s5Big(cl.dataset.cell); return; }
-  const m = e.target.closest('[data-s5m]'); if (m){ if (m.dataset.s5m==='set' && !s5Mgr()) return; S5.mode = m.dataset.s5m; s5Render(); return; }
   const v = e.target.closest('[data-s5v]'); if (v){ S5.view = v.dataset.s5v; s5Render(); if (S5.view==='grid') s5Snaps(false); return; }
   const mo = e.target.closest('[data-s5more]'); if (mo){ S5.more[mo.dataset.s5more] = !S5.more[mo.dataset.s5more]; s5Render(); return; }
   const dt = e.target.closest('[data-s5dt]'); if (dt){ const n = Number(dt.dataset.s5dt), td = s5Ymd(new Date()); let d = n===0 ? td : s5AddDay(S5.date, n); if (d > td) d = td; if (d < s5AddDay(td, -35)) d = s5AddDay(td, -35); S5.date = d; s5Render(); return; }
