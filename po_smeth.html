@@ -192,7 +192,7 @@
         <table><thead><tr>
           <th>#</th><th data-i18n="법인">법인</th><th data-i18n="주문일자">주문일자</th><th>PO No.</th>
           <th>LG P/N</th><th>Maker P/N</th><th>Maker</th>
-          <th style="text-align:right" data-i18n="수량">수량</th><th data-i18n="ETD요청">ETD요청</th><th data-i18n="납기판별">납기판별</th><th data-i18n="예상ETD">예상ETD</th><th data-i18n="운송">운송</th><th data-i18n="상태">상태</th>
+          <th style="text-align:right" data-i18n="수량">수량</th><th>MOQ</th><th data-i18n="ETD요청">ETD요청</th><th data-i18n="납기판별">납기판별</th><th data-i18n="예상ETD">예상ETD</th><th data-i18n="운송">운송</th><th data-i18n="상태">상태</th>
         </tr></thead>
         <tbody id="previewBody"></tbody></table>
       </div>
@@ -209,11 +209,11 @@
     <div class="row3">
       <div class="field"><label><span data-i18n="주문일자">주문일자</span> <span class="req">*</span></label><input type="date" id="m-date"></div>
       <div class="field"><label>PO No. <span class="req">*</span></label><input type="text" id="m-pono" placeholder="SMETH-260401-001"></div>
-      <div class="field"><label>Maker <span class="req">*</span></label><input type="text" id="m-maker" placeholder="SMART"></div>
+      <div class="field"><label>Maker <span class="req">*</span></label><input type="text" id="m-maker" placeholder="SMART" oninput="manualMoqHint()"></div>
     </div>
     <div class="row3">
       <div class="field"><label>LG P/N <span class="req">*</span></label><input type="text" id="m-lgpn" placeholder="0RH1201L622"></div>
-      <div class="field"><label>Maker P/N <span class="req">*</span></label><input type="text" id="m-mkpn" placeholder="RC-98TRJ1K20"></div>
+      <div class="field"><label>Maker P/N <span class="req">*</span></label><input type="text" id="m-mkpn" placeholder="RC-98TRJ1K20" oninput="manualMoqHint()"></div>
       <div class="field"><label data-i18n="ERP품번">ERP품번</label><input type="text" id="m-erp" placeholder="9001-001"></div>
     </div>
     <div class="row2">
@@ -221,7 +221,7 @@
       <div class="field"><label>Specification</label><input type="text" id="m-spec" placeholder="1.2KOHM 5% 1/8W 2012"></div>
     </div>
     <div class="row3">
-      <div class="field"><label><span data-i18n="주문수량">주문수량</span> <span class="req">*</span></label><input type="number" id="m-qty" placeholder="15000" min="1"></div>
+      <div class="field"><label><span data-i18n="주문수량">주문수량</span> <span class="req">*</span></label><input type="number" id="m-qty" placeholder="15000" min="1" oninput="manualMoqHint()"><div id="m-moq" style="font-size:11px;margin-top:3px;min-height:14px;"></div></div>
       <div class="field"><label><span data-i18n="ETD 요청일">ETD 요청일</span> <span class="req">*</span></label><input type="date" id="m-etd"></div>
       <div class="field"><label data-i18n="ETA 희망일">ETA 희망일</label><input type="date" id="m-eta"></div>
     </div>
@@ -393,6 +393,7 @@
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.3.0/dist/exceljs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="po_mkpn_fill.js?v=20261127"></script>
+<script src="po_moq_check.js?v=20261210"></script>
 <script>
 const SUPABASE_URL='https://muxuhrbsbrstmrrvlupw.supabase.co';
 const SUPABASE_KEY='sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb';
@@ -668,6 +669,7 @@ async function parseFile(){
       if(_modFound){showToast(t('⚠ 엑셀 업로드는 신규만 가능합니다. 수정·취소는 [PO 조회]에서 처리하세요'),'error');clearFile();return;}
       await loadMakerLeadTimes();
       await fillMakerPnFromMaster(curData);
+      await PoMoq.load(sb);
       renderPreview();
     }catch(err){showToast(t('⚠ 파일 읽기 실패: ')+err.message,'error');}
   };
@@ -708,7 +710,7 @@ function renderPreview(){
       <td>${r.row}</td>
       <td>${r.entity}</td><td>${r.date}</td><td style="${!r.pono?'color:var(--accent)':''}">${r.pono||'—'}</td>
       <td>${r.lgpn||'—'}</td>${mkpnCell(r)}<td>${r.maker||'—'}</td>
-      <td style="text-align:right">${r.qty?r.qty.toLocaleString():'—'}</td>
+      <td style="text-align:right;${(()=>{const c=PoMoq.check(r.maker,r.mkpn,r.qty);return c&&!c.ok?'color:#b91c1c;font-weight:700;':''})()}">${r.qty?r.qty.toLocaleString():'—'}</td>${PoMoq.cell(r.maker,r.mkpn,r.qty)}
       <td>${r.etd||'—'}</td><td>${ltBadge}</td><td style="font-size:11px;color:var(--muted);">${expETD}</td>
       <td>${mb}</td><td>${sb}</td>
     </tr>`;
@@ -775,6 +777,8 @@ function showDupModal(dupRows, newRows, onConfirm){
 
 async function submitPO(){
   await loadMakerLeadTimes();
+  await PoMoq.load(sb);
+  if(!(await PoMoq.confirmRows(curData.filter(r=>r.type!=='취소'))))return; // (V20261210-04) MOQ·주문단위·BOX 확인
   const btn=document.getElementById('submitBtn');
   btn.disabled=true;btn.textContent=t('중복 확인 중...');
   try{
@@ -824,7 +828,7 @@ async function doInsert(dataRows, btn){
       maker:r.maker, qty:Math.round(Number(r.qty)||0), etd_request:r.etd,
       eta_hope:r.eta||null, transport:r.mode==='AIR'?'AIR':'VSL',
       item_status:r.erp?'confirmed':'unverified',
-      modify_reason:r.reason||null, remark:r.remark||null, created_by:'SMETH'
+      modify_reason:r.reason||null, remark:r.remark||null, created_by:'SMETH', moq_ack:r.moq_ack||null
     }));
     const {error}=await sb.from('po_data').insert(rows);
     if(error) throw error; resetPoCache();
@@ -872,12 +876,20 @@ function clearManual(){
   document.getElementById('m-mode').value='';
   document.getElementById('m-date').value=new Date().toISOString().slice(0,10);
   document.getElementById('m-etd').value='';document.getElementById('m-eta').value='';
+  const _mh=document.getElementById('m-moq');if(_mh)_mh.innerHTML='';const _mq=document.getElementById('m-qty');_mq.style.borderColor='';_mq.style.color='';
+}
+async function manualMoqHint(){
+  await PoMoq.load(sb);
+  const g=id=>document.getElementById(id).value.trim();
+  PoMoq.hint(document.getElementById('m-moq'),g('m-maker'),g('m-mkpn'),g('m-qty'),document.getElementById('m-qty'));
 }
 async function submitManual(){
   const g=id=>document.getElementById(id).value.trim();
   const row={entity:ENTITY,type:'신규',date:g('m-date'),pono:g('m-pono'),maker:g('m-maker'),lgpn:g('m-lgpn'),mkpn:g('m-mkpn'),erp:g('m-erp'),desc:g('m-desc'),spec:g('m-spec'),qty:Math.round(Number(g('m-qty'))||0),etd:g('m-etd'),eta:g('m-eta'),mode:g('m-mode'),reason:'',remark:g('m-remark')};
   const errs=validate(row);
   if(errs.length){showToast(t('⚠ 필수항목: ')+errs.join(', '),'error');return;}
+  await PoMoq.load(sb);
+  if(!(await PoMoq.confirmRows([row])))return; // (V20261210-04) MOQ 확인
   try{
     const {error}=await sb.from('po_data').insert([{
       entity:ENTITY, action_type:'신규', po_no:row.pono,
@@ -886,7 +898,7 @@ async function submitManual(){
       maker:row.maker, qty:row.qty, etd_request:row.etd,
       eta_hope:row.eta||null, transport:row.mode==='AIR'?'AIR':'VSL',
       item_status:row.erp?'confirmed':'unverified',
-      modify_reason:row.reason||null, remark:row.remark||null, created_by:'SMETH'
+      modify_reason:row.reason||null, remark:row.remark||null, created_by:'SMETH', moq_ack:row.moq_ack||null
     }]);
     if(error)throw error; resetPoCache();
     showToast(t('✓ 등록 완료'));clearManual();
@@ -1108,7 +1120,7 @@ async function searchPO(force){
       processed.push({
         id:latest.id,type:latest.action_type,date:latest.order_date,
         pono:latest.po_no,lgpn:latest.lg_pn,mkpn:latest.maker_pn,
-        erp:latest.item_code,desc:latest.description,spec:latest.specification,eta:latest.eta_hope,maker:latest.maker,qty:latest.qty||0,
+        erp:latest.item_code,desc:latest.description,spec:latest.specification,eta:latest.eta_hope,maker:latest.maker,qty:latest.qty||0,moq_ack:latest.moq_ack||'',
         shipped:totalShipped,remain:rem,shipDate:latestShipDate,
         etd:latest.etd_request,mode:latest.transport,
         expETD,ltLabel:ltInfo.label,ltCls:ltInfo.cls,ltDiff:ltInfo.diff,
@@ -1247,7 +1259,7 @@ function renderList(){
       <td style="font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;">${r.mkpn||'—'}</td>
       <td style="font-family:'Noto Sans KR',sans-serif;font-size:12px;">${r.erp||'—'}</td>
       <td style="font-size:13px;font-weight:600;">${r.maker||'—'}</td>
-      <td style="text-align:right;font-family:'Noto Sans KR',sans-serif;font-size:14px;font-weight:700;">${(r.qty||0).toLocaleString()}</td>
+      <td style="text-align:right;font-family:'Noto Sans KR',sans-serif;font-size:14px;font-weight:700;">${r.moq_ack?`<span title="${String(r.moq_ack).replace(/"/g,'&quot;')}" style="color:#b91c1c;cursor:help;margin-right:3px;font-size:12px;">⚠</span>`:''}${(r.qty||0).toLocaleString()}</td>
       <td style="text-align:right;font-family:'Noto Sans KR',sans-serif;font-size:14px;font-weight:700;color:var(--point);">${r.shipped>0?r.shipped.toLocaleString():'—'}</td>
       <td style="text-align:right;font-family:'Noto Sans KR',sans-serif;font-size:14px;font-weight:700;color:${r.remain<=0?'var(--point)':'var(--accent)'};">${r.remain<=0?t('완료'):r.remain.toLocaleString()}</td>
       <td style="font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;">${r.etd||'—'}</td>
