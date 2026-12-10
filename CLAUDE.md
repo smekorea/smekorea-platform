@@ -44,7 +44,7 @@ font-family: 'Noto Sans KR', sans-serif
 - 예외: `ship_lot.html`의 `.brand-badge` / `.clock` 같은 순수 장식(Share Tech Mono 허용)
 - Courier New / monospace 신규 사용 **완전 금지**
 
-### 테이블 3대 필수 표준
+### 테이블 4대 필수 표준 (④ 틀고정 2026-12-11 추가)
 
 **① 헤더 클릭 정렬**
 ```javascript
@@ -69,7 +69,17 @@ tbody td { color: #111827; }
 /* 상태 배지·강조색 등 예외는 명시적으로 지정 */
 ```
 
-### 독립 컬럼 리사이즈 4원칙 (모든 테이블 필수)
+**④ 헤더 틀고정 (2026-12-11 상무님 확정 — 리사이즈와 함께 기본)**
+```css
+.tbl-scroll { overflow: auto; max-height: 420px; }        /* 표를 감싸는 스크롤 영역 — 높이는 화면에 맞게 */
+.tbl-scroll thead th { position: sticky; top: 0; z-index: 3; }
+table { border-collapse: separate; border-spacing: 0; }   /* collapse면 sticky 헤더 경계선이 사라짐 */
+```
+- 스크롤되는 모든 표에 적용 (목록·집계 패널 표 포함)
+- 2026-08 mfg_stock(제조모듈 v9.2)에서 처음 정했으나 이 파일에 없어 새 화면에서 빠진 적 있음(V20261210 출하불일치검토)
+- 보류(상무님 확인 후 결정): 목록형 상세의 식별 열(날짜·거래처) 왼쪽 고정, 남색 스크롤바 손잡이 — 출하불일치검토 상세 목록에 시범 적용 중
+
+### 독립 컬럼 리사이즈 4원칙 (모든 테이블 필수 — 상세 목록뿐 아니라 집계·패널 표도)
 
 ① `initColResize` 진입 시 모든 컬럼 `offsetWidth`를 px로 고정
 ② `table-layout: fixed` / 테이블 너비 = 컬럼 합산 (절대 `width:100%` 금지)
@@ -294,6 +304,7 @@ let scanBuffer = [], scanTimer = null;
 | 금지 | 이유 |
 |---|---|
 | `width: 100%` on table | 리사이즈 표준 위반 |
+| 틀고정 없는 스크롤 표 | 테이블 4대 표준 ④ 위반 |
 | `Courier New` / `monospace` 신규 사용 | 폰트 표준 위반 |
 | 지역변수 `t` | 전역 번역함수 충돌 |
 | DOTALL regex `.*?` + s flag | 대형 코드블록 소실 사고 |
