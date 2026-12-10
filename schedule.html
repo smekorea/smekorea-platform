@@ -245,17 +245,32 @@
   .hist-add-btn{margin-left:auto;display:flex;align-items:center;gap:6px;background:var(--point);color:#fff;border:none;
     border-radius:2px;height:32px;padding:0 16px;font-size:12px;font-weight:700;cursor:pointer;font-family:'Noto Sans KR',sans-serif;}
   .hist-add-btn:hover{background:var(--point-dk);}
-  .hist-list{background:var(--surface);border:1px solid var(--border2);}
-  .hist-row{display:flex;align-items:flex-start;gap:14px;padding:14px 18px;border-bottom:1px solid var(--line-lt);cursor:pointer;}
-  .hist-row:hover{background:var(--point-bg);}
-  .hist-row:last-child{border-bottom:none;}
-  .hist-thumb{width:64px;height:64px;flex-shrink:0;border:1px solid var(--border);border-radius:2px;object-fit:cover;background:var(--bg);}
-  .hist-info{flex:1;min-width:0;}
-  .hist-meta{display:flex;align-items:center;gap:8px;margin-bottom:4px;font-size:11px;color:var(--muted);}
+  .hist-filter-sep{width:1px;height:22px;background:var(--border);margin:0 4px;}
+  .hist-count{font-size:12px;font-weight:700;color:var(--point);margin-left:6px;}
+  .hist-xls-btn{display:flex;align-items:center;gap:6px;background:#fff;color:var(--accent3);border:1.5px solid var(--accent3);
+    border-radius:2px;height:32px;padding:0 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:'Noto Sans KR',sans-serif;}
+  .hist-xls-btn:hover{background:var(--accent3);color:#fff;}
+  .hist-add-btn + .hist-xls-btn, .hist-xls-btn + .hist-add-btn{margin-left:0;}
+  .hist-list{background:var(--surface);border:1px solid var(--border2);overflow-x:auto;}
+  .hist-table{table-layout:fixed;border-collapse:collapse;font-size:12.5px;}
+  .hist-table th{position:relative;user-select:none;background:var(--bg);color:var(--muted);font-weight:700;text-align:center;
+    padding:8px 6px;border-bottom:1px solid var(--border);border-right:1px solid #e8edf5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .hist-table th:last-child{border-right:none;}
+  .hist-table th.sortable{cursor:pointer;}
+  .hist-table th.sortable:hover{background:rgba(26,86,219,.06);}
+  .sort-icon{margin-left:3px;font-size:10px;color:var(--point);}
+  .col-resizer{position:absolute;right:0;top:0;bottom:0;width:5px;cursor:col-resize;}
+  .hist-table tbody td{color:#111827;padding:8px 8px;border-bottom:1px solid var(--line-lt);border-right:1px solid #e8edf5;
+    vertical-align:top;overflow:hidden;text-overflow:ellipsis;}
+  .hist-table tbody td:last-child{border-right:none;}
+  .hist-table tbody tr{cursor:pointer;}
+  .hist-table tbody tr:hover td{background:var(--point-bg);}
+  .hist-table td.c{text-align:center;white-space:nowrap;}
+  .hist-table td.wrap{white-space:pre-line;line-height:1.5;}
+  .hist-table td.ttl{font-weight:700;}
   .hist-kind{display:inline-flex;align-items:center;padding:1px 8px;border-radius:10px;font-weight:700;background:var(--point-bg);color:var(--point);}
-  .hist-title{font-size:14px;font-weight:700;color:var(--text);margin-bottom:2px;}
-  .hist-content{font-size:12px;color:var(--muted);white-space:pre-line;line-height:1.5;}
-  .hist-link-badge{font-size:10px;color:var(--accent3);font-weight:700;}
+  .hist-link-badge{font-size:11px;color:var(--accent3);font-weight:700;}
+  .hist-img-link{color:var(--point);font-weight:700;text-decoration:none;}
   .hist-empty{text-align:center;padding:40px 16px;color:var(--locked);font-size:12px;}
 </style>
 <link rel="stylesheet" href="smerp-mobile.css?v=1">
@@ -387,7 +402,11 @@
   <div class="hist-wrap">
     <div class="hist-bar">
       <div class="hist-filters" id="histFilters"></div>
+      <div class="hist-filter-sep"></div>
+      <div class="hist-filters" id="histKindFilters"></div>
+      <span class="hist-count" id="histCount"></span>
       <button class="hist-add-btn" onclick="openHistModal()">＋ 연혁·수상 등록</button>
+      <button class="hist-xls-btn" onclick="exportHistExcel()">⤓ 엑셀 다운로드</button>
     </div>
     <div class="hist-list" id="histList"><div class="hist-empty">불러오는 중...</div></div>
   </div>
@@ -980,11 +999,103 @@
     if(tab==='hist' && !histLoaded){ histLoaded = true; loadHistory(); }
   }
 
+  // 표 형태 (V20261211-02) — 칼럼: 일자/법인/구분/제목/내용/연동/등록자, 정렬·칼럼 폭 조절·엑셀 다운로드
+  const HIST_KINDS = ['수상','인증','언론보도','기타연혁'];
+  let histKindFilter = 'ALL', histSortKey = 'event_date', histSortAsc = false;
+  const HIST_COLS = [
+    {t:'일자',   k:'event_date', w:96,  cls:'c'},
+    {t:'법인',   k:'entity',     w:110, cls:'c'},
+    {t:'구분',   k:'kind',       w:84,  cls:'c'},
+    {t:'제목',   k:'title',      w:320, cls:'ttl'},
+    {t:'내용',   k:'content',    w:420, cls:'wrap'},
+    {t:'이미지', k:'image_url',  w:64,  cls:'c'},
+    {t:'연동',   k:'diary_id',   w:92,  cls:'c'},
+    {t:'등록자', k:'writer',     w:80,  cls:'c'}
+  ];
+  const HIST_CW_KEY = 'sched_hist_cw_v1';   // 칼럼 수·순서 바꾸면 버전 올림
+
+  function histEntLabel(code){ return HIST_ENTITY_LABEL[code] || code || ''; }
+  function histSortVal(r, k){
+    if(k==='entity') return histEntLabel(r.entity);
+    if(k==='diary_id') return r.diary_id ? 1 : 0;
+    return String(r[k]==null ? '' : r[k]);
+  }
+  function histFiltered(){
+    let rows = histRows.slice();
+    if(histEntityFilter!=='ALL') rows = rows.filter(r => r.entity===histEntityFilter);
+    if(histKindFilter!=='ALL') rows = rows.filter(r => r.kind===histKindFilter);
+    rows.sort((a,b) => {
+      const va = histSortVal(a, histSortKey), vb = histSortVal(b, histSortKey);
+      let c = (typeof va==='number') ? va-vb : String(va).localeCompare(String(vb), 'ko');
+      if(c===0) c = String(a.event_date).localeCompare(String(b.event_date)) || (a.id-b.id);
+      return histSortAsc ? c : -c;
+    });
+    return rows;
+  }
+
   function renderHistFilters(){
     document.getElementById('histFilters').innerHTML = HIST_ENT_ALL.map(e =>
-      `<span class="cal-filter${e.code===histEntityFilter?' on':''}" onclick="setHistFilter('${e.code}')">${e.code==='ALL'?'':flag(e.code,12)}${esc(e.ko)}</span>`).join('');
+      `<span class="cal-filter${e.code===histEntityFilter?' on':''}" onclick="setHistFilter('${e.code}')">${e.code==='ALL'?'전체 법인':flag(e.code,12)+esc(e.ko)}</span>`).join('');
+    document.getElementById('histKindFilters').innerHTML = ['ALL'].concat(HIST_KINDS).map(k =>
+      `<span class="cal-filter${k===histKindFilter?' on':''}" onclick="setHistKindFilter('${k}')">${esc(k==='ALL'?'전체 구분':k)}</span>`).join('');
   }
   function setHistFilter(code){ histEntityFilter = code; renderHistFilters(); renderHistList(); }
+  function setHistKindFilter(k){ histKindFilter = k; renderHistFilters(); renderHistList(); }
+  function sortHist(k){
+    if(histSortKey===k) histSortAsc = !histSortAsc; else { histSortKey = k; histSortAsc = (k!=='event_date'); }
+    renderHistList();
+  }
+
+  // 독립 칼럼 리사이즈 — SMERP 표준 4원칙
+  function initHistColResize(tbl){
+    const ths = [...tbl.querySelectorAll('thead th')];
+    let saved = null; try{ saved = JSON.parse(localStorage.getItem(HIST_CW_KEY)||'null'); }catch(_){}
+    ths.forEach((th,i) => { const w = (saved && saved.length===ths.length) ? saved[i] : th.offsetWidth; th.style.width = w+'px'; });
+    const total = () => ths.reduce((s,th) => s+parseInt(th.style.width,10), 0);
+    tbl.style.width = total()+'px';
+    ths.forEach(th => {
+      const rz = th.querySelector('.col-resizer'); if(!rz) return;
+      rz.addEventListener('click', e => e.stopPropagation());
+      rz.addEventListener('mousedown', e => {
+        e.preventDefault(); e.stopPropagation();
+        const sx = e.clientX, sw = parseInt(th.style.width,10);
+        const mv = ev => { th.style.width = Math.max(40, sw+ev.clientX-sx)+'px'; tbl.style.width = total()+'px'; };
+        const up = () => {
+          document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up);
+          try{ localStorage.setItem(HIST_CW_KEY, JSON.stringify(ths.map(h => parseInt(h.style.width,10)))); }catch(_){}
+        };
+        document.addEventListener('mousemove', mv); document.addEventListener('mouseup', up);
+      });
+    });
+  }
+
+  // 엑셀 다운로드 — 화면에 보이는 목록(필터·정렬) 그대로
+  function loadXlsxSDK(){
+    return new Promise((res,rej) => {
+      if(window.XLSX) return res();
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+      s.onload = () => res(); s.onerror = () => rej(new Error('엑셀 모듈을 불러오지 못했습니다'));
+      document.head.appendChild(s);
+    });
+  }
+  async function exportHistExcel(){
+    const rows = histFiltered();
+    if(!rows.length) return showToast('다운로드할 연혁·수상이 없습니다');
+    try{
+      await loadXlsxSDK();
+      const data = rows.map(r => ({
+        '일자': String(r.event_date).slice(0,10), '법인': histEntLabel(r.entity), '구분': r.kind||'',
+        '제목': r.title||'', '내용': r.content||'', '이미지 URL': r.image_url||'',
+        '업무일지 연동': r.diary_id ? 'Y' : '', '등록자': r.writer||''
+      }));
+      const ws = XLSX.utils.json_to_sheet(data);
+      ws['!cols'] = [{wch:12},{wch:14},{wch:10},{wch:50},{wch:70},{wch:30},{wch:12},{wch:10}];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, '회사연혁수상');
+      XLSX.writeFile(wb, '회사연혁수상_'+todayStr().replace(/-/g,'')+'.xlsx');
+    }catch(e){ showToast(e.message || '엑셀 파일을 만들지 못했습니다'); }
+  }
 
   async function loadHistory(){
     document.getElementById('histList').innerHTML = '<div class="hist-empty">불러오는 중...</div>';
@@ -995,21 +1106,24 @@
     renderHistList();
   }
   function renderHistList(){
-    const rows = histEntityFilter==='ALL' ? histRows : histRows.filter(r => r.entity===histEntityFilter);
+    const rows = histFiltered();
     const body = document.getElementById('histList');
+    document.getElementById('histCount').textContent = `${rows.length}건`;
     if(!rows.length){ body.innerHTML = '<div class="hist-empty">등록된 연혁·수상이 없습니다</div>'; return; }
-    body.innerHTML = rows.map(r => {
-      const d = parseYmd(String(r.event_date).slice(0,10));
-      const entLab = HIST_ENTITY_LABEL[r.entity] || r.entity;
-      return `<div class="hist-row" onclick="openHistModal(${r.id})">
-        ${r.image_url ? `<img class="hist-thumb" src="${esc(r.image_url)}" onerror="this.style.display='none'">` : ''}
-        <div class="hist-info">
-          <div class="hist-meta"><span class="hist-kind">${esc(r.kind)}</span><span>${esc(entLab)}</span><span>${d.getFullYear()}.${d.getMonth()+1}.${d.getDate()}</span>${r.diary_id?'<span class="hist-link-badge">🔗 업무일지 연동</span>':''}</div>
-          <div class="hist-title">${esc(r.title)}</div>
-          ${r.content ? `<div class="hist-content">${esc(r.content)}</div>` : ''}
-        </div>
-      </div>`;
-    }).join('');
+    const head = HIST_COLS.map(c =>
+      `<th class="sortable" style="width:${c.w}px" onclick="sortHist('${c.k}')">${esc(c.t)}${histSortKey===c.k?`<span class="sort-icon">${histSortAsc?'↑':'↓'}</span>`:''}<span class="col-resizer"></span></th>`).join('');
+    const cell = (c, r) => {
+      if(c.k==='event_date') return esc(String(r.event_date).slice(0,10));
+      if(c.k==='entity')     return (r.entity==='ALL' ? '' : flag(r.entity,11)+' ') + esc(histEntLabel(r.entity));
+      if(c.k==='kind')       return `<span class="hist-kind">${esc(r.kind||'')}</span>`;
+      if(c.k==='image_url')  return r.image_url ? `<a class="hist-img-link" href="${esc(r.image_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">보기</a>` : '';
+      if(c.k==='diary_id')   return r.diary_id ? '<span class="hist-link-badge">🔗 업무일지</span>' : '';
+      return esc(r[c.k]==null ? '' : r[c.k]);
+    };
+    body.innerHTML = `<table class="hist-table" id="histTable"><thead><tr>${head}</tr></thead><tbody>` +
+      rows.map(r => `<tr onclick="openHistModal(${r.id})">${HIST_COLS.map(c => `<td class="${c.cls}">${cell(c,r)}</td>`).join('')}</tr>`).join('') +
+      '</tbody></table>';
+    initHistColResize(document.getElementById('histTable'));
   }
 
   function renderHistEntityTabs(sel){
