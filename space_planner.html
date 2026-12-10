@@ -2699,6 +2699,7 @@ function renderDetail(){
       ${OPEN_KINDS.includes(f.kind) ? `<label class="f">창턱 높이 (mm)<input data-fx="sill" type="number" value="${Math.round(f.sill||0)}"></label><label class="f">창·문 높이 (mm)<input data-fx="oh" type="number" value="${Math.round(f.oh||(f.kind==='창문'?1000:2100))}"></label>` : ''}
       ${OPEN_KINDS.includes(f.kind) ? elDetail(f) : ''}
       ${f.kind==='고정물' ? `<label class="f">높이 (mm, 0=천장까지)<input data-fx="oh" type="number" value="${Math.round(f.oh ?? 1800)}"></label>` : ''}
+      ${f.kind==='고정물' && f.sym==='truck' ? `<label class="f">차량 번호<input data-fx="plate" class="no-i18n" value="${esc(f.plate || '')}" placeholder="예: 96머4175"></label>` : ''}
       <div class="btns" style="grid-column:1/-1;margin-top:4px">${!elWall(f.kind) && f.kind!=='통로' && f.kind!=='다리' ? `<button class="btn sm" data-act="fshape" data-perm="v">모양 편집</button>${f.parts && f.parts.list && f.parts.list.length ? '<button class="btn sm" data-act="funshape" data-perm="v">모양 지우기</button>' : ''}` : ''}<button class="btn sm" data-act="ftpl" data-perm="c">템플릿으로 저장</button></div>
       ${f.kind==='간판' ? `<label class="f">설치 높이 (mm)<input data-fx="sill" type="number" value="${Math.round(f.sill || 0)}"></label><label class="f">간판 높이 (mm)<input data-fx="oh" type="number" value="${Math.round(f.oh || 900)}"></label>
         <div style="grid-column:1/-1"><div style="background:#565C64;padding:4px;text-align:center"><img src="${signCanvas(f.sign, signW(f), Math.max(100, Number(f.oh) || 900), 320).toDataURL()}" style="max-width:100%;max-height:120px"></div>
@@ -5132,6 +5133,19 @@ function logoImg(src){
   const im = new Image(); im.onload = () => { SIGN_TEX = {}; clearTimeout(logoRedrawT); logoRedrawT = setTimeout(() => { try { if (signEd) signEdRender(); if (window.V3) V3.schedule(); if ($('bldWrap') && $('bldWrap').classList.contains('on')) bldDraw(false); if (sel && sel.kind==='f') renderDetail(); } catch(e) {} }, 60); };
   im.src = src; LOGO_IMG[src] = im; return im;
 }
+// 탑차 번호판(2026-12-11): 흰 바탕 + 검은 테두리·글자, 텍스트별 캔버스 텍스처 캐시
+const PLATE_TEX = {};
+function plateTex(txt){
+  if (PLATE_TEX[txt]) return PLATE_TEX[txt];
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+  const g = cv.getContext('2d');
+  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, 256, 128);
+  g.strokeStyle = '#1A1E24'; g.lineWidth = 8; g.strokeRect(4, 4, 248, 120);
+  g.fillStyle = '#1A1E24'; g.font = 'bold 56px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(txt, 128, 68);
+  const tx = new THREE.CanvasTexture(cv); tx.needsUpdate = true;
+  PLATE_TEX[txt] = tx; return tx;
+}
 // 차량 (2026-12-05, 상무님 사진 참고로 다시 그림): 승용차 = 제네시스 G80 옆모습 실루엣(색 선택) / 포터 탑차 = 포터2 냉동탑 모양(흰색)
 // 긴 쪽이 차 길이, 앞은 긴 쪽 끝(flip이면 반대). 옆모습 다각형(a = 뒤 0 → 앞 Lg, z = 높이 mm)을 차 폭만큼 밀어내 만듦
 function vehObjs(f, selOn){
@@ -5165,6 +5179,12 @@ function vehObjs(f, selOn){
     part(F(30), F(-6), Wd*0.06, Wd*0.26, 820, 990, 0xEDEFF2); part(F(30), F(-6), Wd*0.74, Wd*0.94, 820, 990, 0xEDEFF2);   // 전조등
     part(F(330), F(280), -170, 0, 1450, 1780, 0x1E1E1E); part(F(330), F(280), Wd, Wd + 170, 1450, 1780, 0x1E1E1E);   // 사이드미러
     [[F(1250), -15], [F(1250), Wd - 195], [F(3800), -15], [F(3800), Wd - 195]].forEach(([a, c]) => wheel(a, c, 310, 210, 0xB8BEC6));
+    if (f.plate){   // 번호판(2026-12-11, 앞·뒤 중앙, 흰 바탕) — 항상 카메라를 보는 스프라이트라 방향에 상관없이 보임
+      const tex = plateTex(String(f.plate)), platePt = ap => { let a = F(ap); if (f.flip) a = Lg - a; return a; };
+      const addPlate = (ap, z) => { const a = platePt(ap), c = Wd/2, x = alongX ? f.x + a : f.x + c, y = alongX ? f.y + c : f.y + a;
+        const spr = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true})); spr.scale.set(0.34, 0.17, 1); spr.position.set(x*M, z*M, y*M); spr.userData = {pk:true}; out.push(spr); };
+      addPlate(15, 520); addPlate(5075, 500);
+    }
   } else {   // 제네시스 G80: 긴 보닛·낮은 지붕·짧은 트렁크 실루엣, 크레스트 그릴·두 줄 램프
     ext([[A(30), 160], [A(4960), 160], [A(4985), 230], [A(4995), 420], [A(4939), 654], [A(4270), 839], [A(3457), 949], [A(784), 998], [A(203), 908], [A(0), 722], [A(0), 344]], 0, Wd, col, 1, true);   // 아래 차체
     ext([[A(3457), 949], [A(2411), 1424], [A(1656), 1465], [A(1191), 1321], [A(784), 998]], Wd*0.08, Wd*0.92, glass, 0.95);   // 유리
