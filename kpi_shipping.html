@@ -187,13 +187,6 @@
 .exc-none{color:#B3261E;font-weight:700;}
 .exc-empty{padding:24px;text-align:center;color:var(--muted);font-size:12.5px;}
 .exc-help{font-size:11.5px;color:var(--muted);line-height:1.6;margin-bottom:10px;}
-.exc-split{display:flex;gap:14px;align-items:flex-start;margin-bottom:14px;}
-.exc-left{flex:0 1 auto;min-width:0;}  /* V20261210-12 4M 창을 집계 표 바로 옆에 */
-.exc-left .exc-wrap{margin-bottom:0;}
-.exc-4m{width:470px;flex-shrink:0;border:1px solid var(--line-lt);border-top:2px solid var(--point);background:#fff;}
-.exc-4m-hd{padding:8px 12px;border-bottom:1px solid var(--line-lt);font-size:13px;font-weight:700;color:var(--point);}
-.exc-4m-head{padding:8px 12px;font-size:12.5px;font-weight:700;color:#111827;background:var(--point-bg);border-bottom:1px solid var(--line-lt);line-height:1.5;}
-.exc-4m-note{padding:6px 12px;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line-lt);line-height:1.5;}
 .m4{padding:8px 12px;border-bottom:1px solid var(--line-lt);}
 .m4:last-child{border-bottom:none;}
 .m4.on{background:#F8FAFC;}
@@ -209,8 +202,27 @@
 .m4-it .r .pct{display:inline-block;min-width:48px;text-align:right;font-size:12.5px;}
 .m4-it .r small{font-size:10.5px;color:var(--muted);}
 .m4-it.hot .r .pct{color:#B3261E;}
-@media (max-width:1100px){.exc-split{flex-direction:column;}.exc-4m{width:100%;}}
-@media (max-width:768px){.exc-bar input[type=text]{width:100%;}}
+/* (V20261210-13) 하위 탭 재설계 */
+.exc-subbar{display:flex;align-items:flex-end;gap:0;border-bottom:1px solid var(--border);margin:0 0 14px;flex-wrap:wrap;}
+.exc-subtab{padding:8px 16px;font-size:13px;font-weight:500;color:var(--muted);cursor:pointer;border:none;background:none;border-bottom:2px solid transparent;margin-bottom:-1px;font-family:'Noto Sans KR',sans-serif;}
+.exc-subtab:hover{color:var(--point);}
+.exc-subtab.on{color:var(--point);font-weight:700;border-bottom-color:var(--point);}
+.exc-subbar .flts{margin-left:auto;padding:0 0 6px;display:flex;gap:10px;}
+.exc-card.avg{border-left-color:var(--point);background:var(--point-bg);}
+.exc-head{border:1px solid var(--line-lt);border-left:3px solid var(--point);padding:9px 14px;font-size:13px;font-weight:700;color:#111827;margin-bottom:6px;}
+.exc-headnote{font-size:11.5px;color:var(--muted);margin-bottom:10px;}
+.m4-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px;}
+.m4-grid .m4{border:1px solid var(--line-lt);border-top:2px solid var(--line-dk);padding:9px 12px;background:#fff;}
+.m4-grid .m4.top{border-top-color:var(--point);}
+.m4-grid .m4.on{background:var(--point-bg);}
+.exc-trend{border:1px solid var(--line-lt);padding:10px 14px;margin-bottom:12px;}
+.exc-trend .cv{position:relative;height:240px;}
+.exc-2col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start;}
+.exc-2col .exc-sec{margin-top:0;}
+.exc-table td.dim,.exc-table tr.dim td{color:#9CA3AF;}
+.exc-table td.hot{color:#B3261E;font-weight:700;}
+@media (max-width:1200px){.m4-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.exc-2col{grid-template-columns:minmax(0,1fr);}}
+@media (max-width:768px){.m4-grid{grid-template-columns:minmax(0,1fr);}.exc-bar input[type=text]{width:100%;}}
 </style>
 </head>
 <body>
@@ -1033,6 +1045,16 @@ let excGroupsCur = [];
 let excBase = {}, excM4Filter = null, excM4Items = [];
 // (V20261210-09) 사유 미기재 — 담당자별 (집계 표 아래)
 let excNrSortKey = 'sch', excNrSortAsc = false, excNrCur = [];
+// (V20261210-13) 하위 탭 — ① 요약·4M 분석 ② 담당자 ③ 메이커·거래처 ④ 상세 목록
+const EXC_SUBS = [
+  { key: 'sum',    label: '요약·4M 분석' },
+  { key: 'person', label: '담당자' },
+  { key: 'mat',    label: '메이커·거래처' },
+  { key: 'list',   label: '상세 목록' }
+];
+let excSub = 'sum', excChart = null, excMatCur = { maker: [], customer: [] };
+let excMatSort = { maker: { k: 'rate', asc: false }, customer: { k: 'rate', asc: false } };
+function setExcSub(k) { excSub = k; renderExc(); window.scrollTo({ top: 0 }); }
 function excNoReason(r) { return !r.reason && r.gubun !== '사유(수량일치)'; }
 function excBuildNoReason(base) {
   const map = new Map();
@@ -1057,15 +1079,15 @@ function excBuildNoReason(base) {
     const nm = g.key === '(미기재)' ? '(확인불가)' : g.key;
     return `<tr class="${sel ? 'sel' : ''}" onclick="pickExcNr(${i})"><td><b>${excEsc(nm)}</b></td><td class="num">${g.sch.toLocaleString()}건</td><td class="num">${g.n.toLocaleString()}${totN ? ` <span style="color:var(--muted);font-size:11px;">(${Math.round(g.n * 100 / totN)}%)</span>` : ''}</td><td title="${excEsc(g.typeTxt)}">${excEsc(g.typeTxt)}</td></tr>`;
   }).join('');
-  return `<div class="exc-sec" style="margin-top:14px;">사유 미기재 — 담당자별<span style="font-size:11.5px;color:var(--muted);font-weight:400;">검수없이 출하 = 출하완료를 누른 사람 · 그 외 = 검수완료 처리자 · 줄을 누르면 아래 상세가 그 사람 건으로 걸러집니다</span></div>
+  return `<div class="exc-sec">사유 미기재 — 담당자별<span style="font-size:11.5px;color:var(--muted);font-weight:400;">검수없이 출하 = 출하완료를 누른 사람 · 그 외 = 검수완료 처리자 · 줄을 누르면 상세 목록이 그 사람 건으로 걸러집니다</span></div>
     <div class="exc-wrap">${list.length ? `<table class="exc-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>` : '<div class="exc-empty">사유 미기재 건이 없습니다.</div>'}</div>`;
 }
 function sortExcNr(k) { if (excNrSortKey === k) excNrSortAsc = !excNrSortAsc; else { excNrSortKey = k; excNrSortAsc = (k === 'key' || k === 'typeTxt'); } renderExc(); }
 function pickExcNr(i) {
   const g = excNrCur[i]; if (!g) return;
   excGroupBy = 'reason_owner';
-  excGroupFilter = (excGroupFilter && excGroupFilter.key === 'reason_owner' && excGroupFilter.val === g.key && excGroupFilter.noReason) ? null : { key: 'reason_owner', val: g.key, noReason: true };
-  renderExc();
+  excGroupFilter = { key: 'reason_owner', val: g.key, noReason: true };
+  excSub = 'list'; renderExc(); window.scrollTo({ top: 0 });
 }
 const EXC_M4 = [
   { key: 'Man',      label: 'Man (사람)' },
@@ -1156,7 +1178,7 @@ async function loadExc() {
       slip: r.slip_id ? `${r.slip_no || ('#' + r.slip_id)} ${r.slip_status || ''}` : ''
     }));
     excGroupFilter = null; excM4Filter = null;
-    renderExc();
+    renderExc();  // 하위 탭은 그대로 유지
   } catch (e) {
     console.error(e);
     box.innerHTML = '<div class="exc-empty">조회 중 오류가 발생했습니다. 다시 시도해주세요.</div>';
@@ -1182,9 +1204,27 @@ function excFiltered(withGroup) {
 
 function renderExc() {
   const box = document.getElementById('excBody');
+  if (excChart) { try { excChart.destroy(); } catch (e) {} excChart = null; }
   if (!excRows.length) { box.innerHTML = '<div class="exc-empty">해당 기간에 예외 건이 없습니다.</div>'; return; }
   const base = excFiltered(false);
-  // ── 요약 카드 ──
+  const listN = excFiltered(true).length;
+  const fltHtml = (excGroupFilter ? `<span class="flt" onclick="pickExcGroup(null)">필터: ${excEsc(EXC_GROUPS.find(g => g.key === excGroupFilter.key).label)} = ${excEsc(excGroupFilter.val)}${excGroupFilter.noReason ? ' (사유 미기재)' : ''} ✕</span>` : '')
+    + (excM4Filter ? `<span class="flt" onclick="pickExc4mClass(null)">4M: ${excEsc(EXC_M4.find(m => m.key === excM4Filter).label)} ✕</span>` : '');
+  const subbar = `<div class="exc-subbar">${EXC_SUBS.map(t => `<button class="exc-subtab ${excSub === t.key ? 'on' : ''}" onclick="setExcSub('${t.key}')">${t.label}${t.key === 'list' ? ` (${listN.toLocaleString()})` : ''}</button>`).join('')}<span class="flts">${fltHtml}</span></div>`;
+  let body = '';
+  if (excSub === 'sum') body = excHtmlSummary(base);
+  else if (excSub === 'person') body = `<div class="exc-2col"><div>${excHtmlGroup(base)}</div><div>${excBuildNoReason(base)}</div></div>`;
+  else if (excSub === 'mat') body = `<div class="exc-2col"><div>${excHtmlRate(base, 'maker', '메이커')}</div><div>${excHtmlRate(base, 'customer', '거래처')}</div></div>`;
+  else body = excHtmlList();
+  box.innerHTML = subbar + body;
+  if (excSub === 'sum') excDrawTrend(base);
+  if (excSub === 'list') excInitResize(document.getElementById('excDetailTable'));
+}
+
+// ① 요약·4M 분석 — 평균 발생률·구분 카드 / 결론 / 4M 가로 4칸 / 월별 추이
+function excHtmlSummary(base) {
+  const all = (excBase.ALL || {}).ALL || 0;
+  const avgCard = `<div class="exc-card avg"><div class="k">평균 발생률</div><div class="v">${all ? excPct(base.length / all) : '-'}</div><div class="s">${base.length.toLocaleString()} / ${all.toLocaleString()}줄</div></div>`;
   const cards = EXC_GUBUN.map(g => {
     const rs = base.filter(r => r.gubun === g.key);
     const sch = new Set(rs.map(r => r.ship_schedule_id)).size;
@@ -1192,7 +1232,41 @@ function renderExc() {
     return `<div class="exc-card ${g.cls}"><div class="k">${g.key}</div><div class="v">${rs.length.toLocaleString()}</div>
       <div class="s">출하지시 ${sch}건${(g.key === '초과' || g.key === '부족' || g.key === '검수없이 출하') ? ` · 사유없음 ${noRsn}` : ''}</div></div>`;
   }).join('');
-  // ── 집계 ──
+  return `<div class="exc-cards">${avgCard}${cards}</div>
+    ${excBuild4m(base)}
+    <div class="exc-trend"><div class="exc-sec" style="margin:0 0 6px;">월별 추이<span style="font-size:11.5px;color:var(--muted);font-weight:400;">막대 = 구분별 예외 줄 수 · 선 = 발생률(예외 ÷ 완료 품목)</span></div><div class="cv"><canvas id="excTrendCv"></canvas></div></div>
+    <div class="exc-help">초과·부족 = 실제 출하수량(강제완료 입력값 또는 바코드 합계)이 출하지시와 다른 품목 · 수량 미확인 = 강제완료됐지만 실제 출하수량이 입력되지 않은 품목(11/24 이전 방식) · 사유(수량일치) = 수량은 같지만 강제완료 사유가 남은 품목 · 검수없이 출하 = 바코드 검수완료 전에 출하완료한 품목.</div>`;
+}
+function excMonths() {
+  const a = document.getElementById('excFrom').value, b = document.getElementById('excTo').value;
+  const out = []; if (!a || !b) return out;
+  let [y, m] = a.split('-').map(Number); const [y2, m2] = b.split('-').map(Number);
+  while (y < y2 || (y === y2 && m <= m2)) { out.push(`${y}-${String(m).padStart(2, '0')}`); m++; if (m > 12) { m = 1; y++; } if (out.length > 36) break; }
+  return out;
+}
+function excDrawTrend(base) {
+  const cv = document.getElementById('excTrendCv');
+  if (!cv || typeof Chart === 'undefined') return;
+  const months = excMonths(), totYm = excBase.ym || {};
+  const colors = { '초과': '#B3261E', '부족': '#C2410C', '수량 미확인': '#C9A227', '사유(수량일치)': '#1B3A6B', '검수없이 출하': '#9CA3AF' };
+  const datasets = EXC_GUBUN.filter(g => excOn.has(g.key)).map(g => ({
+    type: 'bar', label: g.key, stack: 'ex', yAxisID: 'y', backgroundColor: colors[g.key],
+    data: months.map(ym => base.filter(r => r.ym === ym && r.gubun === g.key).length)
+  }));
+  datasets.push({ type: 'line', label: '발생률(%)', yAxisID: 'y1', borderColor: '#111827', backgroundColor: '#111827', pointRadius: 3, tension: 0.2,
+    data: months.map(ym => totYm[ym] ? +(base.filter(r => r.ym === ym).length * 100 / totYm[ym]).toFixed(1) : null) });
+  excChart = new Chart(cv, {
+    data: { labels: months.map(ym => Number(ym.slice(5)) + '월'), datasets },
+    options: { responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+      plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { family: 'Noto Sans KR', size: 11 } } } },
+      scales: { x: { stacked: true, ticks: { font: { family: 'Noto Sans KR' } } },
+        y: { stacked: true, beginAtZero: true, title: { display: true, text: '줄', font: { family: 'Noto Sans KR' } } },
+        y1: { position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { callback: v => v + '%' } } } }
+  });
+}
+
+// ② 담당자 — 기준 선택 집계 표
+function excHtmlGroup(base) {
   const gmap = new Map();
   base.forEach(r => {
     const k = excGroupVal(r, excGroupBy);
@@ -1215,7 +1289,7 @@ function renderExc() {
   const gHead = gCols.map(c => `<th class="sortable" onclick="sortExcGroup('${c.key}')">${c.label}${excGSortKey === c.key ? `<span class="sort-icon">${excGSortAsc ? '↑' : '↓'}</span>` : ''}</th>`).join('');
   excGroupsCur = groups;
   const gBody = groups.map((g, gi) => {
-    const sel = excGroupFilter && excGroupFilter.key === excGroupBy && excGroupFilter.val === g.key;
+    const sel = excGroupFilter && excGroupFilter.key === excGroupBy && excGroupFilter.val === g.key && !excGroupFilter.noReason;
     return `<tr class="${sel ? 'sel' : ''}" onclick="pickExcGroupIdx(${gi})">` + gCols.map(c => {
       if (c.key === 'key') return `<td title="${excEsc(g.key)}"><b>${excEsc(g.key)}</b></td>`;
       const v = g[c.key] || 0;
@@ -1224,6 +1298,55 @@ function renderExc() {
     }).join('') + '</tr>';
   }).join('');
   const gOpts = EXC_GROUPS.map(g => `<option value="${g.key}" ${g.key === excGroupBy ? 'selected' : ''}>${g.label}</option>`).join('');
+  return `<div class="exc-sec">담당자·항목별 집계 <select onchange="setExcGroup(this.value)" style="border:1px solid var(--border);border-radius:2px;font-family:'Noto Sans KR',sans-serif;font-size:12px;">${gOpts}</select><span style="font-size:11.5px;color:var(--muted);font-weight:400;">줄을 누르면 상세 목록이 그 항목으로 걸러집니다</span></div>
+    <div class="exc-wrap"><table class="exc-table" id="excGroupTable"><thead><tr>${gHead}</tr></thead><tbody>${gBody}</tbody></table></div>`;
+}
+
+// ③ 메이커·거래처 — 발생률 표 (완료 품목 대비)
+function excHtmlRate(base, dim, label) {
+  const all = (excBase.ALL || {}).ALL || 0, avg = all ? base.length / all : 0, tot = excBase[dim] || {};
+  const map = new Map();
+  base.forEach(r => {
+    const k = excGroupVal(r, dim);
+    if (!map.has(k)) map.set(k, { key: k, n: 0 });
+    const g = map.get(k); g.n++; g[r.gubun] = (g[r.gubun] || 0) + 1;
+  });
+  const list = Array.from(map.values()).map(g => Object.assign(g, { total: tot[g.key] || 0, rate: tot[g.key] ? g.n / tot[g.key] : 0 }));
+  const st = excMatSort[dim];
+  list.sort((a, b) => {
+    if (st.k === 'rate' && (a.n >= 5) !== (b.n >= 5)) return a.n >= 5 ? -1 : 1;  // 발생률 정렬 시 5건 미만은 항상 아래
+    const va = a[st.k] === undefined ? 0 : a[st.k], vb = b[st.k] === undefined ? 0 : b[st.k];
+    let c = (typeof va === 'number' && typeof vb === 'number') ? va - vb : String(va).localeCompare(String(vb), 'ko', { numeric: true });
+    if (!c) c = a.n - b.n;
+    return st.asc ? c : -c;
+  });
+  excMatCur[dim] = list;
+  const cols = [{ key: 'key', label }, { key: 'total', label: '완료 품목', num: true }, { key: 'n', label: '예외', num: true }, { key: 'rate', label: '발생률', num: true }]
+    .concat(EXC_GUBUN.map(g => ({ key: g.key, label: g.key, num: true })));
+  const head = cols.map(c => `<th class="sortable" onclick="sortExcMat('${dim}','${c.key}')">${c.label}${st.k === c.key ? `<span class="sort-icon">${st.asc ? '↑' : '↓'}</span>` : ''}</th>`).join('');
+  const body = list.map((g, i) => {
+    const hot = avg && g.rate >= avg * 2 && g.n >= 5, few = g.n < 5;
+    const sel = excGroupFilter && excGroupFilter.key === dim && excGroupFilter.val === g.key;
+    return `<tr class="${sel ? 'sel' : ''} ${few ? 'dim' : ''}" onclick="pickExcMat('${dim}',${i})" title="누르면 상세 목록이 이 ${label}로 걸러집니다">
+      <td title="${excEsc(g.key)}"><b>${excEsc(g.key)}</b></td>
+      <td class="num">${g.total ? g.total.toLocaleString() : ''}</td>
+      <td class="num">${g.n.toLocaleString()}</td>
+      <td class="num ${hot ? 'hot' : ''}">${g.total ? excPct(g.rate) : '-'}</td>
+      ${EXC_GUBUN.map(x => `<td class="num">${g[x.key] ? g[x.key].toLocaleString() : ''}</td>`).join('')}
+    </tr>`;
+  }).join('');
+  return `<div class="exc-sec">${label}별 발생률<span style="font-size:11.5px;color:var(--muted);font-weight:400;">평균 ${excPct(avg)} · 빨강 = 평균 2배 이상·5건 이상 · 회색 = 5건 미만</span></div>
+    <div class="exc-wrap"><table class="exc-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
+}
+function sortExcMat(dim, k) { const st = excMatSort[dim]; if (st.k === k) st.asc = !st.asc; else { st.k = k; st.asc = (k === 'key'); } renderExc(); }
+function pickExcMat(dim, i) {
+  const g = excMatCur[dim][i]; if (!g) return;
+  excGroupBy = dim; excGroupFilter = { key: dim, val: g.key };
+  excSub = 'list'; renderExc(); window.scrollTo({ top: 0 });
+}
+
+// ④ 상세 목록
+function excHtmlList() {
   // ── 상세 ──
   const rows = excFiltered(true).slice().sort((a, b) => {
     const col = EXC_COLS.find(c => c.key === excSortKey) || {};
@@ -1264,22 +1387,8 @@ function renderExc() {
     </tr>`;
   }).join('');
   const total = widths.reduce((s2, w) => s2 + w, 0);
-  const fltHtml = (excGroupFilter ? `<span class="flt" onclick="pickExcGroup(null)">필터: ${excEsc(EXC_GROUPS.find(g => g.key === excGroupFilter.key).label)} = ${excEsc(excGroupFilter.val)}${excGroupFilter.noReason ? ' (사유 미기재)' : ''} ✕</span>` : '')
-    + (excM4Filter ? ` <span class="flt" onclick="pickExc4mClass(null)">4M: ${excEsc(EXC_M4.find(m => m.key === excM4Filter).label)} ✕</span>` : '');
-  box.innerHTML = `
-    <div class="exc-help">초과·부족 = 실제 출하수량(강제완료 입력값 또는 바코드 합계)이 출하지시와 다른 품목 · 수량 미확인 = 강제완료됐지만 실제 출하수량이 입력되지 않은 품목(11/24 이전 방식) · 사유(수량일치) = 수량은 같지만 강제완료 사유가 남은 품목 · 검수없이 출하 = 바코드 검수완료 전에 출하완료한 품목. 아래 상세 줄을 누르면 출하LOT 화면이 새 탭으로 열립니다.</div>
-    <div class="exc-cards">${cards}</div>
-    <div class="exc-split">
-      <div class="exc-left">
-        <div class="exc-sec">담당자·항목별 집계 <select onchange="setExcGroup(this.value)" style="height:26px;border:1px solid var(--border);border-radius:2px;font-family:'Noto Sans KR',sans-serif;font-size:12px;">${gOpts}</select><span style="font-size:11.5px;color:var(--muted);font-weight:400;">줄을 누르면 아래 상세가 그 항목으로 걸러집니다</span></div>
-        <div class="exc-wrap"><table class="exc-table" id="excGroupTable"><thead><tr>${gHead}</tr></thead><tbody>${gBody}</tbody></table></div>
-        ${excBuildNoReason(base)}
-      </div>
-      ${excBuild4m(base)}
-    </div>
-    <div class="exc-sec">상세 (${rows.length.toLocaleString()}줄) ${fltHtml}</div>
+  return `<div class="exc-sec">상세 (${rows.length.toLocaleString()}줄)<span style="font-size:11.5px;color:var(--muted);font-weight:400;">줄을 누르면 출하LOT 화면이 새 탭으로 열립니다</span></div>
     <div class="exc-wrap"><table class="exc-table" id="excDetailTable" style="width:${total}px"><thead><tr>${dHead}</tr></thead><tbody>${dBody || `<tr><td colspan="${EXC_COLS.length}" class="exc-empty">조건에 맞는 건이 없습니다.</td></tr>`}</tbody></table></div>`;
-  excInitResize(document.getElementById('excDetailTable'));
 }
 
 function sortExc(k) { if (excSortKey === k) excSortAsc = !excSortAsc; else { excSortKey = k; excSortAsc = true; } renderExc(); }
@@ -1287,9 +1396,9 @@ function sortExcGroup(k) { if (excGSortKey === k) excGSortAsc = !excGSortAsc; el
 function setExcGroup(k) { excGroupBy = k; excGroupFilter = null; renderExc(); }
 function pickExcGroupIdx(i) { const g = excGroupsCur[i]; if (g) pickExcGroup(g.key); }
 function pickExcGroup(val) {
-  if (val === null || (excGroupFilter && excGroupFilter.key === excGroupBy && excGroupFilter.val === val)) excGroupFilter = null;
-  else excGroupFilter = { key: excGroupBy, val: val };
-  renderExc();
+  if (val === null) { excGroupFilter = null; renderExc(); return; }
+  excGroupFilter = { key: excGroupBy, val: val };
+  excSub = 'list'; renderExc(); window.scrollTo({ top: 0 });
 }
 
 // ── (V20261210-08) 4M 분석 창 — 집계 오른쪽 ──
@@ -1307,14 +1416,14 @@ function excPct(v) { return (v * 100).toFixed(1) + '%'; }
 function excBuild4m(base) {
   const all = (excBase.ALL || {}).ALL || 0;
   excM4Items = [];
-  if (!base.length) return '<div class="exc-4m"><div class="exc-4m-hd">4M 분석</div><div class="exc-empty">분석할 건이 없습니다.</div></div>';
+  if (!base.length) return '<div class="exc-empty">분석할 건이 없습니다.</div>';
   const avg = all ? base.length / all : 0;
   const by = {}; EXC_M4.forEach(m => { by[m.key] = []; });
   base.forEach(r => by[exc4m(r)].push(r));
   const itemsHtml = (list, label) => list.map(it => {
     const idx = excM4Items.push({ dim: it.dim, val: it.k }) - 1;
     const hot = avg && it.rate >= avg * 2 && it.n >= 5;
-    return `<div class="m4-it ${hot ? 'hot' : ''}" onclick="pickExc4mItem(${idx})" title="${excEsc(label)} — 누르면 상세를 이 항목으로 거름"><span>${excEsc(label)} · ${excEsc(it.k)}</span><span class="r"><b class="pct">${excPct(it.rate)}</b> <small>(${it.total.toLocaleString()}줄 중 ${it.n.toLocaleString()}줄)</small></span></div>`;
+    return `<div class="m4-it ${hot ? 'hot' : ''}" onclick="pickExc4mItem(${idx})" title="${excEsc(label)} — 누르면 상세 목록이 이 항목으로 걸러집니다"><span>${excEsc(label)} · ${excEsc(it.k)}</span><span class="r"><b class="pct">${excPct(it.rate)}</b> <small>(${it.total.toLocaleString()}줄 중 ${it.n.toLocaleString()}줄)</small></span></div>`;
   }).join('');
   const sub = txt => `<div class="m4-sub">${txt}</div>`;
   const ctAll = excBase.check_type || {};
@@ -1342,25 +1451,25 @@ function excBuild4m(base) {
   }[top.key];
   const cards = EXC_M4.map(m => {
     const n = by[m.key].length, pc = n * 100 / base.length;
-    return `<div class="m4 ${excM4Filter === m.key ? 'on' : ''}">
-      <div class="m4-t" onclick="pickExc4mClass('${m.key}')" title="누르면 상세를 이 4M으로 거름"><span class="nm">${excEsc(m.label)}</span><span class="bar"><i style="width:${pc.toFixed(1)}%"></i></span><span class="pc">${n.toLocaleString()}줄 ${pc.toFixed(0)}%</span></div>
+    return `<div class="m4 ${excM4Filter === m.key ? 'on' : ''} ${m.key === top.key ? 'top' : ''}">
+      <div class="m4-t" onclick="pickExc4mClass('${m.key}')" title="누르면 상세 목록이 이 4M으로 걸러집니다"><span class="nm">${excEsc(m.label)}</span><span class="bar"><i style="width:${pc.toFixed(1)}%"></i></span><span class="pc">${n.toLocaleString()}줄 ${pc.toFixed(0)}%</span></div>
       ${detail[m.key]}
     </div>`;
   }).join('');
-  return `<div class="exc-4m">
-    <div class="exc-4m-hd">4M 분석</div>
-    <div class="exc-4m-head">${excEsc(top.label)} ${topPct}% — ${excEsc(headTxt)}</div>
-    <div class="exc-4m-note">예외 ${base.length.toLocaleString()}줄 / 완료 품목 ${all.toLocaleString()}줄 = 평균 발생률 ${excPct(avg)} · 항목 옆 비율 = 그 항목 완료 품목 중 예외 비율, 빨강 = 평균 2배 이상·5건 이상</div>
-    ${cards}
-  </div>`;
+  return `<div class="exc-head">4M 분석 결론 · ${excEsc(top.label)} ${topPct}% — ${excEsc(headTxt)}</div>
+    <div class="exc-headnote">항목 옆 비율 = 그 항목 완료 품목 중 예외 비율 · 빨강 = 평균 2배 이상·5건 이상 · 4M 제목이나 항목을 누르면 상세 목록으로 이동합니다</div>
+    <div class="m4-grid">${cards}</div>`;
 }
 function pickExc4mItem(i) {
   const it = excM4Items[i]; if (!it) return;
   if (EXC_GROUPS.some(g => g.key === it.dim)) excGroupBy = it.dim;
-  excGroupFilter = (excGroupFilter && excGroupFilter.key === it.dim && excGroupFilter.val === it.val) ? null : { key: it.dim, val: it.val };
-  renderExc();
+  excGroupFilter = { key: it.dim, val: it.val };
+  excSub = 'list'; renderExc(); window.scrollTo({ top: 0 });
 }
-function pickExc4mClass(k) { excM4Filter = (k === null || excM4Filter === k) ? null : k; renderExc(); }
+function pickExc4mClass(k) {
+  if (k === null) { excM4Filter = null; renderExc(); return; }
+  excM4Filter = k; excSub = 'list'; renderExc(); window.scrollTo({ top: 0 });
+}
 
 // 독립 컬럼 리사이즈 — 드래그한 컬럼만 변경, 표 너비 = 컬럼 합, localStorage(EXC_COLW_KEY)
 function excInitResize(table) {
