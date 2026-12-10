@@ -122,6 +122,11 @@
   }
   .s-group input:focus,.s-group select:focus{border-color:var(--accent2);}
   .s-group.wide input{width:200px;}
+  .pm-dd-wrap{position:relative;}
+  .pm-dd{display:none;position:absolute;top:100%;left:0;z-index:50;min-width:100%;max-width:360px;max-height:300px;overflow-y:auto;background:#fff;border:1.5px solid var(--border);box-shadow:0 4px 12px rgba(0,0,0,.08);}
+  .pm-dd div{padding:6px 10px;font-size:12px;cursor:pointer;white-space:nowrap;color:#111827;}
+  .pm-dd div:hover{background:rgba(26,86,219,.06);}
+  .pm-dd .pm-dd-k{display:inline-block;min-width:58px;font-size:10px;color:var(--muted);}
   .s-group.narrow input,.s-group.narrow select{width:130px;}
   .btn-search{
     height:36px;padding:0 18px;border-radius:2px;border:none;
@@ -362,7 +367,7 @@
   </div>
   <div class="nav-group">
     <span id="lastUpdated" class="topbar-stamp"></span>
-    <button class="nav-btn nav-new" onclick="openNewWindow()" title="SMERP 메인을 새 탭으로 엽니다 (현재 화면 유지)">🔗 새창열기</button>
+    <button class="nav-btn nav-new" onclick="openNewWindow()" title="SMERP 메인을 새 탭으로 엽니다 (현재 화면 유지)">⧉ 새창열기</button>
     <a class="nav-btn nav-back" href="po_hub.html">← 뒤로</a>
     <a class="nav-btn nav-home" href="index.html">⌂ 홈</a>
   </div>
@@ -532,7 +537,7 @@
   <div class="search-row">
     <div class="s-group narrow">
       <div class="s-label">법인 / ENTITY</div>
-      <select id="s-entity">
+      <select id="s-entity" onchange="pmAuto()">
         <option value="">전체</option>
         <option value="GSMEIN">GSMEIN (인도)</option>
         <option value="SMETH">SMETH (태국)</option>
@@ -541,10 +546,9 @@
     </div>
     <div class="s-group narrow">
       <div class="s-label">출하현황 / STATUS</div>
-      <select id="s-status">
+      <select id="s-status" onchange="pmAuto()">
         <option value="">전체</option>
         <option value="incomplete">미완료만</option>
-        <option value="">전체</option>
         <option value="pending">잔량대기</option>
         <option value="complete">출하완료</option>
         <option value="excess">초과출하만</option>
@@ -553,25 +557,27 @@
     </div>
     <div class="s-group narrow">
       <div class="s-label">운송 / MODE</div>
-      <select id="s-mode">
+      <select id="s-mode" onchange="pmAuto()">
         <option value="">전체</option>
         <option value="VSL">VSL</option>
         <option value="AIR">AIR</option>
       </select>
     </div>
-    <div class="s-group wide">
-      <div class="s-label">PO No. / Maker P/N</div>
-      <input type="text" id="s-keyword" placeholder="PO번호 또는 Maker P/N 검색..." onkeydown="if(event.key==='Enter')loadPO()">
+    <div class="s-group wide pm-dd-wrap">
+      <div class="s-label">PO No. / Maker P/N / LG P/N</div>
+      <input type="text" id="s-keyword" placeholder="PO번호·Maker P/N·LG P/N 검색..." autocomplete="off" oninput="pmDD('keyword');pmAuto()" onfocus="pmDD('keyword')" onkeydown="if(event.key==='Enter'){pmHideDD();loadPO(false);}">
+      <div class="pm-dd" id="pm-dd-keyword"></div>
     </div>
-    <div class="s-group narrow">
+    <div class="s-group narrow pm-dd-wrap">
       <div class="s-label">Maker</div>
-      <input type="text" id="s-maker" placeholder="예: SMART" onkeydown="if(event.key==='Enter')loadPO()">
+      <input type="text" id="s-maker" placeholder="예: SMART" autocomplete="off" oninput="pmDD('maker');pmAuto()" onfocus="pmDD('maker')" onkeydown="if(event.key==='Enter'){pmHideDD();loadPO(false);}">
+      <div class="pm-dd" id="pm-dd-maker"></div>
     </div>
     <div class="s-group narrow">
       <div class="s-label">주문년월</div>
-      <input type="month" id="s-month" onkeydown="if(event.key==='Enter')loadPO()">
+      <input type="month" id="s-month" onchange="pmAuto()" onkeydown="if(event.key==='Enter')loadPO(false)">
     </div>
-    <button class="btn-search" onclick="loadPO()">🔍 조회</button>
+    <button class="btn-search" onclick="loadPO()" title="DB에서 다시 불러와 조회">🔍 조회</button>
     <button class="btn-reset" onclick="resetSearch()">↺ 초기화</button>
   </div>
 </div>
@@ -858,10 +864,10 @@
 
   // ── 토스트 ──
   function showToast(msg, type='') {
-    const t = document.getElementById('toast');
-    t.textContent = msg;
-    t.className = 'toast' + (type?' '+type:'') + ' show';
-    setTimeout(() => t.className = 'toast', 3500);
+    const toastEl = document.getElementById('toast');
+    toastEl.textContent = msg;
+    toastEl.className = 'toast' + (type?' '+type:'') + ' show';
+    setTimeout(() => toastEl.className = 'toast', 3500);
   }
 
   // ── 초기화 ──
@@ -873,12 +879,70 @@
     if(pmBar) pmBar.style.display='none';
   }
 
+  // ── (V20261210) PO 조회 자료 캐시 + 메이커·품번 검색어 목록 + 자동검색 ──
+  let PM_CACHE = null, _pmLoading = null, _pmTimer = null, PM_DD = {keyword:[], maker:[]};
+  function pmGetCache(force) {
+    if (PM_CACHE && !force) return Promise.resolve(PM_CACHE);
+    if (_pmLoading && !force) return _pmLoading;
+    _pmLoading = (async () => {
+      const po = [], ship = [];
+      for (let pg = 0;; pg++) {
+        const {data, error} = await sb.from('po_data').select('*')
+          .order('created_at', {ascending:true}).order('id', {ascending:true}).range(pg*1000, pg*1000+999);
+        if (error) throw error;
+        po.push(...(data||[])); if (!data || data.length < 1000) break;
+      }
+      for (let pg = 0;; pg++) {
+        const {data, error} = await sb.from('shipment_po').select('po_id, ship_qty, ship_date')
+          .order('id', {ascending:true}).range(pg*1000, pg*1000+999);
+        if (error) throw error;
+        ship.push(...(data||[])); if (!data || data.length < 1000) break;
+      }
+      PM_CACHE = {po, ship};
+      const kw = new Map(), mk = new Set(), poDate = {};
+      po.forEach(r => {
+        const p = String(r.po_no||'').trim();
+        if (p && (r.order_date||'') > (poDate[p]||'')) poDate[p] = r.order_date||'';
+        if (r.maker) mk.add(String(r.maker).trim());
+      });
+      Object.keys(poDate).sort((x,y) => poDate[y].localeCompare(poDate[x]) || y.localeCompare(x)).forEach(p => kw.set('PO|'+p, {k:'PO No.', v:p}));
+      [['maker_pn','Maker P/N'],['lg_pn','LG P/N']].forEach(([c,lab]) => {
+        [...new Set(po.map(r => String(r[c]||'').trim()).filter(Boolean))].sort().forEach(v => { if (!kw.has('PN|'+v)) kw.set('PN|'+v, {k:lab, v}); });
+      });
+      PM_DD = {keyword:[...kw.values()], maker:[...mk].sort().map(v => ({k:'', v}))};
+      return PM_CACHE;
+    })().finally(() => { _pmLoading = null; });
+    return _pmLoading;
+  }
+  function pmAuto() { clearTimeout(_pmTimer); _pmTimer = setTimeout(() => loadPO(false), 250); }
+  function pmHideDD() { ['keyword','maker'].forEach(k => { const d = document.getElementById('pm-dd-'+k); if (d) d.style.display = 'none'; }); }
+  async function pmDD(k) {
+    if (!PM_DD[k].length) { try { await pmGetCache(false); } catch(e) { console.warn('검색어 목록', e); } }
+    const inp = document.getElementById('s-'+k), dd = document.getElementById('pm-dd-'+k);
+    if (!inp || !dd || document.activeElement !== inp) return;
+    const q = inp.value.trim().toLowerCase();
+    const items = q ? PM_DD[k].filter(o => o.v.toLowerCase().includes(q)) : PM_DD[k];
+    if (!items.length) { dd.style.display = 'none'; return; }
+    const e = v => String(v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    dd.innerHTML = items.slice(0,100).map(o => `<div class="no-i18n" data-v="${e(o.v)}" onmousedown="event.preventDefault();pmPick('${k}',this.dataset.v)">${o.k?`<span class="pm-dd-k">${e(o.k)}</span>`:''}${e(o.v)}</div>`).join('')
+      + (items.length > 100 ? `<div style="color:var(--muted);cursor:default;">… ${items.length-100}</div>` : '');
+    dd.style.display = 'block';
+  }
+  function pmPick(k, v) { document.getElementById('s-'+k).value = v; pmHideDD(); loadPO(false); }
+  document.addEventListener('click', e => {
+    ['keyword','maker'].forEach(k => {
+      const inp = document.getElementById('s-'+k), dd = document.getElementById('pm-dd-'+k);
+      if (inp && dd && !inp.contains(e.target) && !dd.contains(e.target)) dd.style.display = 'none';
+    });
+  });
+
   // ── PO 조회 ──
-  async function loadPO() {
+  async function loadPO(force) {
+    force = force !== false;
     poPage = 1;
     await loadEntityTransit();
     const body = document.getElementById('poTableBody');
-    body.innerHTML = '<tr><td colspan="16" class="loading">⏳ 조회 중...</td></tr>';
+    if (force || !PM_CACHE) body.innerHTML = '<tr><td colspan="16" class="loading">⏳ 조회 중...</td></tr>';
     closePanel();
 
     const entity  = document.getElementById('s-entity').value;
@@ -889,54 +953,24 @@
     const month   = document.getElementById('s-month').value;
 
     try {
-      // po_data 조회
-      let q = sb.from('po_data').select('*').order('created_at', {ascending:true});
-      if (entity)  q = q.eq('entity', entity);
-      if (mode && mode !== '전체') q = q.eq('transport', mode);
-      if (maker)   q = q.ilike('maker', '%'+maker+'%');
-      if (keyword) q = q.or(`po_no.ilike.%${keyword}%,maker_pn.ilike.%${keyword}%,lg_pn.ilike.%${keyword}%`);
-      if (month)   q = q.gte('order_date', month+'-01').lte('order_date', month+'-31');
-
-      // 전수조회 (1,000건 초과 대응)
-      let poRows=[], _pg=0;
-      while(true){
-        const {data:_d,error}=await q.range(_pg*1000,(_pg+1)*1000-1);
-        if(error)throw error;
-        if(!_d||!_d.length)break;
-        poRows=[...poRows,..._d]; _pg++;
-        if(_d.length<1000)break;
-      }
-
-      // shipment_po 전수조회
+      // (V20261210) PO·출하 전체를 한 번 불러와 화면에서 거름 — 검색어 입력 즉시 반영, 출하 차감은 전체 PO 기준
+      const _c = await pmGetCache(force);
+      const _lk = v => String(v==null?'':v).toLowerCase();
+      const _kw = _lk(keyword), _mk = _lk(maker);
+      const poRows = _c.po.filter(r => (!entity || r.entity === entity)
+        && (!mode || mode === '전체' || r.transport === mode)
+        && (!_mk || _lk(r.maker).includes(_mk))
+        && (!_kw || _lk(r.po_no).includes(_kw) || _lk(r.maker_pn).includes(_kw) || _lk(r.lg_pn).includes(_kw))
+        && (!month || ((r.order_date||'') >= month+'-01' && (r.order_date||'') <= month+'-31')));
       let shipRawMap = {}; // po_id → [{qty, date}]
       let shipDateMap = {};
-      {
-        let _sa=[], _sp=0;
-        while(true){
-          const {data:_s}=await sb.from('shipment_po').select('po_id, ship_qty, ship_date').range(_sp*1000,(_sp+1)*1000-1);
-          if(!_s||!_s.length)break;
-          _sa=[..._sa,..._s]; _sp++;
-          if(_s.length<1000)break;
-        }
-        const ships=_sa;
-        (ships||[]).forEach(s => {
-          if (!shipRawMap[s.po_id]) shipRawMap[s.po_id] = [];
-          shipRawMap[s.po_id].push({qty: s.ship_qty||0, date: s.ship_date||''});
-          if (s.po_id && s.ship_date && (!shipDateMap[s.po_id] || s.ship_date > shipDateMap[s.po_id]))
-            shipDateMap[s.po_id] = s.ship_date;
-        });
-      }
-
-      // ── ETD순 순차차감 재계산 ──
-      // maker_pn별 전체 PO 그룹핑 (필터와 무관하게 전체 PO 기준)
-      // allPoRows 전수조회
-      let allPoRows=[], _apg=0;
-      while(true){
-        const {data:_a}=await sb.from('po_data').select('id,maker_pn,qty,etd_request,entity,order_date').range(_apg*1000,(_apg+1)*1000-1);
-        if(!_a||!_a.length)break;
-        allPoRows=[...allPoRows,..._a]; _apg++;
-        if(_a.length<1000)break;
-      }
+      _c.ship.forEach(s => {
+        if (!shipRawMap[s.po_id]) shipRawMap[s.po_id] = [];
+        shipRawMap[s.po_id].push({qty: s.ship_qty||0, date: s.ship_date||''});
+        if (s.po_id && s.ship_date && (!shipDateMap[s.po_id] || s.ship_date > shipDateMap[s.po_id]))
+          shipDateMap[s.po_id] = s.ship_date;
+      });
+      const allPoRows = _c.po;
       const mkpnGroups = {};
       (allPoRows||[]).forEach(r => {
         const mk = `${r.entity||''}||${r.maker_pn||''}`;
@@ -1393,7 +1427,7 @@
       // 2단계: ETD 오름차순 → 동일 ETD 내 qty 내림차순 정렬
       // 3단계: 기출하 이력을 출하일자 오름차순으로 순차 차감 후 이번 출하 차감
       const {data: poGroupAll} = await sb.from('po_data')
-        .select('id, po_no, entity, qty, etd_request, item_code, lg_pn, maker_pn, maker')
+        .select('id, po_no, entity, qty, etd_request, item_code, lg_pn, maker_pn, maker, order_date')
         .eq('entity', selectedRow.entity)
         .eq('maker_pn', selectedRow.mkpn);
 
@@ -1427,6 +1461,7 @@
         let dateTotal = shipsByDate[date].reduce((sum, s) => sum + (s.ship_qty||0), 0);
         for (const po of poGroupAll) {
           if (dateTotal <= 0) break;
+          if ((po.order_date||'') > date) continue; // 출하일 이후 접수된 PO는 차감 제외
           const rem = poRemainMap[po.id];
           if (rem <= 0) continue;
           const used = Math.min(dateTotal, rem);
@@ -1445,6 +1480,7 @@
 
       for (const po of poGroupAll) {
         if (remaining <= 0) break;
+        if ((po.order_date||'') > shipdate) continue; // 출하일 이후 접수된 PO 제외
         const poRemain = poRemainMap[po.id];
         if (poRemain <= 0) continue;
         const allocQty = Math.min(remaining, poRemain);
@@ -1469,7 +1505,8 @@
 
       // 초과분 → 마지막 PO에 초과출하
       if (remaining > 0) {
-        const lastPo = poGroupAll[poGroupAll.length - 1];
+        const _okPos = poGroupAll.filter(p => (p.order_date||'') <= shipdate);
+        const lastPo = (_okPos.length ? _okPos : poGroupAll)[(_okPos.length ? _okPos : poGroupAll).length - 1];
         insertRows.push({
           po_id:           lastPo.id,
           po_no:           lastPo.po_no,
@@ -1710,7 +1747,7 @@
       let poGroup = null;
       if (r.mkpn) {
         ({data: poGroup} = await sb.from('po_data')
-          .select('id, po_no, entity, qty, etd_request, item_code, lg_pn, maker, maker_pn')
+          .select('id, po_no, entity, qty, etd_request, item_code, lg_pn, maker, maker_pn, order_date')
           .eq('entity', r.entity)
           .eq('maker_pn', r.mkpn)
           .order('etd_request', {ascending: true}));
@@ -1718,7 +1755,7 @@
       // V20261127: Maker P/N으로 못 찾으면 LG P/N으로 한 번 더 조회 (PO에 메이커품번이 비었거나 다르게 들어간 경우)
       if ((!poGroup || !poGroup.length) && r.lgpn) {
         const {data: lgGroup} = await sb.from('po_data')
-          .select('id, po_no, entity, qty, etd_request, item_code, lg_pn, maker, maker_pn')
+          .select('id, po_no, entity, qty, etd_request, item_code, lg_pn, maker, maker_pn, order_date')
           .eq('entity', r.entity)
           .eq('lg_pn', r.lgpn)
           .order('etd_request', {ascending: true});
@@ -1766,6 +1803,7 @@
         let dateTotal = shipsByDate[date].reduce((sum, s) => sum + (s.ship_qty||0), 0);
         for (const po of poGroup) {
           if (dateTotal <= 0) break;
+          if ((po.order_date||'') > date) continue; // 출하일 이후 접수된 PO는 차감 제외
           const rem = poRemainMap[po.id];
           if (rem <= 0) continue;
           const used = Math.min(dateTotal, rem);
@@ -1780,6 +1818,7 @@
       const distRows = [];
       for (const po of poGroup) {
         if (remaining <= 0) break;
+        if ((po.order_date||'') > (r.shipdate||'')) continue; // 출하일 이후 접수된 PO 제외
         const poRemain = poRemainMap[po.id];
         if (poRemain <= 0) continue;
         const allocQty = Math.min(remaining, poRemain);
@@ -1788,7 +1827,8 @@
       }
       // 초과분
       if (remaining > 0) {
-        const lastPo = poGroup[poGroup.length-1];
+        const _okPos = poGroup.filter(p => (p.order_date||'') <= (r.shipdate||''));
+        const lastPo = (_okPos.length ? _okPos : poGroup)[(_okPos.length ? _okPos : poGroup).length-1];
         distRows.push({po_id:lastPo.id, po_no:lastPo.po_no, etd:lastPo.etd_request, allocQty:remaining, status:'초과출하', maker:lastPo.maker||r.maker, lg_pn:lastPo.lg_pn||r.lgpn, item_code:lastPo.item_code});
       }
       result.push({...r, distRows, errMsg:''});
@@ -2099,15 +2139,15 @@
       const kw=document.getElementById('h-kw').value.trim();
       if(ent) q=q.eq('entity',ent);
       if(act) q=q.eq('action',act);
-      if(from) q=q.gte('created_at',from+'T00:00:00');
-      if(to) q=q.lte('created_at',to+'T23:59:59');
+      if(from) q=q.gte('created_at',from+'T00:00:00+09:00');
+      if(to) q=q.lte('created_at',to+'T23:59:59.999+09:00');
       let rows=[]; let pg=0;
       while(true){
-        let qq=sb.from('po_history').select('*').order('created_at',{ascending:false}).range(pg*1000,(pg+1)*1000-1);
+        let qq=sb.from('po_history').select('*').order('created_at',{ascending:false}).order('id',{ascending:false}).range(pg*1000,(pg+1)*1000-1);
         if(ent) qq=qq.eq('entity',ent);
         if(act) qq=qq.eq('action',act);
-        if(from) qq=qq.gte('created_at',from+'T00:00:00');
-        if(to) qq=qq.lte('created_at',to+'T23:59:59');
+        if(from) qq=qq.gte('created_at',from+'T00:00:00+09:00');
+        if(to) qq=qq.lte('created_at',to+'T23:59:59.999+09:00');
         const {data,error}=await qq;
         if(error) throw error;
         if(!data||!data.length) break;
