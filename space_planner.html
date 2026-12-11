@@ -1254,6 +1254,15 @@ const EL_DEF = (() => {
   return R;
 })();
 // 평면 창호 기호: 짝 나눔 선, 여닫이 문은 안쪽으로 열리는 호, 미닫이는 겹친 선
+// 문·셔터 열리는 쪽(평면, 2026-12-11): 'u' 위 · 'd' 아래 · 'l' 왼쪽 · 'r' 오른쪽
+// 바깥벽에 붙은 문 = 안쪽으로(inv면 바깥쪽), 벽에 안 붙은 문 = od(회전·[열리는 쪽 바꾸기]로 정함) 또는 위치로 추정(기존과 같음)
+const DOOR_OPP = {u:'d', d:'u', l:'r', r:'l'};
+function doorOpen(f){
+  const {L, W} = S.space, along = f.lx >= f.wy;
+  if (f.wall){ const d = {'북':'d', '남':'u', '서':'r', '동':'l'}[f.wall] || 'd'; return f.inv ? DOOR_OPP[d] : d; }
+  if (f.od && (along ? /[ud]/.test(f.od) : /[lr]/.test(f.od))) return f.od;
+  return along ? (f.y + f.wy/2 < W/2 ? 'd' : 'u') : (f.x + f.lx/2 < L/2 ? 'r' : 'l');
+}
 function elPlan(f, fs){
   const ws = f.ws || (Number(f.panels) > 0 ? {n:Number(f.panels), op:'fold'} : null); if (!ws || ws.dir==='v' || ws.op==='roll') return '';
   const along = f.lx >= f.wy, len = along ? f.lx : f.wy, n = Math.max(1, Number(ws.n) || 1), st = `stroke="${f.fc || '#2A2E34'}" stroke-width="${fs(1)}" fill="none"`;
@@ -1262,9 +1271,9 @@ function elPlan(f, fs){
   for (let i = 1; i < n; i++){ const [x1, y1] = P(len*i/n, 0), [x2, y2] = P(len*i/n, dep); s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${st}/>`; }
   if (ws.op==='slide') for (let i = 0; i < n; i++){ const d = dep*(i % 2 ? 0.35 : 0.65), [x1, y1] = P(len*i/n, d), [x2, y2] = P(len*(i + 1)/n, d); s += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" ${st}/>`; }
   if (ws.op==='case' && f.kind==='문'){
-    const inw = f.wall==='남' || f.wall==='동' ? -1 : 1, face = inw > 0 ? dep : 0, lw = len / n;
+    const od = doorOpen(f), inw = od==='d' || od==='r' ? 1 : -1, face = inw > 0 ? dep : 0, lw = len / n;
     for (let i = 0; i < n; i++){
-      const a0 = lw*i, a1 = lw*(i + 1), hg = n===2 ? (i ? a1 : a0) : a0, fr = hg===a0 ? a1 : a0;
+      const a0 = lw*i, a1 = lw*(i + 1), hg = n===2 ? (i ? a1 : a0) : (f.hinge==='r' ? a1 : a0), fr = hg===a0 ? a1 : a0;   // 경첩 좌/우(외짝)
       const [cx, cy] = P(hg, face), [sx, sy] = P(fr, face), [ex, ey] = P(hg, face + inw*lw);
       let dl = Math.atan2(ey - cy, ex - cx) - Math.atan2(sy - cy, sx - cx); while (dl > Math.PI) dl -= 2*Math.PI; while (dl <= -Math.PI) dl += 2*Math.PI;
       s += `<line x1="${cx}" y1="${cy}" x2="${ex}" y2="${ey}" ${st}/><path d="M${sx},${sy} A${lw},${lw} 0 0 ${dl > 0 ? 1 : 0} ${ex},${ey}" ${st} stroke-dasharray="${fs(4)} ${fs(3)}"/>`;
@@ -1986,8 +1995,8 @@ function BLK(){
     if (isPartition(f) && (f.ents || []).length) return [...roomSegs(f, L, W).map(q => ({...f, ...q})), ...roomEntZones(f).map(q => ({...f, ...q, entZone:true}))];
     if (f.kind!=='문' && f.kind!=='셔터') return f;
     const DZ = Number(f.clr) || (f.kind==='셔터' ? 2000 : 1000);
-    const side = f.wall || (f.lx >= f.wy ? (f.y + f.wy/2 < W/2 ? '북' : '남') : (f.x + f.lx/2 < L/2 ? '서' : '동'));
-    return side==='북' ? {...f, wy:f.wy + DZ} : side==='남' ? {...f, y:f.y - DZ, wy:f.wy + DZ} : side==='서' ? {...f, lx:f.lx + DZ} : {...f, x:f.x - DZ, lx:f.lx + DZ};
+    const od = doorOpen(f);   // 앞 비움 = 열리는 쪽 (2026-12-11)
+    return od==='d' ? {...f, wy:f.wy + DZ} : od==='u' ? {...f, y:f.y - DZ, wy:f.wy + DZ} : od==='r' ? {...f, lx:f.lx + DZ} : {...f, x:f.x - DZ, lx:f.lx + DZ};
   });
 }
 // 박스 → 파렛트 환산 (품목 1개 기준)
@@ -2718,7 +2727,7 @@ function renderDetail(){
       ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label><label class="f">앞 비움(그림자) 색<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="zc" data-cpop='#detailBox [data-fx="zop"]' value="${esc(f.zc || '#F7E7A6')}" style="width:52px;height:28px;padding:0"><input type="hidden" data-fx="zop" value="${f.zop != null ? f.zop : 0.35}"><span class="note no-i18n">${Math.round((f.zop != null ? f.zop : 0.35)*100)}%</span><button class="btn sm" data-act="zcdef" data-perm="v">기본색</button></span></label>` : ''}</div>
       <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
       ${f.kind==='문' || f.kind==='셔터' ? '<p class="note" style="margin-top:6px">문·셔터 안쪽(앞 비움)은 비워 두는 구역으로 점검합니다. 평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>' : '<p class="note" style="margin-top:6px">평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>'}
-      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="frot" data-perm="v" title="시계 방향 90°">회전 (R)</button><button class="btn sm" data-act="fdup" data-perm="v" title="Ctrl+D (Ctrl+C → Ctrl+V)">복사</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
+      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="frot" data-perm="v" title="시계 방향 90°">회전 (R)</button>${f.kind==='문' || f.kind==='셔터' ? `<button class="btn sm" data-act="fopen" data-perm="v">열리는 쪽 바꾸기</button>` : ''}${f.kind==='문' ? `<button class="btn sm" data-act="fhinge" data-perm="v">경첩 ${f.hinge==='r' ? '오른쪽' : '왼쪽'} → ${f.hinge==='r' ? '왼쪽' : '오른쪽'}</button>` : ''}<button class="btn sm" data-act="fdup" data-perm="v" title="Ctrl+D (Ctrl+C → Ctrl+V)">복사</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
     return;
   }
   const i = selItem();
@@ -2770,6 +2779,13 @@ function renderDetail(){
 }
 $('detailBox').addEventListener('click', e => {
   const a = e.target.dataset.act;
+  if ((a==='fopen' || a==='fhinge') && sel && sel.kind==='f'){   // 문 열리는 쪽·경첩 (2026-12-11)
+    const f = S.fixed.find(q => q.id===sel.id); if (!f) return; if (isRO(f)) return roMsg(); pushHist();
+    if (a==='fhinge'){ if (f.hinge==='r') delete f.hinge; else f.hinge = 'r'; }
+    else if (f.wall){ if (f.inv) delete f.inv; else f.inv = true; }
+    else f.od = DOOR_OPP[doorOpen(f)];
+    renderAll(); renderDetail(); return;
+  }
   if (a==='rot' || a==='frot') rotateSel(); if (a==='out') unplaceSel(); if (a==='fdel') delFixed(); if (a==='pin') togglePin(); if (a==='fdup' || a==='pdup') dupSel();
   if (a==='idel'){ const i = selItem(); if (i != null) deleteItem(i); }
   if (a==='toeq'){ const i = selItem(); if (i != null){ const it = S.items[i]; switchApp('equip'); eqEdit({name:it.name, model:it.spec || '', L:it.L, W:it.W, H:it.H, kg:it.kg, clear:500, shape:'상자', color:'#5B6B82', color2:'#E8E6DF'}); } }
@@ -3050,11 +3066,12 @@ function rotateFixed(){
   const f = S.fixed.find(q => q.id===sel.id); if (!f) return;
   if (isRO(f)) return roMsg();
   if (f.pin) return flash(tr('고정된 요소입니다 — 고정을 풀고 돌리세요'));
-  if (elWall(f.kind) || f.wall) return flash(tr('벽에 붙은 요소는 벽 방향을 따라가므로 돌리지 않습니다'));
-  const veh = f.sym==='car' || f.sym==='truck';
-  if (f.kind==='다리' || (!veh && hasParts(f))) return flash(tr('회전할 수 없는 요소입니다'));
+  if (f.wall) return flash(tr(f.kind==='문' ? '바깥벽에 붙은 문은 벽을 따라갑니다 — [열리는 쪽 바꾸기]·[경첩 좌/우]를 쓰세요' : '벽에 붙은 요소는 벽 방향을 따라가므로 돌리지 않습니다'));
+  const veh = f.sym==='car' || f.sym==='truck', ew = elWall(f.kind);
+  if (f.kind==='다리' || (!veh && !ew && hasParts(f))) return flash(tr('회전할 수 없는 요소입니다'));
   pushHist();
   const cx = f.x + f.lx/2, cy = f.y + f.wy/2;
+  if (ew) f.od = {d:'l', l:'u', u:'r', r:'d'}[doorOpen(f)];   // 벽에 안 붙은 문·창·셔터: 열리는 쪽이 시계 방향으로(아래→왼쪽→위→오른쪽)
   if (veh && f.lx < f.wy){ if (f.flip) delete f.flip; else f.flip = true; }   // 세로 → 가로로 돌 때 앞뒤가 바뀜
   [f.lx, f.wy] = [f.wy, f.lx]; f.x = Math.round(cx - f.lx/2); f.y = Math.round(cy - f.wy/2);
   renderAll(); renderDetail();
