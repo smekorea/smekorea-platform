@@ -316,6 +316,8 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
 .elcard small{color:#6B7280}
 .elprev{border:1px solid var(--line-lt);display:flex;justify-content:center}
 .eldrag{cursor:move;user-select:none}
+.mbox.elw{cursor:move}.mbox.elw input,.mbox.elw select,.mbox.elw button,.mbox.elw .elcard{cursor:auto}.mbox.elw button,.mbox.elw .elcard{cursor:pointer}
+.elhandle{margin:-16px -18px 8px;padding:5px 8px;background:#EEF2F7;border-bottom:1px solid var(--line-lt);font-size:11px;color:#5B6B82;text-align:center;letter-spacing:.5px}
 /* 색 고르기 창(엑셀 방식) */
 #cpPop{position:fixed;z-index:200;display:none;background:#fff;border:1px solid #BFC5CE;box-shadow:0 6px 18px rgba(0,0,0,.18);border-radius:6px;padding:8px 10px 6px;font-size:12.5px;color:#111827}
 #cpPop.on{display:block}
@@ -1376,6 +1378,33 @@ async function elTplPropagate(row, oldName){
   await loadFloors(); renderAll(); flash(`${n}${tr('개 건물 요소에 적용했습니다')}${locked.length ? ` (${tr('잠금 층 제외')})` : ''}`);
 }
 // 정면 모양 미리보기(SVG) — 창호는 정면, 그 외는 평면
+// 건물 요소 카드 3D 그림 (2026-12-11): 화면 밖 렌더러 하나로 그려 그림(PNG)으로 넣음, 같은 값은 다시 그리지 않음
+let thumbR = null; const THUMB_C = new Map();
+function elThumb3d(p, w, h){
+  const key = JSON.stringify([p.kind, p.L, p.D, p.H, p.T, p.sym, p.st, p.color, p.plate, p.parts]) + w + 'x' + h;
+  if (THUMB_C.has(key)) return THUMB_C.get(key);
+  try {
+    if (!thumbR){ const r = new THREE.WebGLRenderer({antialias:true, preserveDrawingBuffer:true}); r.setPixelRatio(1); r.setClearColor(0xF6F8FB);
+      const sc = new THREE.Scene(); sc.add(new THREE.HemisphereLight(0xffffff, 0x9aa3b0, 0.85)); const dl = new THREE.DirectionalLight(0xffffff, 0.55); dl.position.set(-3, 6, -4); sc.add(dl);
+      thumbR = {r, sc, cam:new THREE.PerspectiveCamera(28, 1, 0.01, 500), grp:new THREE.Group()}; sc.add(thumbR.grp); }
+    const {r, sc, cam, grp} = thumbR, M = 0.001;
+    while (grp.children.length){ const c = grp.children[0]; grp.remove(c); c.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) [].concat(o.material).forEach(m => m.dispose && m.dispose()); }); }
+    const L = Math.max(50, Number(p.L) || 1000), W = Math.max(50, Number(p.D) || 1000), H = Math.max(50, Number(p.H) || (hasParts(p) ? Number(p.parts.H) || 1000 : p.sym==='stair' ? 3000 : 2500));
+    if (p.sym==='car' || p.sym==='truck') vehDraw({lx:L, wy:W, sym:p.sym, color:p.color, oh:H, x:0, y:0, flip:false, plate:p.plate, parts:p.parts}, false).forEach(m => grp.add(m));
+    else if (p.sym==='stair') grp.add(stairGroup({lx:L, wy:W, x:0, y:0, st:p.st, name:p.name || ''}, H));
+    else if (hasParts(p)) grp.add(equipGroup({name:p.name || '', color:p.color || '#98A0AB', tower:false, opt:{parts:p.parts}}, L, W, H, {cin:0, cout:0}, {edges:true}));
+    else { const m = new THREE.Mesh(new THREE.BoxGeometry(L*M, H*M, W*M), new THREE.MeshLambertMaterial({color:hx(p.color || (p.kind==='기둥' ? '#6B7585' : p.kind==='방' ? '#D9DEE5' : '#D9B48F')), transparent:p.kind==='방', opacity:p.kind==='방' ? 0.6 : 1})); m.position.set(L*M/2, H*M/2, W*M/2); grp.add(m);
+      grp.add(new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({color:0x565C64})).translateX(L*M/2).translateY(H*M/2).translateZ(W*M/2)); }
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(L*M*1.25, W*M*1.25), new THREE.MeshBasicMaterial({color:0xDCE1E8})); sh.rotation.x = -Math.PI/2; sh.position.set(L*M/2, -0.003, W*M/2); grp.add(sh);
+    const bb = new THREE.Box3().setFromObject(grp), ctr = bb.getCenter(new THREE.Vector3()), rad = bb.getBoundingSphere(new THREE.Sphere()).radius;
+    const W2 = w*2, H2 = h*2; r.setSize(W2, H2, false); cam.aspect = W2/H2;
+    const dir = new THREE.Vector3(-0.75, 0.85, -1.05).normalize(), fov = cam.fov*Math.PI/180, fit = Math.max(1, 1/cam.aspect), dist = rad / Math.sin(fov/2) * 0.92 * fit;
+    cam.position.copy(ctr).addScaledVector(dir, dist); cam.near = dist/100; cam.far = dist*10; cam.updateProjectionMatrix(); cam.lookAt(ctr);
+    r.render(sc, cam);
+    const im = `<img src="${r.domElement.toDataURL('image/png')}" width="${w}" height="${h}" style="display:block;background:#F6F8FB" alt="">`;
+    if (THUMB_C.size > 300) THUMB_C.clear(); THUMB_C.set(key, im); return im;
+  } catch(e){ return null; }
+}
 function elSvg(p, big){
   const k = p.kind, wpx = big==='mini' ? 46 : big ? 300 : 120, hpx = big==='mini' ? 34 : big ? 190 : 78;
   const fc = p.fc || '#5A6068', glass = p.ws ? p.ws.glass !== false : k==='창문', gc = p.color || (glass ? '#9CC3EB' : k==='셔터' ? '#C3C8CF' : '#E9C46A');
@@ -1406,6 +1435,7 @@ function elSvg(p, big){
   const col = p.color || (k==='벽' ? '#8B95A5' : k==='기둥' ? '#6B7585' : k==='방' ? '#D9DEE5' : '#D9B48F');
   let s = `<svg viewBox="${-pad} ${-pad} ${L + pad*2} ${D + pad*2}" width="${wpx}" height="${hpx}" preserveAspectRatio="xMidYMid meet" style="display:block;background:#F6F8FB">`;
   const f0 = {x:0, y:0, lx:L, wy:D, parts:p.parts, st:p.st, name:p.name || ''};   // 2026-12-11: 가구 등 모양(부품)·계단은 그린 모양으로 (평면 위에서 본 모습)
+  if (window.THREE && (hasParts(p) || p.sym==='stair' || p.sym==='car' || p.sym==='truck' || !p.sym)){ const im = elThumb3d(p, wpx, hpx); if (im) return im; }   // 2026-12-11: 3D 그림
   if (hasParts(p) && p.sym!=='car' && p.sym!=='truck') return s + `<rect width="${L}" height="${D}" fill="#fff" stroke="#C9CED4" stroke-width="${sw*0.6}" stroke-dasharray="${sw*3} ${sw*2}"/>` + planParts(f0, sw) + '</svg>';
   if (p.sym==='stair') return s + `<rect width="${L}" height="${D}" fill="${esc(col)}" stroke="#565C64" stroke-width="${sw}"/>` + stairPlan(f0, sw) + '</svg>';
   s += p.sym==='round' ? `<ellipse cx="${L/2}" cy="${D/2}" rx="${L/2}" ry="${D/2}" fill="${col}" stroke="#565C64" stroke-width="${sw}"/>` : `<rect width="${L}" height="${D}" fill="${col}" stroke="#565C64" stroke-width="${sw}"/>`;
@@ -3602,7 +3632,7 @@ function elForm(){
 }
 function elRender(){
   const tf = $('modalBox').style.transform;
-  modal(`<h3 class="eldrag" title="끌어서 창을 옮길 수 있습니다">${esc(tr(elRepl ? '모양 바꾸기' : '건물 요소 추가'))}${elRepl ? ' <span class="note" style="font-weight:400">— 고른 모양을 선택한 요소에 적용(위치·벽은 그대로)</span>' : ''} <span class="note" style="font-weight:400">— 제목줄을 끌면 창이 움직입니다</span><button class="btn sm" data-close data-perm="v" style="float:right">닫기</button></h3>
+  modal(`<div class="eldrag elhandle" title="끌어서 창을 옮길 수 있습니다">⠿ ${esc(tr('여기를 끌어 창 옮기기'))}</div><h3 class="eldrag" title="끌어서 창을 옮길 수 있습니다">${esc(tr(elRepl ? '모양 바꾸기' : '건물 요소 추가'))}${elRepl ? ' <span class="note" style="font-weight:400">— 고른 모양을 선택한 요소에 적용(위치·벽은 그대로)</span>' : ''} <span class="note" style="font-weight:400">— 빈 곳을 끌면 창이 움직입니다</span><button class="btn sm" data-close data-perm="v" style="float:right">닫기</button></h3>
     <div class="elp"><div class="elcats">${elCats().concat('내 템플릿').map(c => `<button class="btn sm${c===elCat?' on':''}" data-elc="${esc(c)}" data-perm="v">${esc(c)}</button>`).join('')}</div>
     <div class="elcards" id="elCards">${elCards()}</div><div class="eledit" id="elEdit">${elForm()}</div></div>`);
   $('modalBox').classList.add('elw'); $('modalBox').style.transform = tf;
@@ -3710,8 +3740,10 @@ $('modalBox').addEventListener('input', e => {
   if ((k==='L' || e.target.id==='elWall' || e.target.id==='elPos') && $('elFig')) $('elFig').innerHTML = elWallFig();
 });
 // 창 끌어서 옮기기 (제목줄)
-$('modalBox').addEventListener('mousedown', e => {
-  const h = e.target.closest('.eldrag'); if (!h || e.target.closest('button')) return;
+$('modalBox').addEventListener('mousedown', e => {   // 2026-12-11: 제목줄뿐 아니라 창의 빈 곳 어디든 잡고 옮김 (입력칸·버튼·카드·목록 스크롤 제외)
+  const box0 = $('modalBox'); if (!box0.classList.contains('elw')) return;
+  if (e.button!==0 || e.target.closest('button,input,select,textarea,label,a,.elcard,.elchip,canvas,svg,img,[data-elt]')) return;
+  if (e.target.closest('.elcards') && e.offsetX > e.target.clientWidth - 2) return;
   const box = $('modalBox'), m = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(box.style.transform || ''), x0 = m ? +m[1] : 0, y0 = m ? +m[2] : 0, sx = e.clientX, sy = e.clientY;
   const mv = ev => { box.style.transform = `translate(${x0 + ev.clientX - sx}px, ${y0 + ev.clientY - sy}px)`; };
   const up = () => { document.removeEventListener('mousemove', mv); document.removeEventListener('mouseup', up); };
