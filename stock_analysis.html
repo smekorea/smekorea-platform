@@ -1305,6 +1305,7 @@ function applyFilter(){
     const ord={악성재고:0,관리:1,신규입고:2,양호:3};
     _filtered.sort((a,b)=>(ord[a.state]??9)-(ord[b.state]??9)||(b.stockMonths??-1)-(a.stockMonths??-1));
   }
+  _filteredRaw=_filtered.slice();   // v16: 칼럼 정렬 3단계 "원래대로" 복귀용 원본 순서
   const base=type==='전체'?_allResult:_allResult.filter(r=>type==='LG사급'?(r.type||'').includes('LG'):!(r.type||'').includes('LG'));
   document.getElementById('kpi_total').textContent=base.length.toLocaleString();
   document.getElementById('kpi_dead').textContent=base.filter(r=>r.state==='악성재고').length.toLocaleString();
@@ -1419,33 +1420,35 @@ function _cmp(a, b, key, asc){
 }
 
 // 탭1 품목별 정렬
-let _mainSortKey='state', _mainSortAsc=true;
+let _mainSortKey='state', _mainSortAsc=true, _filteredRaw=[];
 const _mainKeys=['code','brand','desc','type','avgMonthly','realQty','stockMonths','stockRatio','amount','state'];
-function sortMain(key){
-  if(_mainSortKey===key) _mainSortAsc=!_mainSortAsc;
-  else { _mainSortKey=key; _mainSortAsc=true; }
-  _setSortIcons('main', _mainKeys, key, _mainSortAsc);
-  _filtered=[..._filtered].sort((a,b)=>_cmp(a,b,key,_mainSortAsc));
+function sortMain(key){   // v16: 3단계(내림→오름→원래대로)
+  if(_mainSortKey!==key){ _mainSortKey=key; _mainSortAsc=true; }
+  else if(_mainSortAsc){ _mainSortAsc=false; }
+  else { _mainSortKey=null; }
+  _setSortIcons('main', _mainKeys, _mainSortKey, _mainSortAsc);
+  _filtered = _mainSortKey ? [..._filtered].sort((a,b)=>_cmp(a,b,_mainSortKey,_mainSortAsc)) : _filteredRaw.slice();
   _curPage=1; renderTable();
 }
 
 // 탭2 변동패턴 정렬
-let _ptSortKey='pattern', _ptSortAsc=true;
+let _ptSortKey='pattern', _ptSortAsc=true, _patternDataRaw=[];
 const _ptKeys=['code','brand','desc','type','pattern','holdMonths','latestQty','latestAmt'];
-function sortPattern(key){
-  if(_ptSortKey===key) _ptSortAsc=!_ptSortAsc;
-  else { _ptSortKey=key; _ptSortAsc=true; }
-  _setSortIcons('pt', _ptKeys, key, _ptSortAsc);
-  _patternData=[..._patternData].sort((a,b)=>_cmp(a,b,key,_ptSortAsc));
+function sortPattern(key){   // v16: 3단계(내림→오름→원래대로)
+  if(_ptSortKey!==key){ _ptSortKey=key; _ptSortAsc=true; }
+  else if(_ptSortAsc){ _ptSortAsc=false; }
+  else { _ptSortKey=null; }
+  _setSortIcons('pt', _ptKeys, _ptSortKey, _ptSortAsc);
+  _patternData = _ptSortKey ? [..._patternData].sort((a,b)=>_cmp(a,b,_ptSortKey,_ptSortAsc)) : _patternDataRaw.slice();
   renderPatternTable(null);
 }
 
 // 탭3 브랜드 정렬
 let _brSortKey='amt', _brSortAsc=false;
-let _brData=[];
+let _brData=[], _brDataRaw=[];
 const _brKeys=['rank','brand','type','cnt','amt','pct','dead','over','good','lack'];
 let _brView='basic'; // 'basic' | 'goal'
-let _bgData=[];
+let _bgData=[], _bgDataRaw=[];
 let _bgSortKey='amtPct', _bgSortAsc=false;
 const _bgKeys=['brand','type','targetMonths','realMonths','monthPct','targetAmt','realAmt','amtPct','judge'];
 
@@ -1456,16 +1459,18 @@ function setBrandView(v){
   document.getElementById('br_table_note').textContent = v==='basic' ? '재고금액 높은 순 정렬' : '금액달성률 높은 순 정렬';
   renderBrandTable();
 }
-function sortBrand(key){
-  if(_brSortKey===key) _brSortAsc=!_brSortAsc;
-  else { _brSortKey=key; _brSortAsc=true; }
-  _brData=[..._brData].sort((a,b)=>_cmp(a,b,key,_brSortAsc));
+function sortBrand(key){   // v16: 3단계(내림→오름→원래대로)
+  if(_brSortKey!==key){ _brSortKey=key; _brSortAsc=true; }
+  else if(_brSortAsc){ _brSortAsc=false; }
+  else { _brSortKey=null; }
+  _brData = _brSortKey ? [..._brData].sort((a,b)=>_cmp(a,b,_brSortKey,_brSortAsc)) : _brDataRaw.slice();
   renderBrandTable();
 }
-function sortBrandGoal(key){
-  if(_bgSortKey===key) _bgSortAsc=!_bgSortAsc;
-  else { _bgSortKey=key; _bgSortAsc=true; }
-  _bgData=[..._bgData].sort((a,b)=>_cmp(a,b,key,_bgSortAsc));
+function sortBrandGoal(key){   // v16: 3단계(내림→오름→원래대로)
+  if(_bgSortKey!==key){ _bgSortKey=key; _bgSortAsc=true; }
+  else if(_bgSortAsc){ _bgSortAsc=false; }
+  else { _bgSortKey=null; }
+  _bgData = _bgSortKey ? [..._bgData].sort((a,b)=>_cmp(a,b,_bgSortKey,_bgSortAsc)) : _bgDataRaw.slice();
   renderBrandTable();
 }
 function _brTheadBasic(){
@@ -1606,14 +1611,15 @@ function computeGoalRows(){
 }
 
 // 탭4 위험재고 정렬
-let _rkSortKey='score', _rkSortAsc=false;
+let _rkSortKey='score', _rkSortAsc=false, _rkDataRaw=[];
 let _rkData=[];
 const _rkKeys=['score','code','brand','desc','type','stockMonths','realQty','amount'];
-function sortRisk(key){
-  if(_rkSortKey===key) _rkSortAsc=!_rkSortAsc;
-  else { _rkSortKey=key; _rkSortAsc=true; }
-  _setSortIcons('rk', _rkKeys, key, _rkSortAsc);
-  _rkData=[..._rkData].sort((a,b)=>_cmp(a,b,key,_rkSortAsc));
+function sortRisk(key){   // v16: 3단계(내림→오름→원래대로)
+  if(_rkSortKey!==key){ _rkSortKey=key; _rkSortAsc=true; }
+  else if(_rkSortAsc){ _rkSortAsc=false; }
+  else { _rkSortKey=null; }
+  _setSortIcons('rk', _rkKeys, _rkSortKey, _rkSortAsc);
+  _rkData = _rkSortKey ? [..._rkData].sort((a,b)=>_cmp(a,b,_rkSortKey,_rkSortAsc)) : _rkDataRaw.slice();
   renderRiskTable();
 }
 function renderRiskTable(){
@@ -1974,6 +1980,7 @@ async function buildPatternAsync(){
     document.getElementById(`pt_${ids[i]}`).textContent=items.length.toLocaleString()+'개';
     if(p!=='소진')document.getElementById(`pt_${ids[i]}_amt`).textContent=(Math.round(amt/1e8*10)/10).toLocaleString()+'억 / '+(totalAmt?amt/totalAmt*100:0).toFixed(1)+'%';
   });
+  _patternDataRaw=_patternData.slice();   // v16: 칼럼 정렬 3단계 "원래대로" 복귀용 원본 순서
   _ptFilter='전체';
   renderPatternTable(allMonths);
 }
@@ -2036,11 +2043,11 @@ async function renderBrand(){
     if(isOrderAlert(r))b.lack++;
   });
   const brands=Object.values(brandMap).sort((a,b)=>b.amt-a.amt);
-  _brData=brands; _brSortKey='amt'; _brSortAsc=false;
+  _brData=brands; _brDataRaw=brands.slice(); _brSortKey='amt'; _brSortAsc=false;
   await loadGoalRules();
   await loadMakerAlias();   // (v15.50) computeGoalRows 가 normMaker 를 쓰므로 선행 필수
   _bgData=computeGoalRows().sort((a,b)=>(b.amtPct||0)-(a.amtPct||0));
-  _bgSortKey='amtPct'; _bgSortAsc=false;
+  _bgDataRaw=_bgData.slice(); _bgSortKey='amtPct'; _bgSortAsc=false;
   renderBrandTable();
 }
 
@@ -2075,7 +2082,7 @@ function renderRisk(){
     document.getElementById('rkBody').innerHTML=`<tr><td colspan="10"><div class="empty-state"><div class="empty-icon">—</div><div class="empty-text">위험재고 없음</div></div></td></tr>`;
     return;
   }
-  _rkData=riskItems; _rkSortKey='score'; _rkSortAsc=false;
+  _rkData=riskItems; _rkDataRaw=riskItems.slice(); _rkSortKey='score'; _rkSortAsc=false;
   _setSortIcons('rk',_rkKeys,'score',false);
   renderRiskTable();
 }
@@ -2324,9 +2331,9 @@ function _briefApplySort(kind,rows){
     return asc?String(x).localeCompare(String(y)):String(y).localeCompare(String(x));
   });
 }
-function sortBrief(kind,key){
+function sortBrief(kind,key){   // v16: 3단계(내림→오름→원래대로)
   const st=_briefSort[kind];
-  if(st.k===key)st.asc=!st.asc; else{st.k=key;st.asc=false;}
+  if(st.k!==key){st.k=key;st.asc=false;} else if(!st.asc){st.asc=true;} else{st.k=null;}
   if(kind==='over')renderTopBrief();
   else if(kind==='under')renderUnderBrief();
   else if(kind==='exceed')renderExceedBrief();

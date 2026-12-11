@@ -1597,6 +1597,7 @@ tbody tr.row-done.selected td,.mt-table tbody tr.row-done.selected td{background
 /* ══════════════════════════════════════════════════════════════
    directive.html v3.73 (2026-11-09) — 주간회의 표: 담당부서·담당자 열을 기한 앞으로 이동, 「부서 / 담당자」 한 줄 표기
    directive.html v3.72 (2026-11-09) — 담당부서 선택에 「박정용 상무」 추가(사장님→상무 지시, 저장값 상무이사, 활동 담당자 선택 가능, 부서별 평가 제외)
+   directive.html v3.84 (2026-12-11) — 부품개발 마스터 표에 사업성검토(예상매출) 칼럼 신설(1단계 공급논의 바로 앞, 수정창·브리핑창과 같은 값) / 마스터 표 모든 칼럼 정렬 추가(No 포함) / SMERP 정렬 표준 확정: 칼럼 클릭 1회 내림차순→2회 오름차순→3회 원래대로 — 기존 정렬 있던 곳(세부진척현황·주간업무·법인 보고·기준관리·추진과제·지시사항 목록·부서별보고 요약) 전부 이 규칙으로 통일
    directive.html v3.83 (2026-12-11) — 단계 번호 표기 ①~⑧ → 1단계~8단계 / 「해당없음」→「미적용」(기존 데이터 이관 완료) / 단계 맨 앞에 "사업성검토(예상매출)" 항목 신설(상태·일자·메모, 1단계 공급논의 바로 앞) / 공급사업부 입력 예시를 LG전자·협력사로 조정
    directive.html v3.82 (2026-12-11) — 부품개발 마스터 사업성 정보 신설(개발출처·공급사업부·중요도·예상 마진율·기존 물동량·투입 리소스, 표에는 공급사업부만 inline) / 7단계(양산납품) 신규 완료 시 담당부서 확인 팝업(전체 부서 중 선택, 특정 부서 고정 안 함) — 연구소 신설(2027) 대비
    directive.html v3.81 (2026-11-19) — 거래처관계관리 전체 공개(전용 로그인·허용 명단 제한 해제)
@@ -1674,7 +1675,7 @@ let asgMap={};               // directive_id → [assignee]
 let updMap={};               // directive_id → [update] (오래된 순)
 let rootMap={};              // directive id → 안건(루트) id
 let threads={};              // 루트 id → [지시] (지시일·id 순)
-let sortKey='meeting_date', sortAsc=false;
+let sortKey='meeting_date', sortAsc=false, sortRaw=true;   // v3.84: 3단계 정렬(내림→오름→원래대로)
 let selectedId=null, editId=null;
 let curTab='meet';
 let picked={};               // 일괄 처리 선택 (id → true)
@@ -2160,9 +2161,11 @@ function mtPrioCmp(a,b){
   else c=cmp(b.meeting_date||'',a.meeting_date||'');        // 지시일 최신 순
   return c||(b.id-a.id);
 }
-function mtSort(key){
+function mtSort(key){   // v3.84: 칼럼 3단계(내림→오름→원래대로=_prio)
   if(key==='_prio'){mtSortKey='_prio';mtSortAsc=true;}
-  else if(mtSortKey===key) mtSortAsc=!mtSortAsc; else{mtSortKey=key;mtSortAsc=true;}
+  else if(mtSortKey!==key){mtSortKey=key;mtSortAsc=false;}
+  else if(!mtSortAsc){mtSortAsc=true;}
+  else {mtSortKey='_prio';mtSortAsc=true;}
   document.getElementById('mtPrioBtn').style.display=mtSortKey==='_prio'?'none':'';
   ['meeting_date','owner_dept','issuer_name','title','due_date','_done','status'].forEach(k=>{
     const el=document.getElementById('msort-'+k); if(el) el.textContent=k===mtSortKey?(mtSortAsc?'↑':'↓'):'';
@@ -2630,9 +2633,11 @@ function renderList(){
   }).join('');
 }
 function sortBy(key){
-  if(sortKey===key) sortAsc=!sortAsc; else{sortKey=key;sortAsc=true;}
+  if(sortRaw||sortKey!==key){ sortKey=key; sortAsc=false; sortRaw=false; }
+  else if(!sortAsc){ sortAsc=true; }
+  else { sortRaw=true; sortKey='meeting_date'; sortAsc=false; }
   ['meeting_date','source','_cat','issuer_name','owner_dept','title','due_date','status','priority'].forEach(k=>{
-    const el=document.getElementById('sort-'+k); if(el) el.textContent=k===sortKey?(sortAsc?'↑':'↓'):'';
+    const el=document.getElementById('sort-'+k); if(el) el.textContent=(!sortRaw&&k===sortKey)?(sortAsc?'↑':'↓'):'';
   });
   renderList();
 }
@@ -3096,10 +3101,18 @@ async function exportExcel(){
    · 주차·대과제 묶음줄은 일자(대과제) 정렬일 때만 보이고, 다른 칼럼으로 정렬하면 묶음 없이 나열
    · 세부 진척현황: 거래처·메이커·프로젝트·공급구분은 프로젝트 묶음 유지, 일자·단계·활동내용·목표·완료는 활동 한 줄씩 나열 */
 const TS={};
-const TS_DEF={rpTable:'date',dvLogTable:null,dvPlanTable:'date',cpRpTable:'date',cpDirTable:'date',cpPjTable:'program'};
-const TS_RENDER={rpTable:()=>renderRpWeek(),dvLogTable:()=>renderDvLog(),dvPlanTable:()=>renderDvPlan(),cpRpTable:()=>renderCorp(),cpDirTable:()=>renderCorp(),cpPjTable:()=>renderCorp()};
+const TS_DEF={rpTable:'date',dvLogTable:null,dvPlanTable:'date',cpRpTable:'date',cpDirTable:'date',cpPjTable:'program',dvMsTable:null};
+const TS_RENDER={rpTable:()=>renderRpWeek(),dvLogTable:()=>renderDvLog(),dvPlanTable:()=>renderDvPlan(),cpRpTable:()=>renderCorp(),cpDirTable:()=>renderCorp(),cpPjTable:()=>renderCorp(),dvMsTable:()=>renderDvMaster()};
 function tsState(tid){return TS[tid]||(TS[tid]={k:TS_DEF[tid],asc:tid==='cpPjTable',raw:true});}   // 대과제 묶음은 가나다순(↑)이 기본
-function tsClick(tid,k){const s=tsState(tid); if(s.k===k) s.asc=!s.asc; else{s.k=k;s.asc=true;} s.raw=false; TS_RENDER[tid]();}
+// v3.84: 칼럼 클릭 1회 내림차순 → 2회 오름차순 → 3회 원래대로(묶음·기본 정렬 복귀). SMERP 정렬 표준
+function tsClick(tid,k){
+  const s=tsState(tid);
+  if(tid==='dvMsTable') dvMsSeqSort=0;   // 간트 보기의 No 정렬과 표 보기 칼럼 정렬은 서로 배타적
+  if(s.raw||s.k!==k){ s.k=k; s.asc=false; s.raw=false; }
+  else if(!s.asc){ s.asc=true; }
+  else { s.raw=true; s.k=TS_DEF[tid]; }
+  TS_RENDER[tid]();
+}
 function tsEmpty(v){return v===null||v===undefined||v==='';}
 function tsCmp(a,b,asc){
   const ea=tsEmpty(a), eb=tsEmpty(b); if(ea||eb) return ea&&eb?0:(ea?1:-1);
@@ -3117,7 +3130,7 @@ function tsSort(list,tid,getters){
 }
 function tsIcons(tid){
   const s=tsState(tid);
-  document.querySelectorAll('#'+tid+' thead th[data-sk]').forEach(th=>{const ic=th.querySelector('.sort-icon'); if(ic) ic.textContent=th.dataset.sk===s.k?(s.asc?'↑':'↓'):'';});
+  document.querySelectorAll('#'+tid+' thead th[data-sk]').forEach(th=>{const ic=th.querySelector('.sort-icon'); if(ic) ic.textContent=(!s.raw&&th.dataset.sk===s.k)?(s.asc?'↑':'↓'):'';});
 }
 function tsGroupOn(tid,k){const s=tsState(tid); return s.raw||s.k===k;}   // 묶음줄을 보일지
 
@@ -3672,13 +3685,33 @@ function dvStageCell(s){
 }
 function dvProjList(){
   const g=document.getElementById('dvGrp').value, ps=document.getElementById('dvPst').value, kw=document.getElementById('dvMsKw').value.trim().toLowerCase();
-  return dvP.filter(p=>(!g||(p.grp||'신규개발')===g)&&(!ps||dvProjStatus(p)===ps)&&(!kw||kwHit([p.vendor,p.maker,p.product,p.part_no,p.summary,p.remark].join(' '),kw)))
-    .sort(dvMsSeqSort?((a,b)=>String(a.grp||'신규개발').localeCompare(String(b.grp||'신규개발'),'ko')||((a.seq||0)-(b.seq||0))*dvMsSeqSort||a.id-b.id):dvMsSort);
+  const list=dvP.filter(p=>(!g||(p.grp||'신규개발')===g)&&(!ps||dvProjStatus(p)===ps)&&(!kw||kwHit([p.vendor,p.maker,p.product,p.part_no,p.summary,p.remark].join(' '),kw)));
+  if(dvMsSeqSort) return list.sort((a,b)=>String(a.grp||'신규개발').localeCompare(String(b.grp||'신규개발'),'ko')||((a.seq||0)-(b.seq||0))*dvMsSeqSort||a.id-b.id);
+  const ts=tsState('dvMsTable');
+  if(ts.raw||!DVMS_GETTERS[ts.k]) return list.sort(dvMsSort);
+  // v3.84: 칼럼 정렬 — 구분(그룹) 안에서만 정렬(묶음 유지), 그룹 순서는 기존 가나다순
+  const grps=[...new Set(list.map(p=>p.grp||'신규개발'))].sort((a,b)=>String(a).localeCompare(String(b),'ko'));
+  let out=[]; grps.forEach(gName=>{ out=out.concat(tsSort(list.filter(p=>(p.grp||'신규개발')===gName),'dvMsTable',DVMS_GETTERS)); });
+  return out;
 }
-// 2026-11-05: No 머리 클릭 — 번호 오름차순 → 내림차순 → 기본(메이커 순). 번호는 구분별로 등록일 순 부여(DB 트리거)
+// 2026-11-05: No 머리 클릭 — 번호 오름차순 → 내림차순 → 기본(메이커 순). 번호는 구분별로 등록일 순 부여(DB 트리거). 일정표(간트) 보기에서만 사용
 let dvMsSeqSort=0;
-function dvMsSeqToggle(){ dvMsSeqSort=dvMsSeqSort===1?-1:dvMsSeqSort===-1?0:1; renderDvMaster(); }
+function dvMsSeqToggle(){ dvMsSeqSort=dvMsSeqSort===1?-1:dvMsSeqSort===-1?0:1; const s=tsState('dvMsTable'); s.raw=true; s.k=null; renderDvMaster(); }
 function dvMsSeqTh(cls){ return `<th class="${cls?cls+' ':''}sortable" onclick="dvMsSeqToggle()" title="누를 때마다 번호 오름차순 → 내림차순 → 메이커 순">No<span class="sort-icon">${dvMsSeqSort===1?'↑':dvMsSeqSort===-1?'↓':''}</span></th>`; }
+// v3.84: 표 보기 — 모든 칼럼 3단계 정렬(내림→오름→원래대로), 공용 tsClick 엔진 사용
+const DVMS_GETTERS={
+  seq:p=>p.seq||0, maker:p=>dvG(p), product:p=>p.product||'', part_no:p=>p.part_no||'', supply_type:p=>p.supply_type||'',
+  biz_unit:p=>p.biz_unit||'', summary:p=>p.summary||'', annual_sales:p=>p.annual_sales||'',
+  reg_date:p=>p.reg_date||'', target_done:p=>p.target_done||'', done:p=>dvDone(p).d||'',
+  stage0:p=>((p.stages||{})[0]||{}).date||'', stage1:p=>((p.stages||{})[1]||{}).date||'', stage2:p=>((p.stages||{})[2]||{}).date||'',
+  stage3:p=>((p.stages||{})[3]||{}).date||'', stage4:p=>((p.stages||{})[4]||{}).date||'', stage5:p=>((p.stages||{})[5]||{}).date||'',
+  stage6:p=>((p.stages||{})[6]||{}).date||'', stage7:p=>((p.stages||{})[7]||{}).date||'', stage8:p=>((p.stages||{})[8]||{}).date||'',
+  stage_etc:p=>p.stage_etc||'', last:p=>dvProjLast(p)||'', remark:p=>p.remark||''
+};
+function dvMsTh(k,label,cls){
+  const ts=tsState('dvMsTable'), ic=(!ts.raw&&ts.k===k)?(ts.asc?'↑':'↓'):'';
+  return `<th class="${cls?cls+' ':''}sortable" data-sk="${k}" onclick="tsClick('dvMsTable','${k}')" title="눌러서 정렬(내림→오름→원래대로)">${label}<span class="sort-icon">${ic}</span></th>`;
+}
 // 2026-11-05: 부품개발 마스터 정렬 — 구분 → 메이커/거래처 → 제품군 → 내용 순(가나다·ABC, 대소문자 무시)
 // 같은 메이커·거래처 건은 등록 시점(seq)과 무관하게 항상 연달아 묶여 보이게 함
 function dvMsSort(a,b){
@@ -3704,7 +3737,7 @@ function dvMsFromItem(itemId){
 }
 // v3.49: 부품개발 마스터 일정표 보기 — 등록일 ~ 완료 목표(노랑, 2026-11-05 실행 시작→등록일), 단계 완료 비율(초록), 실행 완료면 전체 초록, 목표 지나 미완료면 빨강
 let dvMsView=(()=>{try{return localStorage.getItem('dvms_view')||'table';}catch(_){return 'table';}})();
-function dvMsViewChange(){ dvMsView=document.getElementById('dvMsView').value; try{localStorage.setItem('dvms_view',dvMsView);}catch(_){} const w=document.querySelector('#panel-dvmaster .tbl-wrap'); if(w) delete w.dataset.scrolled; renderDvMaster(); }
+function dvMsViewChange(){ dvMsView=document.getElementById('dvMsView').value; try{localStorage.setItem('dvms_view',dvMsView);}catch(_){} if(dvMsView==='gantt'){ const s=tsState('dvMsTable'); s.raw=true; s.k=null; } const w=document.querySelector('#panel-dvmaster .tbl-wrap'); if(w) delete w.dataset.scrolled; renderDvMaster(); }
 function dvPD(x){ x=String(x||'').trim(); let m=x.match(/^(\d{4})[-.\/](\d{1,2})[-.\/](\d{1,2})$/)||x.match(/^(\d{2})[-.\/](\d{1,2})[-.\/](\d{1,2})$/); if(!m) return null; const y=m[1].length===2?'20'+m[1]:m[1]; return y+'-'+p2(+m[2])+'-'+p2(+m[3]); }
 // 2026-11-05: 날짜는 등록일·완료 목표일·완료일 3개. 완료일이 비어 있고 7단계(양산납품)이 완료면 그 날짜를 완료일로 본다
 function dvDone(p){ const d=dvPD(p.exec_done); if(d) return {d:d,auto:false}; const s7=(p.stages||{})[7]; const d7=s7&&s7.state==='완료'?dvPD(s7.date):null; return d7?{d:d7,auto:true}:{d:null,auto:false}; }
@@ -3740,35 +3773,38 @@ function renderDvMasterGantt(){
 function renderDvMaster(){
   { const vs=document.getElementById('dvMsView'); if(vs&&vs.value!==dvMsView) vs.value=dvMsView; }
   if(dvMsView==='gantt') return renderDvMasterGantt();
-  document.getElementById('dvMsHead').innerHTML='<tr>'+dvMsSeqTh('fx')+'<th class="fx fx2">메이커 / 거래처</th><th>제품군</th><th>PART NO</th><th>공급구분</th><th>공급사업부</th><th>내용</th><th>연간매출</th><th>등록일</th><th>완료 목표</th><th>완료일</th>'
-    +DV_STAGES.map((s,ix)=>`<th>${DV_NUM[ix]}<br>${s}</th>`).join('')+'<th>기타</th><th>최근 활동</th><th>비고</th><th>처리</th></tr>';
+  document.getElementById('dvMsHead').innerHTML='<tr>'+dvMsTh('seq','No','fx')+dvMsTh('maker','메이커 / 거래처','fx fx2')+dvMsTh('product','제품군')+dvMsTh('part_no','PART NO')+dvMsTh('supply_type','공급구분')+dvMsTh('biz_unit','공급사업부')+dvMsTh('summary','내용')+dvMsTh('annual_sales','연간매출')+dvMsTh('reg_date','등록일')+dvMsTh('target_done','완료 목표')+dvMsTh('done','완료일')
+    +dvMsTh('stage0','사업성검토<br>(예상매출)')
+    +DV_STAGES.map((s,ix)=>dvMsTh('stage'+(ix+1),`${DV_NUM[ix]}<br>${s}`)).join('')
+    +dvMsTh('stage_etc','기타')+dvMsTh('last','최근 활동')+dvMsTh('remark','비고')+'<th>처리</th></tr>';
   const list=dvProjList(); let h='', prev=null; const dt=x=>esc(/^\d{4}-\d\d-\d\d$/.test(x||'')?x.slice(2).replace(/-/g,'.'):(x||''));
   list.forEach((p,ix)=>{
     const g=p.grp||'신규개발';
-    if(g!==prev){ h+=`<tr class="dv-grp"><td colspan="23">${esc(g)} · ${list.filter(x=>(x.grp||'신규개발')===g).length}건</td></tr>`; prev=g; }
+    if(g!==prev){ h+=`<tr class="dv-grp"><td colspan="24">${esc(g)} · ${list.filter(x=>(x.grp||'신규개발')===g).length}건</td></tr>`; prev=g; }
     const st=p.stages||{}, last=dvProjLast(p);
     const same=(a,b)=>!!a&&!!b&&(a.grp||'신규개발')===(b.grp||'신규개발')&&dvG(a)===dvG(b);
     const first=!same(list[ix-1],p); let span=1; if(first){ while(same(list[ix+span],p)) span++; }
     h+=`<tr class="p-${dvProjStatus(p)}${first?' g1':''}" onclick="dvOpenProjView(${p.id})"><td class="fx">${p.seq||''}</td>${first?`<td class="l dv-v fx fx2" rowspan="${span}">${esc(dvG(p))}${p.maker&&p.vendor?`<span class="dv-note">${esc(p.vendor)}</span>`:''}</td>`:''}<td class="l">${esc(p.product||'')}</td><td class="l">${esc(p.part_no||'')}</td><td>${esc(p.supply_type||'')}</td><td>${esc(p.biz_unit||'')}</td><td class="l cl2-wrap"><div class="cl2">${esc(p.summary||'')}</div></td><td>${esc(p.annual_sales||'')}</td>
       <td>${dt(p.reg_date)}</td><td>${dt(p.target_done)}</td><td>${dvDoneCell(p,dt)}</td>`
+      +`<td class="l cl2-wrap">${dvStageCellT(st[0])}</td>`
       +[1,2,3,4,5,6,7,8].map(k=>`<td class="l cl2-wrap">${dvStageCellT(st[k])}</td>`).join('')+`<td class="l cl2-wrap"><div class="cl2">${esc(p.stage_etc||'')}</div></td><td>${last?last.slice(2).replace(/-/g,'.'):''}</td><td class="l cl2-wrap"><div class="cl2">${esc(p.remark||'')}</div></td>`
       +`<td>${dvCanEdit()?`<button class="btn btn-outline btn-sm" onclick="event.stopPropagation();dvOpenProj(${p.id})">수정</button>`:''}</td></tr>`;
   });
   // v3.40: 세부 진척현황에는 있으나 마스터에 없는 프로젝트 — 맨 아래 묶음으로 보여주고 바로 마스터에 등록할 수 있게
   const orph=dvMsOrphans();
   if(orph.length){
-    h+=`<tr class="dv-grp dv-orph" onclick="dvMsOrphOpen=!dvMsOrphOpen;renderDvMaster()" style="cursor:pointer;"><td colspan="23">${dvMsOrphOpen?'▼':'▶'} 마스터 미등록 프로젝트 · ${orph.length}건 <span style="font-weight:400;">— 세부 진척현황에만 있는 건입니다. 눌러서 ${dvMsOrphOpen?'접기':'펼치기'} · 진척관리가 필요하면 「마스터 등록」</span></td></tr>`;
+    h+=`<tr class="dv-grp dv-orph" onclick="dvMsOrphOpen=!dvMsOrphOpen;renderDvMaster()" style="cursor:pointer;"><td colspan="24">${dvMsOrphOpen?'▼':'▶'} 마스터 미등록 프로젝트 · ${orph.length}건 <span style="font-weight:400;">— 세부 진척현황에만 있는 건입니다. 눌러서 ${dvMsOrphOpen?'접기':'펼치기'} · 진척관리가 필요하면 「마스터 등록」</span></td></tr>`;
     (dvMsOrphOpen?orph:[]).forEach(i=>{
       const ls=dvLogsBy[i.id]||[]; let last=''; ls.forEach(l=>{ if(l.log_date&&l.log_date>last) last=l.log_date; });
       h+=`<tr class="p-미등록"><td class="fx"></td><td class="l dv-v fx fx2">${esc(dvG(i))}${i.maker&&i.vendor?`<span class="dv-note">${esc(i.vendor)}</span>`:''}</td><td></td><td></td><td>${esc(i.supply_type||'')}</td><td></td><td class="l">${esc(i.title||'')}</td>`
-        +'<td></td>'.repeat(4)+[1,2,3,4,5,6,7,8].map(()=>'<td></td>').join('')+`<td class="l" style="color:var(--muted);">활동 ${ls.length}건</td><td>${last?last.slice(2).replace(/-/g,'.'):''}</td>`
+        +'<td></td>'.repeat(4)+'<td></td>'+[1,2,3,4,5,6,7,8].map(()=>'<td></td>').join('')+`<td class="l" style="color:var(--muted);">활동 ${ls.length}건</td><td>${last?last.slice(2).replace(/-/g,'.'):''}</td>`
         +`<td></td><td>${dvCanEdit()?`<button class="btn btn-outline btn-sm" onclick="event.stopPropagation();dvMsFromItem(${i.id})">마스터 등록</button>`:''}</td></tr>`;
     });
   }
-  document.getElementById('dvMsBody').innerHTML=h||'<tr><td colspan="23" class="mt-pick">등록된 신규개발 건이 없습니다</td></tr>';
+  document.getElementById('dvMsBody').innerHTML=h||'<tr><td colspan="24" class="mt-pick">등록된 신규개발 건이 없습니다</td></tr>';
   const c=k=>list.filter(p=>dvProjStatus(p)===k).length;
   document.getElementById('dvMsCnt').textContent='합계 '+list.length+'건 · 진행 '+c('진행')+' · 완료 '+c('완료')+' · Drop '+c('Drop')+(orph.length?' · 미등록 '+orph.length:'');
-  applyResize('dvMsTable','report_dvms_col_v6',[44,140,120,120,76,90,220,70,76,76,76,82,82,82,82,82,82,82,82,120,76,200,90]);
+  applyResize('dvMsTable','report_dvms_col_v7',[44,140,120,120,76,90,220,70,76,76,76,100,82,82,82,82,82,82,82,82,120,76,200,90]);
   dvFixLeft();
 }
 // 왼쪽 고정 칸(No·업체)의 위치를 지금 칸 너비에 맞춘다
@@ -4226,10 +4262,10 @@ async function dvDelPlan(id){
 function dvRows(kind,itemId){
   if(kind==='master'){
     const out=document.getElementById('dvPrintMode').value==='out';
-    const head=['No','구분','거래처','메이커','제품군','PART NO','공급구분','공급사업부','내용'].concat(out?[]:['연간매출']).concat(['등록일','완료 목표','완료일']).concat(DV_STAGES.map((s,ix)=>DV_NUM[ix]+' '+s)).concat(['기타','비고']);
+    const head=['No','구분','거래처','메이커','제품군','PART NO','공급구분','공급사업부','내용'].concat(out?[]:['연간매출']).concat(['등록일','완료 목표','완료일']).concat(['사업성검토(예상매출)']).concat(DV_STAGES.map((s,ix)=>DV_NUM[ix]+' '+s)).concat(['기타','비고']);
     const sc=s=>s?[s.state,s.date,s.note].filter(Boolean).join(' '):'';
     const rows=dvProjList().map(p=>[p.seq||'',p.grp||'',p.vendor||'',p.maker||'',p.product||'',p.part_no||'',p.supply_type||'',p.biz_unit||'',p.summary||''].concat(out?[]:[p.annual_sales||'']).concat([p.reg_date||'',p.target_done||'',dvDone(p).d||''])
-      .concat([1,2,3,4,5,6,7,8].map(k=>sc((p.stages||{})[k]))).concat([p.stage_etc||'',p.remark||'']));
+      .concat([sc((p.stages||{})[0])]).concat([1,2,3,4,5,6,7,8].map(k=>sc((p.stages||{})[k]))).concat([p.stage_etc||'',p.remark||'']));
     const extra=out?null:{head:['업체','제품군','개발출처','중요도','예상 마진율','기존 물동량/매출','투입 리소스 예상','물류조건','매입마감','매입 결제조건','매입 통화','매출마감','매출 결제조건','매출 통화','메모'],
       rows:dvProjList().map(p=>[dvG(p),p.product||'',p.dev_source||'',p.priority||'',p.margin_rate||'',p.existing_vol||'',p.resource_note||'',p.term_logistics||'',p.buy_closing||'',p.buy_payment||'',p.buy_currency||'',p.sell_closing||'',p.sell_payment||'',p.sell_currency||'',p.memo||''])};
     return {title:'부품개발 마스터'+(out?'':' (내부용)'),head:head,rows:rows,extra:extra};
@@ -4566,7 +4602,7 @@ function tkAgg(list){   // 분야 줄: 전체 기간, 진척 = 기간 가중 평
   return {start_date:st[0]||null,target_date:tg[tg.length-1]||null,done_date:allDone?list.map(t=>t.done_date).filter(Boolean).sort().pop()||null:null,progress:wsum?Math.round(psum/wsum):0,status:allDone?'완료':'진행'};
 }
 let tkSortK='', tkSortAsc=true;
-function tkSortBy(k){ if(tkSortK===k) tkSortAsc=!tkSortAsc; else{ tkSortK=k; tkSortAsc=true; } renderTkMaster(); }
+function tkSortBy(k){ if(tkSortK!==k){ tkSortK=k; tkSortAsc=false; } else if(!tkSortAsc){ tkSortAsc=true; } else { tkSortK=''; tkSortAsc=true; } renderTkMaster(); }   // v3.84: 3단계(내림→오름→원래대로)
 function tkList(){
   const pj=tkCur(); if(!pj) return [];
   const ar=document.getElementById('tkArea').value, st=document.getElementById('tkSt').value, who=document.getElementById('tkWho').value.trim(), kw=document.getElementById('tkKw').value.trim();
@@ -5141,6 +5177,7 @@ function renderCorp(){
   document.getElementById('cpPjBody').innerHTML=ph||'<tr><td colspan="8" class="mt-pick">해당하는 프로젝트가 없습니다. 세부 진척현황의 프로젝트 상세에서 법인을 지정하면 여기에 모입니다.</td></tr>';
   applyResize('cpPjTable','report_corp_pj_col_v1',[150,260,160,110,120,80,560,64]);
   document.getElementById('cpCnt').textContent='주간업무 '+rl.length+'건 · 지시사항 '+dl.length+'건 · 프로젝트 '+pl.length+'건';
+  tsIcons('cpRpTable'); tsIcons('cpDirTable'); tsIcons('cpPjTable');   // v3.84: 3곳 표에도 정렬 화살표 표시
   document.querySelectorAll('.rp-edit').forEach(el=>{el.style.display=rpCanAdd()?'':'none';});
   applyResize('cpRpTable','report_corp_rp_col_v2',[80,90,80,56,560,100,78,78,150,72]);
   applyResize('cpDirTable','report_corp_dir_col_v1',[70,90,70,420,130,70,110,420]);
@@ -5851,7 +5888,7 @@ function ruMajChg(){ const add=document.getElementById('ruFmMaj').value==='__add
 function ruCatChg(quiet){ const add=document.getElementById('ruFmCat').value==='__add', inp=document.getElementById('ruFmCatNew');
   inp.style.display=add?'':'none'; if(add){ inp.value=''; if(!quiet) inp.focus(); } ruAutoNo(); }
 const RU_RANKS=['책임','수석','부장','이사','상무','전무','부사장','사장','대표이사'];
-let ruLoaded=false, ruAll=[], ruEditId=null, ruSortKey='rule_no', ruSortAsc=true;
+let ruLoaded=false, ruAll=[], ruEditId=null, ruSortKey='rule_no', ruSortAsc=true, ruSortRaw=true;   // v3.84: 3단계 정렬
 // V20261125-06: 개인 계정 로그인이면 권한 관리(company_rules) 기준, 공통 비밀번호 로그인이면 직급 기준
 function ruAuth(){ return window.SMERP_AUTH&&SMERP_AUTH.personal?SMERP_AUTH:null; }
 function ruCan(a){ const A=ruAuth(); if(A) return a?A.can(a,'company_rules'):(A.can('c','company_rules')||A.can('u','company_rules')); return !!me&&(isAdmin()||RU_RANKS.indexOf(me.rank||'')>=0||isCEO(me)); }
@@ -5866,7 +5903,9 @@ async function ruLoad(){
   const cs=document.getElementById('ruCat'), cv=cs.value, cl=mv?ruCatsOf(mv).map(c=>c[0]):ruAllCats();
   cs.innerHTML='<option value="">전체</option>'+cl.map(c=>`<option${c===cv?' selected':''}>${esc(c)}</option>`).join('');
   document.getElementById('ruAddBtn').style.display=ruCan()?'':'none';
-  if(!ruTable0){ ruTable0=true; document.querySelectorAll('#ruTable th.sortable').forEach(th=>th.addEventListener('click',()=>{ const k=th.dataset.k; if(ruSortKey===k) ruSortAsc=!ruSortAsc; else{ ruSortKey=k; ruSortAsc=true; } renderRule(); }));
+  if(!ruTable0){ ruTable0=true; document.querySelectorAll('#ruTable th.sortable').forEach(th=>th.addEventListener('click',()=>{ const k=th.dataset.k;
+    if(ruSortRaw||ruSortKey!==k){ ruSortKey=k; ruSortAsc=false; ruSortRaw=false; } else if(!ruSortAsc){ ruSortAsc=true; } else { ruSortRaw=true; ruSortKey='rule_no'; ruSortAsc=true; }
+    renderRule(); }));
     applyResize('ruTable','directive_rule_col_v4',[96,96,84,360,96,120,74,100,110]); }
 }
 let ruTable0=false;
@@ -5875,7 +5914,7 @@ function renderRule(){
   let rows=ruAll.filter(r=>(!mj||ruMajOf(r)===mj)&&(!c||r.category===c)&&(!st||r.status===st)&&(!kw||((r.doc_type||'')+' '+(r.title||'')+' '+(r.body||'')+' '+(r.rule_no||'')).toLowerCase().indexOf(kw)>=0));
   const k=ruSortKey, dir=ruSortAsc?1:-1;
   rows.sort((a,b)=>{ const x=a[k]==null?'':a[k], y=b[k]==null?'':b[k]; return (typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y)))*dir; });
-  document.querySelectorAll('#ruTable th.sortable').forEach(th=>{ const ic=th.querySelector('.sort-icon'); if(ic) ic.remove(); if(th.dataset.k===k){ const sp=document.createElement('span'); sp.className='sort-icon'; sp.textContent=ruSortAsc?'↑':'↓'; th.insertBefore(sp,th.querySelector('.col-resizer')); } });
+  document.querySelectorAll('#ruTable th.sortable').forEach(th=>{ const ic=th.querySelector('.sort-icon'); if(ic) ic.remove(); if(!ruSortRaw&&th.dataset.k===k){ const sp=document.createElement('span'); sp.className='sort-icon'; sp.textContent=ruSortAsc?'↑':'↓'; th.insertBefore(sp,th.querySelector('.col-resizer')); } });
   const td=todayStr(), can=ruCan();
   document.getElementById('ruBody').innerHTML=rows.length?rows.map(r=>{
     const off=r.status==='폐지', upc=!off&&r.effective_date&&r.effective_date>td;

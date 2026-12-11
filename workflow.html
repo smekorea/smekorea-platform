@@ -4355,7 +4355,7 @@ function getDiaryFiltered(){
   });
 }
 // ── 업무일지 정렬
-var _diarySortKey='date', _diarySortAsc=false;
+var _diarySortKey='date', _diarySortAsc=false, _diarySortRaw=true;   // v3.84: 3단계 정렬(내림->오름->원래대로)
 
 // ── 컬럼 필터 상태
 var _colFilters = { diary:{}, list:{}, share:{} };
@@ -4447,30 +4447,32 @@ function renderShareFiltered() {
   renderShareTable(filtered);
 }
 function sortDiary(key){
-  if(_diarySortKey===key) _diarySortAsc=!_diarySortAsc;
-  else { _diarySortKey=key; _diarySortAsc=false; }
+  if(_diarySortRaw||_diarySortKey!==key){ _diarySortKey=key; _diarySortAsc=false; _diarySortRaw=false; }
+  else if(!_diarySortAsc){ _diarySortAsc=true; }
+  else { _diarySortRaw=true; _diarySortKey='date'; _diarySortAsc=false; }
   ['date','category','action_type','partner','title','status'].forEach(function(k){
     var el=document.getElementById('dsi-'+k);
-    if(el) el.textContent = k===key ? (_diarySortAsc?'↑':'↓') : '';
+    if(el) el.textContent = (!_diarySortRaw && k===_diarySortKey) ? (_diarySortAsc?'↑':'↓') : '';
   });
   diaryRecords.sort(function(a,b){
-    var va=a[key]||'', vb=b[key]||'';
+    var va=a[_diarySortKey]||'', vb=b[_diarySortKey]||'';
     return _diarySortAsc ? va.localeCompare(vb,'ko') : vb.localeCompare(va,'ko');
   });
   diaryPage=1; renderDiary();
 }
 // ── 공유함 정렬
-var _shareSortKey='date', _shareSortAsc=false, _shareItems=[];
+var _shareSortKey='date', _shareSortAsc=false, _shareSortRaw=true, _shareItems=[];   // v3.84: 3단계 정렬
 function sortShare(key){
-  if(_shareSortKey===key) _shareSortAsc=!_shareSortAsc;
-  else { _shareSortKey=key; _shareSortAsc=false; }
+  if(_shareSortRaw||_shareSortKey!==key){ _shareSortKey=key; _shareSortAsc=false; _shareSortRaw=false; }
+  else if(!_shareSortAsc){ _shareSortAsc=true; }
+  else { _shareSortRaw=true; _shareSortKey='date'; _shareSortAsc=false; }
   ['date','emp','category','content_type','title','status'].forEach(function(k){
     var el=document.getElementById('ssi-'+k);
-    if(el) el.textContent = k===key ? (_shareSortAsc?'↑':'↓') : '';
+    if(el) el.textContent = (!_shareSortRaw && k===_shareSortKey) ? (_shareSortAsc?'↑':'↓') : '';
   });
   _shareItems.sort(function(a,b){
-    var va = key==='emp' ? ((a._empName)||'') : (a[key]||'');
-    var vb = key==='emp' ? ((b._empName)||'') : (b[key]||'');
+    var va = _shareSortKey==='emp' ? ((a._empName)||'') : (a[_shareSortKey]||'');
+    var vb = _shareSortKey==='emp' ? ((b._empName)||'') : (b[_shareSortKey]||'');
     return _shareSortAsc ? va.localeCompare(vb,'ko') : vb.localeCompare(va,'ko');
   });
   renderShareTable(_shareItems);
@@ -6971,7 +6973,7 @@ const LU_DOW=['일','월','화','수','목','금','토'];
 // done=true: 먹은 뒤(해당일 14:00 이후·지난 날) 진한 회색
 function luIco(w,done){ return '<svg class="lu-ico" width="'+w+'" height="'+w+'" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 3c-1.2 1.5 1.2 2.5 0 4.5M11 2c-1.2 1.5 1.2 2.5 0 4.5" fill="none" stroke="#9ca3af" stroke-width="1.3" stroke-linecap="round"/><path d="M14 9.5L21.5 2.5M16 10.5L22.5 4.5" stroke="'+(done?'#6B7280':'#8B5A2B')+'" stroke-width="1.2" stroke-linecap="round"/><path d="M5 12.2a7 4.6 0 0 1 14 0z" fill="#fff" stroke="#c8c3bc" stroke-width="0.8"/><path d="M3 12h18c0 5-4 8.2-9 8.2S3 17 3 12z" fill="'+(done?'#4B5563':'#C8001E')+'"/><path d="M8 15.5h8" stroke="#fff" stroke-width="0.9" stroke-linecap="round" opacity="0.6"/><rect x="9" y="20" width="6" height="1.8" rx="0.6" fill="'+(done?'#374151':'#8f0016')+'"/></svg>'; }
 function luEaten(ds){ const k=luKstNow(); return ds<k.ymd||(ds===k.ymd&&k.min>=14*60); }
-let lunchMine={}, lunchDin={}, lunchMonth=null, lunchMonth2=null, luSubCur='apply', luBusy=false, luMonRows=[], luSortKey='dept', luSortAsc=true, luTimer=null;
+let lunchMine={}, lunchDin={}, lunchMonth=null, lunchMonth2=null, luSubCur='apply', luBusy=false, luMonRows=[], luSortKey='dept', luSortAsc=true, luSortRaw=true, luTimer=null;   // v3.84: 3단계 정렬
 // V20261125-03: 시범 운영 — 우선 상무(empId 2)에게만 표시. 전체 공개 시 empId 조건만 빼면 본사(KOREA) 전체
 const LUNCH_PILOT=[2];
 function luAuth(){ return window.SMERP_AUTH&&SMERP_AUTH.personal?SMERP_AUTH:null; }
@@ -7228,9 +7230,14 @@ async function lunchBulk(order){
 }
 
 // 내 내역 — 본인 주문·취소 기록과 월 개인정산(개수·금액)
-let lunchMyMonth=null, luMyAsc=true, luMyRows=[];
+let lunchMyMonth=null, luMyAsc=true, luMyRaw=true, luMyRows=[];   // v3.84: 3단계 정렬(내림->오름->원래대로)
 function lunchMyMove(n){ const a=lunchMyMonth.split('-'); const d=new Date(Date.UTC(+a[0],+a[1]-1+n,1)); lunchMyMonth=d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1); lunchMyRender(); }
-function luMySort(){ luMyAsc=!luMyAsc; lunchMyDraw(); }
+function luMySort(){
+  if(luMyRaw){ luMyAsc=false; luMyRaw=false; }
+  else if(!luMyAsc){ luMyAsc=true; }
+  else { luMyRaw=true; luMyAsc=true; }
+  lunchMyDraw();
+}
 async function lunchMyRender(){
   if(!lunchMyMonth) lunchMyMonth=luKstNow().ymd.slice(0,7);
   const a=lunchMyMonth.split('-'), y=+a[0], m=+a[1], last=new Date(Date.UTC(y,m,0)).getUTCDate();
@@ -7443,7 +7450,7 @@ function lunchMonDraw(){
   const a=lunchMonth2.split('-'), y=+a[0], m=+a[1], last=new Date(Date.UTC(y,m,0)).getUTCDate();
   const k=luSortKey, dir=luSortAsc?1:-1;
   const srt=arr=>arr.slice().sort((p,q)=>{ const x=p[k], z=q[k]; return (typeof x==='number'?x-z:String(x).localeCompare(String(z)))*dir||String(p.name).localeCompare(String(q.name)); });
-  const ic=key=>k===key?`<span class="sort-icon">${luSortAsc?'↑':'↓'}</span>`:'';
+  const ic=key=>(!luSortRaw&&k===key)?`<span class="sort-icon">${luSortAsc?'↑':'↓'}</span>`:'';
   const wrapW=(document.querySelector('#lu-p-mon .lu-tblwrap')||{}).clientWidth||0, FIX=74+36+90+90+52+96+80+70;
   const dayW=Math.max(36,Math.floor((wrapW-2-FIX)/last));   // V20261201-01: 「12/31」이 들어가게 최소 36px   // V20261125-11: 한 달이 화면 폭에 다 보이게
   // V20261130: NO 앞에 「구분」 — 개인 중식(개인 부담) / 손님 중식·석식·석식 손님(회사 부담)
@@ -7476,7 +7483,12 @@ function lunchMonDraw(){
   document.getElementById('luMonSum').innerHTML=`개인 부담 <b>${np}</b>명 · <b>${tot.me.c}</b>개 ${tot.me.a.toLocaleString()}원 <span style="color:#6b7280;">| 회사 부담 <b>${tot.co.c}</b>개 ${tot.co.a.toLocaleString()}원</span>`;
   luResize(last);
 }
-function luSort(k){ if(luSortKey===k) luSortAsc=!luSortAsc; else{ luSortKey=k; luSortAsc=true; } lunchMonDraw(); }
+function luSort(k){
+  if(luSortRaw||luSortKey!==k){ luSortKey=k; luSortAsc=false; luSortRaw=false; }
+  else if(!luSortAsc){ luSortAsc=true; }
+  else { luSortRaw=true; luSortKey='dept'; luSortAsc=true; }
+  lunchMonDraw();
+}
 // 독립 컬럼 리사이즈 (일자 수가 달마다 달라 키에 일수 포함)
 function luResize(last,tid,key){
   const tb=document.getElementById(tid||'luMonTable'), ths=[...tb.querySelectorAll('thead th')], KEY=key||('wf_lunch_mon_col_v3_'+last);

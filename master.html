@@ -1820,7 +1820,7 @@ async function loadEmpData() {
 // ── 탭: LOT관리 적용업체 (scan_required_makers) — 입고 기준 → 출고 기준 (2026-12-08) ──
 //    입고 = inbound_lot_required(+QR규칙·매입전표방식) / 출고 = outbound_scan(+lot_manual_required = 수기 LOT) / FIFO = 입고·출고(바코드) 모두일 때
 // ════════════════════════════════════════════════════
-let _lotmkData = [], _lotmkSortKey = 'created_at', _lotmkSortAsc = false;
+let _lotmkData = [], _lotmkSortKey = 'created_at', _lotmkSortAsc = false, _lotmkSortRaw = true;
 async function loadLotmkData(){
   const r = await sb.from('scan_required_makers').select('id,maker,is_active,match_note,lot_manual_required,created_at,inbound_lot_required,outbound_scan,fifo_check,purchase_slip_mode,qr_sep,qr_order').eq('is_active', true);
   if(r.error){ console.error(r.error); document.getElementById('lotmk-tbody').innerHTML='<tr><td colspan="11" style="text-align:center;color:var(--accent);padding:20px;">불러오기 실패: '+itmEsc(r.error.message)+'</td></tr>'; return; }
@@ -1828,14 +1828,19 @@ async function loadLotmkData(){
   renderLotmk();
   setTimeout(() => initColResize('lotmk-table', 'master_lotmk_col_v2'), 50);
 }
-function sortLotmk(k){ if(_lotmkSortKey===k) _lotmkSortAsc=!_lotmkSortAsc; else { _lotmkSortKey=k; _lotmkSortAsc=true; } renderLotmk(); }
+function sortLotmk(k){   // 3단계: 내림→오름→원래대로(created_at 내림)
+  if(_lotmkSortRaw||_lotmkSortKey!==k){ _lotmkSortKey=k; _lotmkSortAsc=true; _lotmkSortRaw=false; }
+  else if(_lotmkSortAsc){ _lotmkSortAsc=false; }
+  else { _lotmkSortRaw=true; _lotmkSortKey='created_at'; _lotmkSortAsc=false; }
+  renderLotmk();
+}
 function renderLotmk(){
   const f = document.getElementById('lotmk-filter').value, q = document.getElementById('lotmk-search').value.trim().toUpperCase();
   let rows = _lotmkData.filter(m => (f==='all' || (f==='in' && m.inbound_lot_required) || (f==='out' && m.outbound_scan!==false) || (f==='manual' && m.outbound_scan!==false && m.lot_manual_required))
     && (!q || String(m.maker||'').toUpperCase().includes(q) || String(m.match_note||'').toUpperCase().includes(q)));
   const k = _lotmkSortKey, d = _lotmkSortAsc ? 1 : -1;
   rows.sort((a,b) => { const x=a[k], y=b[k]; if(typeof x==='boolean'||typeof y==='boolean') return ((x?1:0)-(y?1:0))*d; return String(x==null?'':x).localeCompare(String(y==null?'':y))*d; });
-  ['maker','inbound_lot_required','outbound_scan','lot_manual_required','created_at'].forEach(c => { const el=document.getElementById('lmk-sort-'+c); if(el) el.textContent = c===k ? (_lotmkSortAsc?'↑':'↓') : ''; });
+  ['maker','inbound_lot_required','outbound_scan','lot_manual_required','created_at'].forEach(c => { const el=document.getElementById('lmk-sort-'+c); if(el) el.textContent = (!_lotmkSortRaw&&c===k) ? (_lotmkSortAsc?'↑':'↓') : ''; });
   const nIn = _lotmkData.filter(m=>m.inbound_lot_required).length, nOut = _lotmkData.filter(m=>m.outbound_scan!==false).length;
   document.getElementById('lotmk-count').textContent = `(${_lotmkData.length}개 메이커 · 입고 ${nIn} · 출고 ${nOut})`;
   const yes = (on, txt) => on ? `<span style="color:var(--accent2);font-weight:700;">${txt}</span>` : '<span style="color:var(--muted);">-</span>';
@@ -1919,7 +1924,7 @@ let _itemsRows = [];
 let _itemsHasSub = false;   // 업로드 파일에 보조메이커품번 열이 있는지
 let _itemsExtraCols = [];   // 업로드 파일에 있는 BOX MOQ·규격 열 [[key,label]]
 let _itemsAlias = {};       // {별칭소문자: 표준명}
-let _itemsSortKey = 'maker_pn', _itemsSortAsc = true;
+let _itemsSortKey = 'maker_pn', _itemsSortAsc = true, _itemsSortRaw = true;
 // (V20261210) 칼럼 정의 — 규격 칸은 스마트전자 MOQ 조사 기준, 다른 메이커는 필요한 칸만 사용
 const ITM_SPEC = [['group_key','그룹키','예) RC80'],['series','형명(시리즈)','예) RC'],['product_family','제품군 설명','예) Chip Resistor'],
   ['rated_power','정격전력','예) 1/8W'],['package_type','형상/포장','예) REEL'],['tolerance','공차','예) J급(±5%)'],
@@ -2064,9 +2069,10 @@ function filterItems() {
   renderItemsTable();
 }
 
-function sortItems(key) {
-  if (_itemsSortKey === key) _itemsSortAsc = !_itemsSortAsc;
-  else { _itemsSortKey = key; _itemsSortAsc = true; }
+function sortItems(key) {   // 3단계: 내림→오름→원래대로(maker_pn 오름)
+  if (_itemsSortRaw || _itemsSortKey !== key) { _itemsSortKey = key; _itemsSortAsc = true; _itemsSortRaw = false; }
+  else if (_itemsSortAsc) { _itemsSortAsc = false; }
+  else { _itemsSortRaw = true; _itemsSortKey = 'maker_pn'; _itemsSortAsc = true; }
   renderItemsTable();
 }
 
@@ -2118,7 +2124,7 @@ function renderItemsTable() {
   cg = document.createElement('colgroup');
   cg.innerHTML = cols.map(c=>`<col data-id="${c.id}" style="width:${wOf(c)}px">`).join('');
   table.insertBefore(cg, table.firstChild);
-  const icon = c => (c.k===_itemsSortKey && (c.idx==null||c.idx===0)) ? `<span class="sort-icon">${_itemsSortAsc?'↑':'↓'}</span>` : '';
+  const icon = c => (!_itemsSortRaw && c.k===_itemsSortKey && (c.idx==null||c.idx===0)) ? `<span class="sort-icon">${_itemsSortAsc?'↑':'↓'}</span>` : '';
   document.getElementById('items-thead').innerHTML = '<tr>'+cols.map(c=>
     `<th data-id="${c.id}" class="${c.k==='_act'?'center':'sortable'}" ${c.k==='_act'?'':`onclick="sortItems('${c.k}')"`}>${itmEsc(c.l)}${c.join?' <span style="font-size:10px;color:var(--muted);">(합침)</span>':''}${icon(c)}<div class="col-resizer"></div></th>`).join('')+'</tr>';
   const tbody = document.getElementById('items-tbody');
@@ -2844,7 +2850,12 @@ function toggleEntSec(force){
   try{localStorage.setItem('admin_ent_open',open?'1':'0');}catch(e){}
   if(open&&document.querySelector('#entinfo-tbody td:not([colspan])'))setTimeout(()=>initColResize('entinfo-table','al_entinfo_v4'),30);
 }
-function sortEntInfo(k){if(_eiSort.k===k)_eiSort.asc=!_eiSort.asc;else{_eiSort.k=k;_eiSort.asc=true;}loadEntInfo();}
+function sortEntInfo(k){   // 3단계: 내림→오름→원래대로
+  if(_eiSort.k!==k){_eiSort.k=k;_eiSort.asc=true;}
+  else if(_eiSort.asc){_eiSort.asc=false;}
+  else {_eiSort.k=null;_eiSort.asc=true;}
+  loadEntInfo();
+}
 function openEntInfoModal(e){
   const isNew=!e;const r=(!isNew&&_entInfo.find(x=>x.entity===e))||{};const o=(!isNew&&_orgEnt.find(x=>x.entity===e))||{};
   const ent=document.getElementById('ei-entity');ent.value=e||'';ent.disabled=!isNew;ent.dataset.isnew=isNew?'1':'';
@@ -4471,8 +4482,10 @@ function setTradeSearchView(v){
   document.querySelectorAll('#trs-views .trs-vbtn').forEach(b=>b.classList.toggle('on',b.dataset.v===v));
   renderTradeSearch();
 }
-function sortTradeSearch(k){
-  if(_trs.sortKey===k) _trs.sortAsc=!_trs.sortAsc; else { _trs.sortKey=k; _trs.sortAsc=true; }
+function sortTradeSearch(k){   // 3단계: 내림→오름→원래대로(보기별 기본 정렬)
+  if(_trs.sortKey!==k){ _trs.sortKey=k; _trs.sortAsc=true; }
+  else if(_trs.sortAsc){ _trs.sortAsc=false; }
+  else { _trs.sortKey=null; _trs.sortAsc=true; }
   renderTradeSearch();
 }
 function _trsViewRows(){
@@ -5008,8 +5021,10 @@ function resetStockFilter(silent){
   ['stkDiff','stkMiss'].forEach(id=>{const e=document.getElementById(id); if(e) e.checked=false;});
   applyStockFilter();
 }
-function sortStock(k){
-  if(_stockSort.k===k) _stockSort.asc=!_stockSort.asc; else { _stockSort.k=k; _stockSort.asc=true; }
+function sortStock(k){   // 3단계: 내림→오름→원래대로
+  if(_stockSort.k!==k){ _stockSort.k=k; _stockSort.asc=true; }
+  else if(_stockSort.asc){ _stockSort.asc=false; }
+  else { _stockSort={k:'',asc:true}; }
   applyStockFilter();
 }
 function getFilteredStock(){
@@ -5409,10 +5424,12 @@ function escH(v){ return String(v==null?'':v).replace(/[&<>"']/g, c => ({'&':'&a
 function escJs(v){ return String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
 
 // ── 동일메이커관리 정렬 (기본: 사용실적 많은 순) ──
-let _alSortKey='usage', _alSortAsc=false;
-function sortAliasTable(key){
-  if(_alSortKey===key) _alSortAsc=!_alSortAsc;
-  else { _alSortKey=key; _alSortAsc=(key==='name'); }  // 이름은 오름차순, 숫자는 내림차순부터
+let _alSortKey='usage', _alSortAsc=false, _alSortRaw=true;
+function sortAliasTable(key){   // 3단계: 기본방향→반대방향→원래대로(사용실적 많은 순)
+  const defAsc=(key==='name');   // 이름은 오름차순, 숫자는 내림차순부터
+  if(_alSortRaw||_alSortKey!==key){ _alSortKey=key; _alSortAsc=defAsc; _alSortRaw=false; }
+  else if(_alSortAsc===defAsc){ _alSortAsc=!defAsc; }
+  else { _alSortRaw=true; _alSortKey='usage'; _alSortAsc=false; }
   renderAliasTable();
 }
 // 한글 먼저, 영문(기타) 나중으로 묶어서 정렬
@@ -5509,7 +5526,7 @@ function renderAliasTable() {
   // 헤더 정렬 아이콘
   ['name','chips','period','partner'].forEach(k=>{
     const el=document.getElementById('al-sort-'+k);
-    if(el) el.textContent = (k===_alSortKey) ? (_alSortAsc?'↑':'↓') : '';
+    if(el) el.textContent = (!_alSortRaw&&k===_alSortKey) ? (_alSortAsc?'↑':'↓') : '';
   });
   document.getElementById('alias-tbody').innerHTML = stdList.map((std,i) => {
     const items = groups[std];

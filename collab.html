@@ -768,7 +768,7 @@ const SB_KEY='sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb';
 const curUser = localStorage.getItem('sme_user') || '';
 let curEmpId = 0;
 let allList = [];
-let sortKey = 'created_at', sortAsc = false;
+let sortKey = 'created_at', sortAsc = false, sortRaw = true;
 let selectedId = null;
 
 /* ── Supabase ── */
@@ -1042,12 +1042,13 @@ async function saveAdmin(id){
 }
 
 /* ── 정렬 ── */
-function sortBy(key){
-  if(sortKey===key) sortAsc=!sortAsc;
-  else { sortKey=key; sortAsc=true; }
+function sortBy(key){   // 3단계: 오름(1회)→내림(2회)→원래대로(3회, created_at 최신순 복귀)
+  if(sortRaw||sortKey!==key){ sortKey=key; sortAsc=true; sortRaw=false; }
+  else if(sortAsc){ sortAsc=false; }
+  else { sortRaw=true; sortKey='created_at'; sortAsc=false; }
   ['created_at','emp_name','request_type','status'].forEach(k=>{
     const el=document.getElementById('sort-'+k);
-    if(el) el.textContent = k===sortKey?(sortAsc?'↑':'↓'):'';
+    if(el) el.textContent = (!sortRaw&&k===sortKey)?(sortAsc?'↑':'↓'):'';
   });
   renderList();
 }
@@ -1135,7 +1136,7 @@ function showToast(msg,type='ok'){
    ══════════════════════════════════════════════════════════════ */
 const STAGES=['','①기획','②설계','③DB구축','④화면개발','⑤테스트','⑥배포','⑦현업적용','⑧정착·고도화'];
 let mods=[], logs=[], useMap={}, useTotal=0;
-let mSortKey='sort_no', mSortAsc=true;
+let mSortKey='sort_no', mSortAsc=true, mSortRaw=true;
 let mFilter={cat:'',st:'',mod:''}, lFilter={mod:'',from:'',to:''};
 let editModId=null, editLogId=null;
 let tlRange=null;
@@ -1284,10 +1285,12 @@ function dvQuery(){
 }
 function dvReset(){
   ['mfCat','mfSt','mfMod'].forEach(id=>document.getElementById(id).value='');
-  mSortKey='sort_no'; mSortAsc=true; dvQuery();
+  mSortKey='sort_no'; mSortAsc=true; mSortRaw=true; dvQuery();
 }
-function masterSort(k){
-  if(mSortKey===k) mSortAsc=!mSortAsc; else { mSortKey=k; mSortAsc=true; }
+function masterSort(k){   // 3단계: 오름(1회)→내림(2회)→원래대로(3회, 등록순 sort_no 복귀)
+  if(mSortRaw||mSortKey!==k){ mSortKey=k; mSortAsc=true; mSortRaw=false; }
+  else if(mSortAsc){ mSortAsc=false; }
+  else { mSortRaw=true; mSortKey='sort_no'; mSortAsc=true; }
   renderMaster();
 }
 function renderMaster(){
@@ -1301,9 +1304,9 @@ function renderMaster(){
     if(av<bv) return mSortAsc?-1:1; if(av>bv) return mSortAsc?1:-1;
     return (a.sort_no-b.sort_no)||(a.id-b.id);
   });
-  document.querySelectorAll('#mTable thead th.sortable').forEach(th=>{ th.querySelector('.sort-icon').textContent=th.dataset.k===mSortKey?(mSortAsc?'↑':'↓'):''; });
+  document.querySelectorAll('#mTable thead th.sortable').forEach(th=>{ th.querySelector('.sort-icon').textContent=(!mSortRaw&&th.dataset.k===mSortKey)?(mSortAsc?'↑':'↓'):''; });
   document.getElementById('mCnt').textContent=data.length+'건';
-  const grouped=(mSortKey==='sort_no');
+  const grouped=(mSortRaw||mSortKey==='sort_no');
   const tb=document.getElementById('mBody');
   if(!data.length){ tb.innerHTML='<tr><td colspan="14" class="empty" style="padding:40px;"><div class="empty-msg">조회된 모듈이 없습니다</div></td></tr>'; return; }
   tb.innerHTML=data.map((m,ix)=>{
@@ -1558,7 +1561,7 @@ function initResize(tableId,key,defs){
    ══════════════════════════════════════════════════════════════ */
 const LV_ORDER={'정착':1,'활용중':2,'시범':3,'미사용':4};
 const ENTS=['KOREA','SMECN','SMETH','GSMEIN'];
-let accByScreen={}, emps=[], nameAlias={}, actMap={}, uSortKey='sort_no', uSortAsc=true, editUseId=null;
+let accByScreen={}, emps=[], nameAlias={}, actMap={}, uSortKey='sort_no', uSortAsc=true, uSortRaw=true, editUseId=null;
 
 async function loadActivity(){
   actMap={};
@@ -1631,8 +1634,14 @@ function renderUseSummary(rows){
     kpi('평균 사용률',avg,'%','');
 }
 function uvLvFilter(lv){ document.getElementById('ufLv').value=lv; renderUse(); }
-function uvReset(){ document.getElementById('ufCat').value=''; document.getElementById('ufLv').value=''; uSortKey='sort_no'; uSortAsc=true; renderUse(); }
-function useSort(k){ if(uSortKey===k) uSortAsc=!uSortAsc; else { uSortKey=k; uSortAsc=(k==='sort_no'||k==='module_name'||k==='lv'); } renderUse(); }
+function uvReset(){ document.getElementById('ufCat').value=''; document.getElementById('ufLv').value=''; uSortKey='sort_no'; uSortAsc=true; uSortRaw=true; renderUse(); }
+function useSort(k){   // 3단계: 기존 첫클릭 방향(1회)→반대(2회)→원래대로(3회, 등록순 sort_no 복귀)
+  const def1=(k==='sort_no'||k==='module_name'||k==='lv');
+  if(uSortRaw||uSortKey!==k){ uSortKey=k; uSortAsc=def1; uSortRaw=false; }
+  else if(uSortAsc===def1){ uSortAsc=!def1; }
+  else { uSortRaw=true; uSortKey='sort_no'; uSortAsc=true; }
+  renderUse();
+}
 function renderUse(){
   const all=useRows();
   const cs=document.getElementById('ufCat'); const cur=cs.value;
@@ -1646,7 +1655,7 @@ function renderUse(){
     if(av===null||av===undefined) av=''; if(bv===null||bv===undefined) bv='';
     if(av<bv) return uSortAsc?-1:1; if(av>bv) return uSortAsc?1:-1;
     return (a.m.sort_no-b.m.sort_no)||(a.m.id-b.m.id); });
-  document.querySelectorAll('#uTable thead th.sortable').forEach(th=>{ th.querySelector('.sort-icon').textContent=th.dataset.k===uSortKey?(uSortAsc?'↑':'↓'):''; });
+  document.querySelectorAll('#uTable thead th.sortable').forEach(th=>{ th.querySelector('.sort-icon').textContent=(!uSortRaw&&th.dataset.k===uSortKey)?(uSortAsc?'↑':'↓'):''; });
   document.getElementById('uCnt').textContent=data.length+'건';
   const tb=document.getElementById('uBody');
   if(!data.length){ tb.innerHTML='<tr><td colspan="8" class="empty" style="padding:40px;"><div class="empty-msg">조회된 모듈이 없습니다</div></td></tr>'; return; }
