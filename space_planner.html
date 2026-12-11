@@ -4727,7 +4727,8 @@ window.V3 = (function(){
         continue;
       }
       // 선택하면 전체를 진한 노랑으로(2026-12-03 상무님: 노란 테두리만으로는 잘 안 보임)
-      addBox(f.x*MM, isCeilWall(f) ? Math.max(0, H - hgt) : (Number(f.z0) > 0 ? Number(f.z0)*MM : 0), f.y*MM, f.lx*MM, hgt, f.wy*MM, s ? mat(0xF2B705, {transparent:true, opacity:f.kind==='방' ? 0.55 : 0.85}) : mat(f.color ? parseInt(f.color.slice(1), 16) : f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : f.kind==='벽' ? 0x8B95A5 : f.kind==='고정물' ? 0xC0966B : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
+      if (f.kind==='방' && Number(f.z0) > 0) addBox(f.x*MM, Number(f.z0)*MM - 0.15, f.y*MM, f.lx*MM, 0.15, f.wy*MM, mat(0x9AA3AF, {transparent:true, opacity:0.9}), null);   // 2026-12-11 반층 실 바닥판
+      addBox(f.x*MM, isCeilWall(f) ? Math.max(0, H - hgt) : 0, f.y*MM, f.lx*MM, (f.kind==='방' && Number(f.z0) > 0) ? Math.min(H, (Number(f.z0) + (Number(f.oh) || 2400))*MM) : hgt, f.wy*MM, s ? mat(0xF2B705, {transparent:true, opacity:f.kind==='방' ? 0.55 : 0.85}) : mat(f.color ? parseInt(f.color.slice(1), 16) : f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : f.kind==='벽' ? 0x8B95A5 : f.kind==='고정물' ? 0xC0966B : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
       if (f.pin){ const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), mat(0xC8001E)); s1.position.set((f.x+f.lx/2)*MM, hgt + 0.3, (f.y+f.wy/2)*MM); world.add(s1); line([[(f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM],[(f.x+f.lx/2)*MM, hgt+0.28, (f.y+f.wy/2)*MM]], 0x1E2225); }
       anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
     }
@@ -5857,8 +5858,8 @@ function bldDraw(fit){
   // 2026-12-05: 동 사이 맞붙음 판단용 — 모든 층의 절대 범위(마당 제외)와 연결 다리
   const FZ = o => o.z + (o.f.floor - 1) * gap;
   // 옥상층(deck, 2026-12-05): 다른 층 바로 위(높이 차 0.1m 안)에 이 층 면적 이상을 덮으면 그 층 지붕·옥상 판넬은 옥상층이 대신 그림
-  const deckOver = f => { const o = out.find(q => q.f.id===f.id); if (!o) return false; const s = f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0, top = FZ(o) + (s.H || 4000);
-    return out.some(d => d.f.space && d.f.space.deck && d.f.id!==f.id && !bldHidden(d.f) && Math.abs(FZ(d) - top) < 100 && (() => { const a = d.f.space, ax = Number(a.ox) || 0, ay = Number(a.oy) || 0; return ax <= x0 + 50 && ay <= y0 + 50 && ax + (a.L || 0) >= x0 + (s.L || 0) - 50 && ay + (a.W || 0) >= y0 + (s.W || 0) - 50; })()); };
+  const deckOver = f => { const o = out.find(q => q.f.id===f.id); if (!o) return false; const s = f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0, top = o.z + (s.H || 4000);   // 2026-12-11: 띄워 보기(층 간격)여도 원래 높이로 비교
+    return out.some(d => d.f.space && d.f.space.deck && d.f.id!==f.id && !bldHidden(d.f) && Math.abs(d.z - top) < 100 && (() => { const a = d.f.space, ax = Number(a.ox) || 0, ay = Number(a.oy) || 0; return ax <= x0 + 50 && ay <= y0 + 50 && ax + (a.L || 0) >= x0 + (s.L || 0) - 50 && ay + (a.W || 0) >= y0 + (s.W || 0) - 50; })()); };
   const bldRects = out.filter(o => !(o.f.space && o.f.space.yard) && !bldHidden(o.f)).map(o => { const s = o.f.space || {}, x0 = Number(s.ox) || 0, y0 = Number(s.oy) || 0; return {b:o.f.bldg, x0, y0, x1:x0 + (s.L || 0), y1:y0 + (s.W || 0), z0:FZ(o), z1:FZ(o) + (s.deck ? roofOf(s).deckT + (Number(extOf(s).parapet) || 0) : (s.H || 4000))}; });   // 옥상층은 바닥+옥상 판넬 높이까지만
   const bridges = []; out.forEach(o => (o.f.fixed || []).forEach(q => { if (q.kind!=='다리') return; const s = o.f.space || {}, x0 = (Number(s.ox) || 0) + q.x, y0 = (Number(s.oy) || 0) + q.y; bridges.push({x0, y0, x1:x0 + q.lx, y1:y0 + q.wy, z:FZ(o) + (s.H || 4000) + (Number(q.dz) || 0), lx:q.lx >= q.wy}); }));
   const freeSpans = (bldg, ax, ln, a0, a1, z0, z1) => {
@@ -5958,6 +5959,7 @@ function bldDraw(fit){
       const o = elWall(o0.kind) && o0.wall ? {...o0, x:o0.x + (o0.wall==='서' ? -o0.lx : o0.wall==='동' ? o0.lx : 0), y:o0.y + (o0.wall==='북' ? -o0.wy : o0.wall==='남' ? o0.wy : 0)} : o0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.color ? hx(o.color) : 0x6B7585, 1, null);
       else if (isPartition(o)){ const hh = Number(o.oh) > 0 ? Math.min(H - SLAB, Number(o.oh)) : H - SLAB; for (const q of roomSegs(o, L, Wd)) box(ox + q.x, oy + q.y, zz + SLAB, q.lx, q.wy, hh, o.color ? hx(o.color) : bldSolo ? 0xC9D1DC : 0xB8C0CC, bldSolo ? 0.62 : 0.6, 0x565C64); }
+      else if (o.kind==='방' && Number(o.z0) > 0){ const zt = Number(o.z0) + (Number(o.oh) > 0 ? Number(o.oh) : 2400); box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, zt, o.color ? hx(o.color) : 0xB8C0CC, 0.55, 0x565C64); box(ox + o.x, oy + o.y, zz + SLAB + Number(o.z0) - 150, o.lx, o.wy, 150, 0x9AA3AF, 0.9, null); }   // 2026-12-11 반층 실: 바닥면부터 벽, 반층 높이에 바닥판
       else if (o.kind==='방' || o.kind==='벽') box(ox + o.x, oy + o.y, zz + SLAB + (isCeilWall(o) && Number(o.oh) > 0 ? Math.max(0, H - SLAB - Number(o.oh)) : 0) + (Number(o.z0) > 0 ? Number(o.z0) : 0), o.lx, o.wy, Number(o.oh) > 0 ? Math.min(H - SLAB, Number(o.oh)) : H - SLAB, o.color ? hx(o.color) : o.kind==='벽' ? 0x8B95A5 : 0xB8C0CC, 0.55, 0x565C64);
       else if (elWall(o.kind) && hasParts(o)){ const {eg, along, dep} = wallPartsGroup(o, oh || (o.kind==='창문' ? 1000 : o.kind==='셔터' ? 3000 : 2100)); eg.position.set((ox + o.x + (along ? 0 : dep))*M, (zz + SLAB + (o.sill || 0))*M, (oy + o.y)*M); g.add(eg); }
       else if (o.kind==='창문') win(ox + o.x, oy + o.y, zz + SLAB + (o.sill || 0), o.lx, o.wy, oh || 1000, o.color ? hx(o.color) : 0xDDF0FC, 0, o.type, o.ws, o.fc, o);
@@ -5980,7 +5982,13 @@ function bldDraw(fit){
     // 지붕: 맨 위층 위
     const t = top[f.bldg];
     const RF = roofOf(sp);
-    if (!(t && t.f.id===f.id) && !covered(f)) box(ox, oy, zz + H, L, Wd, RF.deckT, hx(RF.deck), 1, 0x565C64);
+    if (!(t && t.f.id===f.id) && !covered(f)){   // 2026-12-11: 위층이 더 작으면(셋백) 위층에 안 덮인 부분만 지붕 — 위층 아래는 2층처럼 열어 둠
+      const u = upper(f), us = u && u.f.space, ux0 = us ? (Number(us.ox) || 0) : 0, uy0 = us ? (Number(us.oy) || 0) : 0, ux1 = us ? ux0 + (us.L || 0) : 0, uy1 = us ? uy0 + (us.W || 0) : 0;
+      const rs = !us ? [[ox, oy, ox + L, oy + Wd]] : (() => { const a = [], cx0 = Math.max(ox, ux0), cx1 = Math.min(ox + L, ux1), cy0 = Math.max(oy, uy0), cy1 = Math.min(oy + Wd, uy1);
+        if (cx1 <= cx0 || cy1 <= cy0) return [[ox, oy, ox + L, oy + Wd]];
+        if (cy0 > oy) a.push([ox, oy, ox + L, cy0]); if (cy1 < oy + Wd) a.push([ox, cy1, ox + L, oy + Wd]); if (cx0 > ox) a.push([ox, cy0, cx0, cy1]); if (cx1 < ox + L) a.push([cx1, cy0, ox + L, cy1]); return a; })();
+      rs.forEach(([x0, y0, x1, y1]) => { if (x1 - x0 > 1 && y1 - y0 > 1) box(x0, y0, zz + H, x1 - x0, y1 - y0, RF.deckT, hx(RF.deck), 1, 0x565C64); });
+    }
     const PP = !covered(f) ? Math.max(0, Number(extOf(sp).parapet) || 0) : 0;   // 옥상 판넬: 둘레를 판넬로 막음(지붕 가림·추락 방지)
     if (!covered(f) && (PP > 0 || extOf(sp).roof)){   // 2026-12-05: 다른 동 벽에 맞붙은 면·연결 다리가 지나는 자리는 판넬·지붕 테두리를 그리지 않음
       const z0 = zz + H, z1 = zz + H + Math.max(PP, 300), PT = 150, pm = hx(ext.wall || EXT_DEF.wall), TT = 160, tr0 = hx(extOf(sp).trim);
@@ -6011,6 +6019,13 @@ function bldDraw(fit){
       }
       bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, (zz + H + (ridge || 0) + 1500)*M, (oy + Wd/2)*M), t:`${f.bldg} (${nTop[f.bldg] || t.f.floor}${tr('층')})`, b:true});
     }
+  }
+  if (bldSolo){   // 2026-12-11: 1층만 볼 때 마당에 있는 그 층 입구 현관(캐노피)도 함께
+    const so = out.find(q => q.f.id===bldSolo);
+    if (so && so.z < 1){ const s2 = so.f.space || {}, x0 = Number(s2.ox) || 0, y0 = Number(s2.oy) || 0, x1 = x0 + (s2.L || 0), y1 = y0 + (s2.W || 0), E = 600;
+      out.filter(q => q.f.space && q.f.space.yard).forEach(q => { const ys = q.f.space, yx = Number(ys.ox) || 0, yy = Number(ys.oy) || 0;
+        (q.f.fixed || []).filter(o => o.sym==='porch').forEach(o => { const a0 = yx + o.x, b0 = yy + o.y, a1 = a0 + o.lx, b1 = b0 + o.wy;
+          if (a1 >= x0 - E && a0 <= x1 + E && b1 >= y0 - E && b0 <= y1 + E) porchObjs(o).forEach(m => { m.position.x += yx*M; m.position.z += yy*M; g.add(m); }); }); }); }
   }
   const gp = new THREE.Mesh(new THREE.PlaneGeometry(maxX*M + 40, maxY*M + 40), new THREE.MeshLambertMaterial({color:0xDDE2E8})); gp.rotation.x = -Math.PI/2; gp.position.set(maxX*M/2, -0.01, maxY*M/2); g.add(gp);
   bldR.cx = maxX*M/2; bldR.cy = maxY*M/2; bldR.R = Math.hypot(maxX, maxY, maxZ)*M; bldR.cz = 3;
