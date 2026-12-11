@@ -2772,7 +2772,7 @@ $('detailBox').addEventListener('click', e => {
     if (a==='ftpl') return fixToTemplate(f);
     if (isRO(f)) return roMsg();
     if (a==='funshape'){ pushHist(); delete f.parts; renderAll(); renderDetail(); return; }
-    shpOpen(f.sym==='car' || f.sym==='truck' ? vehShpTarget(f.name || f.kind, f.sym, Math.max(f.lx, f.wy), Math.min(f.lx, f.wy), Number(f.oh) || 0, f.color, f.parts) : {name:f.name || f.kind, model:'', L:f.lx, W:f.wy, H:Number(f.oh) || 1800, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, parts => { pushHist(); if (parts) f.parts = parts; else delete f.parts; renderAll(); renderDetail(); flash('모양을 적용했습니다 — [저장]을 누르세요'); });
+    shpOpen(f.sym==='car' || f.sym==='truck' ? vehShpTarget(f.name || f.kind, f.sym, Math.max(f.lx, f.wy), Math.min(f.lx, f.wy), Number(f.oh) || 0, f.color, f.parts, f.plate) : {name:f.name || f.kind, model:'', L:f.lx, W:f.wy, H:Number(f.oh) || 1800, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, parts => { pushHist(); if (parts) f.parts = parts; else delete f.parts; renderAll(); renderDetail(); flash('모양을 적용했습니다 — [저장]을 누르세요'); });
     return;
   }
   if (a==='signed' && sel && sel.kind==='f'){ const f = S.fixed.find(q => q.id===sel.id); if (f){ if (isRO(f)) return roMsg(); signEdit(f); } return; }
@@ -3856,7 +3856,7 @@ async function emSaveRow(row, isNew){
 }
 $('emForm').addEventListener('click', async e => {
   const b = e.target.closest('[data-ema]'); if (!b || !emCur) return; const a = b.dataset.ema, pp = emCur.params;
-  if (a==='shape'){ shpOpen(pp.sym==='car' || pp.sym==='truck' ? vehShpTarget(emCur.name, pp.sym, Math.max(pp.L || 1000, pp.D || 1000), Math.min(pp.L || 1000, pp.D || 1000), pp.H, pp.color, pp.parts) : {name:emCur.name, model:'', L:pp.L || 1000, W:elWall(pp.kind) ? (pp.T || WALL_T) : (pp.D || 1000), H:pp.H || 1000, color:pp.color || '#98A0AB', tower:false, opt:{parts:pp.parts}}, parts => { if (parts) pp.parts = parts; else delete pp.parts; renderElemPane(); flash('모양을 적용했습니다 — [저장]해야 템플릿에 남습니다'); }); return; }
+  if (a==='shape'){ shpOpen(pp.sym==='car' || pp.sym==='truck' ? vehShpTarget(emCur.name, pp.sym, Math.max(pp.L || 1000, pp.D || 1000), Math.min(pp.L || 1000, pp.D || 1000), pp.H, pp.color, pp.parts, pp.plate) : {name:emCur.name, model:'', L:pp.L || 1000, W:elWall(pp.kind) ? (pp.T || WALL_T) : (pp.D || 1000), H:pp.H || 1000, color:pp.color || '#98A0AB', tower:false, opt:{parts:pp.parts}}, parts => { if (parts) pp.parts = parts; else delete pp.parts; renderElemPane(); flash('모양을 적용했습니다 — [저장]해야 템플릿에 남습니다'); }); return; }
   if (a==='unshape'){ delete pp.parts; emForm(); return; }
   if (a==='signed'){ signEdit({name:emCur.name, kind:'간판', wall:'남', lx:Number(pp.L) || 1000, wy:Number(pp.D) || 100, oh:Number(pp.H) || 900, sign:pp.sign}, sg => { pp.sign = sg; emForm(); flash(tr('간판 내용을 바꿨습니다 — [저장]을 누르세요')); }); return; }   // 템플릿 간판 편집(2026-12-08)
   if (a==='catren'){   // 추가 분류 이름 바꾸기 — 그 분류 템플릿 전체
@@ -5136,18 +5136,19 @@ function logoImg(src){
   const im = new Image(); im.onload = () => { SIGN_TEX = {}; clearTimeout(logoRedrawT); logoRedrawT = setTimeout(() => { try { if (signEd) signEdRender(); if (window.V3) V3.schedule(); if ($('bldWrap') && $('bldWrap').classList.contains('on')) bldDraw(false); if (sel && sel.kind==='f') renderDetail(); } catch(e) {} }, 60); };
   im.src = src; LOGO_IMG[src] = im; return im;
 }
-// 탑차 번호판(2026-12-11): 흰 바탕 + 검은 테두리·글자, 텍스트별 캔버스 텍스처 캐시
+// 탑차 번호판(2026-12-11): 흰 바탕 + 검은 테두리·글자(Noto Sans KR, 판에 맞게 자동 축소) — 글자별 재질 캐시
 const PLATE_TEX = {};
 function plateTex(txt){
   if (PLATE_TEX[txt]) return PLATE_TEX[txt];
-  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
-  const g = cv.getContext('2d');
-  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, 256, 128);
-  g.strokeStyle = '#1A1E24'; g.lineWidth = 8; g.strokeRect(4, 4, 248, 120);
-  g.fillStyle = '#1A1E24'; g.font = 'bold 56px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(txt, 128, 68);
-  const tx = new THREE.CanvasTexture(cv); tx.needsUpdate = true;
-  PLATE_TEX[txt] = tx; return tx;
+  const cv = document.createElement('canvas'); cv.width = 512; cv.height = 256; const g = cv.getContext('2d');
+  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = '#1A1E24'; g.lineWidth = 14; g.strokeRect(7, 7, 498, 242);
+  g.fillStyle = '#1A1E24'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const fnt = n => `700 ${n}px 'Noto Sans KR', sans-serif`; let fs = 150; g.font = fnt(fs);
+  while (g.measureText(txt).width > 452 && fs > 20){ fs -= 6; g.font = fnt(fs); }
+  g.fillText(txt, 256, 136);
+  const tx = new THREE.CanvasTexture(cv); tx.anisotropy = 4;
+  return PLATE_TEX[txt] = new THREE.MeshBasicMaterial({map:tx});   // 조명 영향 없이 항상 밝게(뒤 번호판도 읽히게)
 }
 // 차량 (2026-12-05, 상무님 사진 참고로 다시 그림): 승용차 = 제네시스 G80 옆모습 실루엣(색 선택) / 포터 탑차 = 포터2 냉동탑 모양(흰색)
 // 긴 쪽이 차 길이, 앞은 긴 쪽 끝(flip이면 반대). 옆모습 다각형(a = 뒤 0 → 앞 Lg, z = 높이 mm)을 차 폭만큼 밀어내 만듦
@@ -5198,13 +5199,18 @@ function vehObjs(f, selOn){
   }
   return out;
 }
-// 탑차 번호판(2026-12-11): 앞·뒤 범퍼 중앙, 항상 카메라를 보는 스프라이트 — 기본 모양·직접 그린 모양 공용
+// 탑차 번호판(2026-12-11): 차에 붙은 납작한 판 — 앞 = 앞범퍼 정면, 뒤 = 화물 상자 아래(뒤범퍼 위). 차 방향(가로·세로 배치)을 따라감
+const PLATE_W = 340, PLATE_H = 170, PLATE_T = 6;
 function vehPlates(f){
   if (f.sym!=='truck' || !f.plate) return [];
-  const M = 0.001, alongX = f.lx >= f.wy, Lg = alongX ? f.lx : f.wy, Wd = alongX ? f.wy : f.lx, k = Lg / 5100, tex = plateTex(String(f.plate));
-  return [[15, 520], [5075, 500]].map(([ap, z]) => { let a = Lg - ap*k; if (f.flip) a = Lg - a;
-    const x = alongX ? f.x + a : f.x + Wd/2, y = alongX ? f.y + Wd/2 : f.y + a;
-    const spr = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true})); spr.scale.set(0.34, 0.17, 1); spr.position.set(x*M, z*M, y*M); spr.userData = {pk:true}; return spr; });
+  const M = 0.001, alongX = f.lx >= f.wy, Lg = alongX ? f.lx : f.wy, Wd = alongX ? f.wy : f.lx, k = Lg / 5100, face = plateTex(String(f.plate)), side = new THREE.MeshLambertMaterial({color:0xE8EAED}), grp = new THREE.Group();
+  [[Lg + 10*k + PLATE_T/2, 510, true], [-10*k - PLATE_T/2, 720, false]].forEach(([a, z, out]) => {
+    if (f.flip){ a = Lg - a; out = !out; }
+    const mats = [side, side, side, side, side, side]; mats[out ? 0 : 1] = face;   // 바깥(+x 앞 / -x 뒤) 면에만 번호
+    const m = new THREE.Mesh(new THREE.BoxGeometry(PLATE_T*M, PLATE_H*M, PLATE_W*M), mats); m.position.set(a*M, z*M, Wd/2*M); m.userData = {pk:true}; grp.add(m);
+  });
+  if (alongX) grp.position.set(f.x*M, 0, f.y*M); else { grp.rotation.y = -Math.PI/2; grp.position.set((f.x + f.lx)*M, 0, f.y*M); }
+  return [grp];
 }
 // 차량 기본 모양 → 모양 편집기 부품 (2026-12-11, vehObjs와 같은 치수). 차 길이 = x(뒤 0 → 앞 L), 폭 = y, 높이 = z
 function vehParts(sym, Lg, Wd, H0, color){
@@ -5256,9 +5262,9 @@ function vehDraw(f, selOn){
   return [eg, ...vehPlates(f)];
 }
 // 모양 편집기 대상(차량): 길이·폭은 차 기준, 직접 그린 모양이 없으면 기본 차량 모양을 부품으로 불러옴
-function vehShpTarget(name, sym, Lg, Wd, H, color, parts){
+function vehShpTarget(name, sym, Lg, Wd, H, color, parts, plate){
   const p = parts && parts.list && parts.list.length ? parts : vehParts(sym, Lg, Wd, H, color);
-  return {name, model:'', L:Lg, W:Wd, H:Number(H) > 0 ? Number(H) : p.H, color:color || '#98A0AB', tower:false, opt:{parts:p}};
+  return {name, model:'', L:Lg, W:Wd, H:Number(H) > 0 ? Number(H) : p.H, color:color || '#98A0AB', tower:false, opt:{parts:p}, sym, plate:plate || ''};
 }
 // 사무실 입구 현관 (2026-12-05, 사진 기준): 스테인리스 기둥·띠 + 짙은 유리, 앞면 유리문 2짝·위 고정창, 작은 박공 지붕(용마루는 앞뒤 방향). front = 출입 면('n' 기본 = 도면 위쪽)
 function porchObjs(f, selOn){
@@ -5959,6 +5965,10 @@ function shpViewSvg(view){
     else g.push(`<rect x="${u0}" y="${-v1}" width="${Math.max(1, u1 - u0)}" height="${Math.max(1, v1 - v0)}" ${st}/>`);
     if (q.t && q.t.t && view.id==='front') g.push(`<text x="${(u0 + u1)/2}" y="${-(v0 + v1)/2}" font-size="${Math.max(20, Math.min(v1 - v0, (u1 - u0)/Math.max(2, q.t.t.length)*1.4)) * Math.max(0.3, Math.min(2, (q.t.sz || 100)/100))}" text-anchor="middle" dominant-baseline="middle" fill="${esc(q.t.fg || '#1E2225')}" font-weight="700" pointer-events="none">${esc(q.t.t)}</text>`);
   }
+  if (view.id==='side' && shpT && shpT.sym==='truck' && shpT.plate){   // 뒤 번호판(표시만, 2026-12-11): 측면 보기 = 뒤(x=0)에서 본 모습
+    const pu = shp.W/2 - PLATE_W/2, pv = 720 + PLATE_H/2;
+    g.push(`<g pointer-events="none"><rect x="${pu}" y="${-pv}" width="${PLATE_W}" height="${PLATE_H}" fill="#FFFFFF" stroke="#1A1E24" stroke-width="${sw*1.6}"/><text x="${shp.W/2}" y="${-(pv - PLATE_H/2)}" font-size="${Math.min(PLATE_H*0.62, PLATE_W*0.88/Math.max(4, shpT.plate.length)*1.6)}" text-anchor="middle" dominant-baseline="middle" fill="#1A1E24" font-weight="700" class="no-i18n">${esc(shpT.plate)}</text></g>`);
+  }
   // 선택: 모서리 손잡이(크기) + 비스듬 면 꼭짓점
   if (shp.sel >= 0 && shp.list[shp.sel]){
     const q = shp.list[shp.sel], [u0, v0, u1, v1] = shpUV(view, shpBox(q)), hs = Math.max(U, V) / 60;
@@ -6031,6 +6041,7 @@ function shp3d(){
   if (!shpR || !shp) return; const g = shpR.grp, M = 0.001; while (g.children.length) g.remove(g.children[0]);
   const e = {...shpT, opt:{...(shpT.opt || {}), parts:{L:shp.L, W:shp.W, H:shp.H, list:shp.list}}};
   g.add(equipGroup(e, shp.L, shp.W, shp.H, {cin:0, cout:0, flip:!!(e.opt && e.opt.drawnLR)}, {edges:true}));
+  if (shpT && shpT.sym==='truck' && shpT.plate) vehPlates({sym:'truck', plate:shpT.plate, lx:shp.L, wy:shp.W, x:0, y:0}).forEach(m => g.add(m));   // 번호판(표시만, 2026-12-11)
   const q = shp.list[shp.sel];
   if (q){ const b = shpBox(q), geo = new THREE.BoxGeometry((b[3] - b[0])*M + 0.01, (b[5] - b[2])*M + 0.01, (b[4] - b[1])*M + 0.01), ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0xF2B705})); ed.position.set((b[0] + b[3])/2*M, (b[2] + b[5])/2*M, (b[1] + b[4])/2*M); g.add(ed); }
   const key = `${shp.L}|${shp.W}|${shp.H}`, R = Math.hypot(shp.L, shp.W, shp.H)*M;
