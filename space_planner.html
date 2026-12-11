@@ -197,6 +197,7 @@ body.drawfs{overflow:hidden}
 .v3dim.door{background:#C8001E}
 .v3tag{position:absolute;transform:translate(-50%,-50%);font-size:11.5px;font-weight:700;white-space:nowrap;padding:1px 6px;border-radius:2px}
 .v3tag.floor{background:#566173;color:#fff}
+.v3tag.room{background:rgba(255,255,255,.9);color:#1B3A6B;border:1px solid #1B3A6B}
 .v3tag.ceil{background:#fff;color:#2C6BB0;border:1px dashed #2C6BB0}
 .v3tag.inner{background:#fff;color:#565C64;border:1px solid var(--line)}
 .v3tag.door{background:#fff;color:#C8001E;border:1px solid #C8001E}
@@ -683,6 +684,8 @@ body.s5only #appTabs{display:none!important}
           <button class="btn" id="bUndo" data-perm="v" title="Ctrl+Z">되돌리기</button>
           <button class="btn" id="bRedo" data-perm="v" title="Ctrl+Y">다시 실행</button>
           <button class="btn cont-hide" id="bAdd" data-perm="v">+ 추가</button>
+          <button class="btn floor-only" id="bRoom" data-perm="v" title="벽·문으로 둘러싸인 곳(실 안쪽 바닥)을 누르면 그 공간을 찾아 이름·면적을 붙입니다">실 지정</button>
+          <button class="btn floor-only" id="bRooms" data-perm="v" title="이 층의 실(공간) 이름·면적 보기·고치기">실 목록</button>
           <span class="tsep rev-only"></span>
           <button class="btn rev-only" id="bMeas" data-perm="v" title="켜고 시작점·끝점을 누르면 길이(mm)가 나옵니다 — 계속 찍을 수 있음 · Shift=수평·수직 · 모서리·벽 근처는 붙음 · 선을 누르고 Delete=그 선 삭제">길이 측정</button>
           <button class="btn rev-only" id="bMeasClr" data-perm="v" title="측정선을 모두 지웁니다">측정 취소</button>
@@ -1218,9 +1221,9 @@ const EL_DEF = (() => {
   a('셔터·대형문', '철재 롤링셔터 3,000×3,000', {kind:'셔터', L:3000, H:3000, ws:W(1, 'roll', false), color:'#9AA1AA'});
   a('셔터·대형문', '철재 롤링셔터 4,000×4,000', {kind:'셔터', L:4000, H:4000, ws:W(1, 'roll', false), color:'#9AA1AA'});
   a('셔터·대형문', '오버헤드 도어 (섹션)', {kind:'셔터', L:4000, H:4000, ws:W(4, 'fix', false, 'v'), color:'#C3C8CF'});
-  a('계단·승강', '직선 계단', {kind:'고정물', L:1200, D:4000, H:0, sym:'stair', color:'#B8C0CC'});
-  a('계단·승강', 'ㄱ자 계단', {kind:'고정물', L:2600, D:2600, H:0, sym:'stair', color:'#B8C0CC'});
-  a('계단·승강', 'U자(되돌림) 계단', {kind:'고정물', L:2600, D:5000, H:0, sym:'stair', color:'#B8C0CC'});
+  a('계단·승강', '직선 계단', {kind:'고정물', L:4000, D:1200, H:0, sym:'stair', st:'I', color:'#B8C0CC'});
+  a('계단·승강', 'ㄱ자 계단', {kind:'고정물', L:2600, D:2600, H:0, sym:'stair', st:'L', color:'#B8C0CC'});
+  a('계단·승강', 'U자(되돌림) 계단', {kind:'고정물', L:5000, D:2600, H:0, sym:'stair', st:'U', color:'#B8C0CC'});
   a('계단·승강', '화물 승강기', {kind:'고정물', L:2500, D:3000, H:0, sym:'lift', color:'#8B95A5'});
   a('계단·승강', '인승 승강기', {kind:'고정물', L:2000, D:2000, H:0, sym:'lift', color:'#8B95A5'});
   a('계단·승강', '덤웨이터 (소형 화물)', {kind:'고정물', L:1000, D:1000, H:1200, sym:'lift', color:'#8B95A5'});
@@ -1327,6 +1330,7 @@ function elApplyTpl(f0, row){
     if (Number(p.H) > 0) f.oh = Number(p.H); if (p.color) f.color = p.color; else delete f.color;
     delete f.parts; if (hasParts(p)){ f.parts = elClone(p.parts); if (!(Number(f.oh) > 0)) f.oh = Math.max(100, Number(p.parts.H) || 1800); }
     if (p.sym) f.sym = p.sym; else delete f.sym;
+    if (p.st) f.st = p.st; else delete f.st;
     if (p.plate) f.plate = p.plate; else delete f.plate;
     if (p.kind==='간판'){ if (p.sign) f.sign = elClone(p.sign); if (p.sill != null) f.sill = Math.max(0, Number(p.sill) || 0); }   // 간판 글자 내용도 함께
   }
@@ -1382,6 +1386,115 @@ function elSvg(p, big){
   s += p.sym==='round' ? `<ellipse cx="${L/2}" cy="${D/2}" rx="${L/2}" ry="${D/2}" fill="${col}" stroke="#565C64" stroke-width="${sw}"/>` : `<rect width="${L}" height="${D}" fill="${col}" stroke="#565C64" stroke-width="${sw}"/>`;
   s += elSym(p.sym, 0, 0, L, D, sw);
   return s + '</svg>';
+}
+/* ---------- 실(공간) 지정 (2026-12-11) ----------
+   벽·문·창·셔터·방 판넬·바깥벽을 경계로, 누른 곳에서 100mm 격자로 채워 실 영역(사각형 묶음)·면적(m²)을 구함. 층 space.rooms에 저장 */
+let roomArmed = false;
+const ROOM_G = 100, ROOM_COLS = ['#2F6FD0', '#2E7D4F', '#C27A12', '#B3261E', '#7B4FB3', '#0F8B8D', '#D9661F', '#5B6B82'];
+const roomBig = rm => (rm.rects || []).reduce((a, r) => !a || r[2]*r[3] > a[2]*a[3] ? r : a, null);
+function roomFill(sx, sy){
+  const {L, W} = S.space, G = ROOM_G, nx = Math.ceil(L/G), ny = Math.ceil(W/G), blk = new Uint8Array(nx*ny);
+  const mark = r => { const i0 = Math.max(0, Math.floor((r.x + 1)/G)), i1 = Math.min(nx - 1, Math.ceil((r.x + r.lx - 1)/G) - 1), j0 = Math.max(0, Math.floor((r.y + 1)/G)), j1 = Math.min(ny - 1, Math.ceil((r.y + r.wy - 1)/G) - 1); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) blk[j*nx + i] = 1; };
+  for (const f of S.fixed){ if (['벽', '문', '창문', '셔터'].includes(f.kind)) mark(f); else if (isPartition(f)) roomSegs(f, L, W).forEach(mark); else if (f.kind==='방') mark(f); }
+  const si = Math.floor(sx/G), sj = Math.floor(sy/G); if (si < 0 || sj < 0 || si >= nx || sj >= ny) return {err:tr('층 바깥입니다')};
+  if (blk[sj*nx + si]) return {err:tr('벽·문 위를 눌렀습니다 — 실 안쪽 바닥을 누르세요')};
+  const seen = new Uint8Array(nx*ny), st = [sj*nx + si]; seen[st[0]] = 1; let n = 0, free = 0;
+  for (let k = 0; k < blk.length; k++) if (!blk[k]) free++;
+  const go = k => { if (!blk[k] && !seen[k]){ seen[k] = 1; st.push(k); } };
+  while (st.length){ const k = st.pop(), i = k % nx; n++; if (i > 0) go(k - 1); if (i < nx - 1) go(k + 1); if (k >= nx) go(k - nx); if (k < nx*(ny - 1)) go(k + nx); }
+  const rects = []; let prev = new Map();
+  for (let j = 0; j < ny; j++){ const cur = new Map(); let i = 0;
+    while (i < nx){ if (!seen[j*nx + i]){ i++; continue; } const i0 = i; while (i < nx && seen[j*nx + i]) i++; const key = i0 + '-' + i, r = prev.get(key);
+      if (r){ r[3] += G; cur.set(key, r); } else { const nr = [i0*G, j*G, (i - i0)*G, G]; rects.push(nr); cur.set(key, nr); } }
+    prev = cur; }
+  rects.forEach(r => { r[2] = Math.min(r[2], L - r[0]); r[3] = Math.min(r[3], W - r[1]); });
+  return {rects, area:Math.round(n*G*G/1e4)/100, frac:n / Math.max(1, free)};
+}
+function roomAdd(x, y){
+  const res = roomFill(x, y); if (res.err) return flash(res.err);
+  const walls = S.fixed.some(f => f.kind==='벽' || isPartition(f));
+  if (walls && res.frac > 0.85 && !confirm(tr('닫힌 공간이 아닐 수 있습니다 (층 바닥의 {}%). 그대로 지정할까요?').replace('{}', Math.round(res.frac*100)))) return;
+  const nm = prompt(tr('실 이름 (예: 휴게실·탈의실·회의실1·식당)'), ''); if (!nm || !nm.trim()) return;
+  const rooms = S.space.rooms || [];
+  pushHist(); S.space.rooms = [...rooms, {id:'rm' + Date.now().toString(36), name:nm.trim(), c:ROOM_COLS[rooms.length % ROOM_COLS.length], seed:[Math.round(x), Math.round(y)], rects:res.rects, area:res.area}];
+  renderAll(); flash(`${nm.trim()} · ${res.area} m² — ${tr('[저장]을 누르세요')}`);
+}
+function roomRefind(){
+  const rooms = S.space.rooms || []; if (!rooms.length) return; pushHist(); let bad = [];
+  S.space.rooms = rooms.map(rm => { const res = roomFill(rm.seed[0], rm.seed[1]); if (res.err){ bad.push(rm.name); return rm; } return {...rm, rects:res.rects, area:res.area}; });
+  renderAll(); roomList(); flash(bad.length ? `${tr('다시 찾지 못한 실')}: ${bad.join(', ')}` : tr('벽 기준으로 실을 다시 찾았습니다 — [저장]을 누르세요'));
+}
+function roomList(){
+  const rooms = S.space.rooms || [], tot = Math.round(rooms.reduce((a, r) => a + (r.area || 0), 0)*100)/100;
+  modal(`<h3>${esc(tr('실 목록'))} <span class="note" style="font-weight:400">— ${esc(curFloor ? flName(curFloor) : '')} · ${rooms.length} · ${tot} m²</span></h3>` +
+    (rooms.length ? rooms.map((r, i) => `<div style="display:flex;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--line-lt)"><span style="width:14px;height:14px;background:${esc(r.c)};opacity:.7;display:inline-block"></span><b class="no-i18n" style="flex:1">${esc(r.name)}</b><span class="no-i18n" style="width:90px;text-align:right">${r.area} m²</span><button class="btn sm" data-rma="ren:${i}" data-perm="v">${esc(tr('이름 바꾸기'))}</button><button class="btn sm" data-rma="del:${i}" data-perm="v">${esc(tr('삭제'))}</button></div>`).join('') : `<p class="note">${esc(tr('아직 지정한 실이 없습니다. [실 지정]을 누르고 실 안쪽 바닥을 누르세요.'))}</p>`) +
+    `<div class="btns" style="margin-top:10px">${rooms.length ? `<button class="btn" data-rma="re" data-perm="v">${esc(tr('벽 기준으로 다시 찾기'))}</button>` : ''}<button class="btn" data-close data-perm="v">${esc(tr('닫기'))}</button></div><p class="note" style="margin-top:6px">${esc(tr('면적은 100mm 격자 기준(벽 두께 제외)입니다. 벽을 옮겼으면 [다시 찾기]를 누르세요.'))}</p>`);
+  $('modalBox').querySelectorAll('[data-rma]').forEach(b => b.onclick = () => {
+    const [a, k] = b.dataset.rma.split(':'), i = Number(k), rm = (S.space.rooms || [])[i];
+    if (a==='re') return roomRefind();
+    if (!rm) return;
+    if (a==='ren'){ const nm = prompt(tr('실 이름'), rm.name); if (!nm || !nm.trim()) return; pushHist(); S.space.rooms = S.space.rooms.map((q, j) => j===i ? {...q, name:nm.trim()} : q); }
+    if (a==='del'){ if (!confirm('정말 삭제하시겠습니까?')) return; pushHist(); S.space.rooms = S.space.rooms.filter((q, j) => j!==i); }
+    renderAll(); roomList();
+  });
+}
+// 회전 방향 (2026-12-11): rot 0 그대로 · 1 시계 90° · 2 180° · 3 반시계 90° — 직접 그린 모양(가구 등)·계단
+const rotOf = f => ((Number(f.rot) || 0) % 4 + 4) % 4;
+const rotLW = f => rotOf(f) % 2 ? [f.wy, f.lx] : [f.lx, f.wy];   // 돌리기 전 가로(길이)·세로(깊이)
+const rotPt = (f, u, v) => { const r = rotOf(f); return r===1 ? [f.x + f.lx - v, f.y + u] : r===2 ? [f.x + f.lx - u, f.y + f.wy - v] : r===3 ? [f.x + v, f.y + f.wy - u] : [f.x + u, f.y + v]; };
+function placeRot(g, f){ const M = 0.001, r = rotOf(f);
+  if (r===1){ g.rotation.y = -Math.PI/2; g.position.set((f.x + f.lx)*M, 0, f.y*M); } else if (r===2){ g.rotation.y = Math.PI; g.position.set((f.x + f.lx)*M, 0, (f.y + f.wy)*M); }
+  else if (r===3){ g.rotation.y = Math.PI/2; g.position.set(f.x*M, 0, (f.y + f.wy)*M); } else g.position.set(f.x*M, 0, f.y*M); return g; }
+function partsPlaced(f, opts){ const [L0, W0] = rotLW(f), H = Number(f.oh) > 0 ? Number(f.oh) : (f.parts.H || 1800);
+  return placeRot(equipGroup({name:f.name, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, L0, W0, H, {cin:0, cout:0}, opts || {edges:true}), f); }
+// 가구 등 직접 그린 모양의 평면(위에서 본 모양): 상자 = 사각형, 세운 원기둥·구 = 원, 윗면 단면 = 다각형, 높은 것이 위에
+function planParts(f, sw){
+  const pt = f.parts, [L0, W0] = rotLW(f), kx = L0 / (pt.L || L0), ky = W0 / (pt.W || W0), out = [];
+  const P = (u, v) => rotPt(f, u*kx, v*ky).map(n => n.toFixed(1)).join(',');
+  pt.list.map(q => ({q, b:shpBox(q)})).sort((a, c) => a.b[5] - c.b[5]).forEach(({q, b}) => {
+    const c = esc(shpHex(q.c)), st = `fill="${c}" fill-opacity="${Math.min(1, (q.op || 1))*0.9}" stroke="#2A2E34" stroke-width="${sw*0.6}"`;
+    if (q.p && q.ax==='z') out.push(`<polygon points="${q.p.map(([a, v]) => P(a, v)).join(' ')}" ${st}/>`);
+    else if ((q.cy && (q.ax || 'z')==='z') || q.sp){ const [a, v] = rotPt(f, (b[0] + b[3])/2*kx, (b[1] + b[4])/2*ky), r1 = (b[3] - b[0])/2*kx, r2 = (b[4] - b[1])/2*ky, sw2 = rotOf(f) % 2; out.push(`<ellipse cx="${a}" cy="${v}" rx="${sw2 ? r2 : r1}" ry="${sw2 ? r1 : r2}" ${st}/>`); }
+    else out.push(`<polygon points="${[[b[0], b[1]], [b[3], b[1]], [b[3], b[4]], [b[0], b[4]]].map(([a, v]) => P(a, v)).join(' ')}" ${st}/>`);
+  });
+  return `<g pointer-events="none">${out.join('')}</g>`;
+}
+// 계단 (2026-12-11): st = I 직선 · L ㄱ자 · U 되돌림 — 이름·모양으로 추정, rot으로 방향. 층 높이만큼 오름
+const stairType = f => f.st || (/U자|되돌림/.test(f.name || '') ? 'U' : /ㄱ자/.test(f.name || '') ? 'L' : /직선/.test(f.name || '') ? 'I' : (() => { const [L0, W0] = rotLW(f); return W0 >= 2000 ? 'U' : Math.abs(L0 - W0) < 400 ? 'L' : 'I'; })());
+function stairFlights(f){   // 돌리기 전 좌표(u = 길이, v = 폭)의 오름 칸: [{u0,u1,v0,v1,z0,z1,dir}] dir = 오르는 방향 'u+'|'u-'|'v+', 계단참은 dir 없음
+  const [L0, W0] = rotLW(f), t = stairType(f), out = [];
+  if (t==='U'){ const land = Math.min(1200, W0/2), g = 100, w = (W0 - g)/2, run = L0 - land;
+    out.push({u0:0, u1:run, v0:0, v1:w, z0:0, z1:0.5, dir:'u+'}, {u0:run, u1:L0, v0:0, v1:W0, z0:0.5, z1:0.5}, {u0:0, u1:run, v0:W0 - w, v1:W0, z0:0.5, z1:1, dir:'u-'}); }
+  else if (t==='L'){ const w = Math.min(1200, W0*0.45);
+    out.push({u0:0, u1:L0 - w, v0:0, v1:w, z0:0, z1:0.5, dir:'u+'}, {u0:L0 - w, u1:L0, v0:0, v1:w, z0:0.5, z1:0.5}, {u0:L0 - w, u1:L0, v0:w, v1:W0, z0:0.5, z1:1, dir:'v+'}); }
+  else out.push({u0:0, u1:L0, v0:0, v1:W0, z0:0, z1:1, dir:'u+'});
+  return out;
+}
+function stairGroup(f, Hmm, selOn){
+  const M = 0.001, g = new THREE.Group(), col = selOn ? 0xF2B705 : (f.color ? parseInt(f.color.slice(1), 16) : 0xB8C0CC), mt = new THREE.MeshLambertMaterial({color:col}), em = new THREE.LineBasicMaterial({color:0x565C64, transparent:true, opacity:0.5});
+  const bx = (u0, v0, z0, du, dv, dz) => { if (du < 1 || dv < 1 || dz < 1) return; const geo = new THREE.BoxGeometry(du*M, dz*M, dv*M), m = new THREE.Mesh(geo, mt); m.position.set((u0 + du/2)*M, (z0 + dz/2)*M, (v0 + dv/2)*M); m.userData = {pk:true}; g.add(m); const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), em); e.position.copy(m.position); g.add(e); };
+  const H = Math.max(1000, Hmm), RISE = 175;
+  for (const q of stairFlights(f)){
+    const za = q.z0*H, zb = q.z1*H;
+    if (!q.dir){ bx(q.u0, q.v0, za - 150, q.u1 - q.u0, q.v1 - q.v0, 150); continue; }   // 계단참(두께 150)
+    const n = Math.max(2, Math.round((zb - za) / RISE)), along = q.dir[0]==='u', len = along ? q.u1 - q.u0 : q.v1 - q.v0, run = len / n;
+    for (let i = 0; i < n; i++){ const top = za + (zb - za)*(i + 1)/n, a = q.dir==='u-' ? q.u1 - run*(i + 1) : (along ? q.u0 : q.v0) + run*i;
+      if (along) bx(a, q.v0, Math.max(0, top - Math.max(300, RISE*3)), run, q.v1 - q.v0, Math.min(top, Math.max(300, RISE*3))); else bx(q.u0, a, Math.max(0, top - Math.max(300, RISE*3)), q.u1 - q.u0, run, Math.min(top, Math.max(300, RISE*3))); }
+  }
+  return placeRot(g, f);
+}
+function stairPlan(f, sw){   // 평면: 디딤판 선 + 오름 화살표(계단참은 빗금 없음)
+  const st = `stroke="#565C64" stroke-width="${sw*0.6}"`, L = [], path = [];
+  for (const q of stairFlights(f)){
+    const c = (u, v) => rotPt(f, u, v).map(n => n.toFixed(1)).join(',');
+    if (!q.dir){ L.push(`<polygon points="${c(q.u0, q.v0)} ${c(q.u1, q.v0)} ${c(q.u1, q.v1)} ${c(q.u0, q.v1)}" fill="#E4E8EE" ${st}/>`); continue; }
+    const along = q.dir[0]==='u', len = along ? q.u1 - q.u0 : q.v1 - q.v0, n = Math.max(2, Math.round(len / 280));
+    for (let i = 1; i < n; i++){ const a = (along ? q.u0 : q.v0) + len*i/n; L.push(along ? `<line x1="${rotPt(f, a, q.v0)[0]}" y1="${rotPt(f, a, q.v0)[1]}" x2="${rotPt(f, a, q.v1)[0]}" y2="${rotPt(f, a, q.v1)[1]}" ${st}/>` : `<line x1="${rotPt(f, q.u0, a)[0]}" y1="${rotPt(f, q.u0, a)[1]}" x2="${rotPt(f, q.u1, a)[0]}" y2="${rotPt(f, q.u1, a)[1]}" ${st}/>`); }
+    const mu = (q.u0 + q.u1)/2, mv = (q.v0 + q.v1)/2;
+    if (q.dir==='u+') path.push([q.u0 + 150, mv], [q.u1 - 150, mv]); else if (q.dir==='u-') path.push([q.u1 - 150, mv], [q.u0 + 150, mv]); else path.push([mu, q.v0 + 150], [mu, q.v1 - 150]);
+  }
+  const pts = path.map(([u, v]) => rotPt(f, u, v).map(n => n.toFixed(1)).join(',')).join(' ');
+  return `<defs><marker id="stArr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1B3A6B"/></marker></defs>` + L.join('') + `<polyline points="${pts}" fill="none" stroke="#1B3A6B" stroke-width="${sw*1.2}" marker-end="url(#stArr)"/>`;
 }
 // 평면 차량 앞쪽 ▲ (2026-12-11): 가로면 오른쪽(flip=왼쪽), 세로면 아래(flip=위)
 function vehFront(f){
@@ -1526,6 +1639,7 @@ function equipParts(e, L, W, H, ex){
       if (q.sp){ P.push({sp:[X0 + q.sp[0]*kx, q.sp[1]*ky, q.sp[2]*kz], r:q.r*Math.min(kx, ky, kz), c:cc(q.c), op:q.op || 1}); continue; }
       if (q.b) add(X0 + q.b[0]*kx, q.b[1]*ky, q.b[2]*kz, q.b[3]*kx, q.b[4]*ky, q.b[5]*kz, cc(q.c), q.op || 1, q.t && q.t.t ? q.t : undefined);
       else if (q.cy){ const ax = q.ax || 'z'; P.push({cy:[X0 + q.cy[0]*kx, q.cy[1]*ky, q.cy[2]*kz], r:q.r*(ax==='z' ? Math.min(kx, ky) : ax==='y' ? Math.min(kx, kz) : Math.min(ky, kz)), h:q.h*(ax==='x' ? kx : ax==='y' ? ky : kz), c:cc(q.c), ax, ...(q.r2 != null ? {r2:q.r2*(ax==='z' ? Math.min(kx, ky) : ax==='y' ? Math.min(kx, kz) : Math.min(ky, kz))} : {}), op:q.op || 1}); }
+      else if (q.p && q.p.length >= 3 && q.ax==='z') P.push({p:q.p.map(([a, b]) => [X0 + a*kx, b*ky]), ax:'z', o:q.o*kz, d:q.d*kz, c:cc(q.c), op:q.op || 1});
       else if (q.p && q.p.length >= 3) P.push({p:q.p.map(([a, z]) => [q.ax==='y' ? X0 + a*kx : a*ky, z*kz]), ax:q.ax==='x' ? 'x' : 'y', o:q.ax==='x' ? X0 + q.o*kx : q.o*ky, d:q.d*(q.ax==='x' ? kx : ky), c:cc(q.c), op:q.op || 1});
     }
   } else switch (e.shape){
@@ -1881,6 +1995,9 @@ function equipGroup(e, L, W, H, ex, opts){
       else mesh.position.set(x*M, (z + q.h/2)*M, y*M);
     } else if (q.sp){
       geo = new THREE.SphereGeometry(q.r*M, 24, 16); mesh = new THREE.Mesh(geo, eqMat(q.c, fop(q.op || 1))); mesh.position.set(q.sp[0]*M, q.sp[2]*M, q.sp[1]*M);
+    } else if (q.p && q.ax==='z'){   // 윗면 단면 → 위로 밀어냄 (원형·트랙형 상판 등, 2026-12-11)
+      const sh = new THREE.Shape(); q.p.forEach(([a, b], i) => i ? sh.lineTo(a*M, -b*M) : sh.moveTo(a*M, -b*M));
+      geo = new THREE.ExtrudeGeometry(sh, {depth:q.d*M, bevelEnabled:false}); mesh = new THREE.Mesh(geo, eqMat(q.c, fop(q.op))); mesh.rotation.x = -Math.PI/2; mesh.position.set(0, q.o*M, 0);
     } else if (q.p){
       const sh = new THREE.Shape(); q.p.forEach(([a, z], i) => i ? sh.lineTo(a*M, z*M) : sh.moveTo(a*M, z*M));
       geo = new THREE.ExtrudeGeometry(sh, {depth:q.d*M, bevelEnabled:false}); mesh = new THREE.Mesh(geo, eqMat(q.c, fop(q.op)));
@@ -2398,6 +2515,7 @@ function renderPlan(){
   const g = [], svgAisle = [];
   g.push(`<defs><pattern id="hatch" width="${fs(8)}" height="${fs(8)}" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="${fs(8)}" height="${fs(8)}" fill="#d6dae0"/><line x1="0" y1="0" x2="0" y2="${fs(8)}" stroke="#98A0AB" stroke-width="${fs(3)}"/></pattern></defs>`);
   g.push(`<rect x="0" y="0" width="${L}" height="${W}" fill="${esc(S.space.floorC || '#ffffff')}" stroke="#1B3A6B" stroke-width="${fs(2.5)}"/>`);
+  for (const rm of (S.space.rooms || [])) (rm.rects || []).forEach(r => g.push(`<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" fill="${esc(rm.c || '#2F6FD0')}" fill-opacity=".11" pointer-events="none"/>`));   // 실(2026-12-11)
   const tile = S.space.tile >= 100 ? S.space.tile : 0;   // 바닥 타일 격자 (예: 600×600 전도성 타일)
   if (tile){
     const gC = S.space.gridC, gO = S.space.gridOp != null ? S.space.gridOp : 1, gStk = n => gC ? `stroke="${esc(gC)}" stroke-opacity="${n%5 ? gO*0.55 : gO}"` : `stroke="${n%5 ? '#EEF1F4' : '#D3D9E1'}" stroke-opacity="${gO}"`;   // 격자 색·투명도 (2026-12-05)
@@ -2431,7 +2549,7 @@ function renderPlan(){
       continue;
     }
     if (f.sym==='tree'){ g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}" fill="${s ? '#F7D774' : '#4E9A3A'}" fill-opacity=".55" stroke="${s ? '#E0A800' : '#2F6B24'}" stroke-width="${fs(s ? 4 : 1.5)}"/><circle cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" r="${Math.min(f.lx, f.wy)*0.06}" fill="#6B4A2B"/>${label(f.x, f.y, f.lx, f.wy, f.name || '나무', fs, '#1E3A14')}</g>`); continue; }
-    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><${f.sym==='round' ? `ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}"` : `rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}"`} fill="${s ? '#F7D774' : f.color || (f.kind==='벽' ? '#8B95A5' : f.kind==='고정물' ? '#D9B48F' : 'url(#hatch)')}" stroke="${s?'#E0A800':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>` + elSym(f.sym, f.x, f.y, f.lx, f.wy, fs(1)) + roomPlan(f, fs) +(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
+    g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><${f.sym==='round' ? `ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}"` : `rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}"`} fill="${s ? '#F7D774' : f.color || (f.kind==='벽' ? '#8B95A5' : f.sym==='stair' ? '#F2F4F7' : f.kind==='고정물' ? (hasParts(f) && !(f.sym==='car' || f.sym==='truck') ? '#F4F1EA' : '#D9B48F') : 'url(#hatch)')}" stroke="${s?'#E0A800':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>` + (f.sym==='stair' ? stairPlan(f, fs(1)) : elSym(f.sym, f.x, f.y, f.lx, f.wy, fs(1))) + (hasParts(f) && !elWall(f.kind) && f.sym!=='car' && f.sym!=='truck' ? planParts(f, fs(1)) : '') + roomPlan(f, fs) +(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
       vehFront(f) + label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
   }
   if (MODE()==='pallet'){
@@ -2478,6 +2596,8 @@ function renderPlan(){
       .filter(([k]) => horiz===null || (horiz ? 'ew' : 'ns').includes(k));
     hd.forEach(([k, x, y]) => g.push(`<rect data-h="${k}" x="${x - hs/2}" y="${y - hs/2}" width="${hs}" height="${hs}" fill="#F2B705" stroke="#1E2225" stroke-width="${fs(1)}" style="cursor:${'ew'.includes(k) ? 'ew' : 'ns'}-resize"/>`));
   }
+  for (const rm of (S.space.rooms || [])){ const b = roomBig(rm); if (!b) continue;   // 실 이름·면적 (맨 위)
+    g.push(`<g pointer-events="none" class="no-i18n"><text x="${b[0] + b[2]/2}" y="${b[1] + b[3]/2 - fs(7)}" font-size="${fs(14)}" text-anchor="middle" dominant-baseline="middle" fill="${esc(rm.c || '#2F6FD0')}" font-weight="800" paint-order="stroke" stroke="#fff" stroke-width="${fs(4)}">${esc(rm.name)}</text><text x="${b[0] + b[2]/2}" y="${b[1] + b[3]/2 + fs(9)}" font-size="${fs(10.5)}" text-anchor="middle" dominant-baseline="middle" fill="#3A3F46" font-weight="700" paint-order="stroke" stroke="#fff" stroke-width="${fs(3)}">${rm.area} m²</text></g>`); }
   if (APP==='review') g.push(measSvg(fs));   // 길이 측정선
   g.push(`<rect x="0" y="${trayTop - pad*0.6}" width="${L}" height="${trayH + pad*0.5}" fill="#C7CCD4" fill-opacity=".45"/>`);
   un.forEach(p => g.push(draw(p, p.tx, trayTop + p.ty)));
@@ -2894,7 +3014,7 @@ function renderAll(){
 let pz = 1, pzSpace = false, pzPan = null;
 function pzReset(){ pz = 1; const sv = $('svg'); if (sv) sv.style.width = ''; const v = $('pzVal'); if (v) v.textContent = '100%'; }
 function setPZ(z, ax, ay){
-  const fig = $('fig'), sv = $('svg'); z = Math.max(1, Math.min(8, Math.round(z*100)/100)); if (z===pz && z!==1) return;
+  const fig = $('fig'), sv = $('svg'); z = Math.max(0.3, Math.min(8, Math.round(z*100)/100)); if (z===pz && z!==1) return;   // 2026-12-11: 축소(맞춤보다 작게)도 됨
   const r = fig.getBoundingClientRect(), px = ax != null ? ax - r.left : fig.clientWidth/2, py = ay != null ? ay - r.top : fig.clientHeight/2;
   const fx = (fig.scrollLeft + px) / Math.max(1, sv.clientWidth), fy = (fig.scrollTop + py) / Math.max(1, sv.clientHeight);
   const base = pz===1 ? sv.clientWidth : sv.clientWidth / pz;
@@ -2918,11 +3038,11 @@ $('fig').addEventListener('pointermove', e => { if (!pzPan) return; e.stopPropag
 function fullRender(){ lSortKey = null; pzReset(); renderSpace(); renderHead(); renderTable(); renderListHead(); renderAll(); if (window.V3) V3.reset(); renderFloors(); }
 
 /* ---------- 되돌리기 ---------- */
-const snap = withItems => JSON.stringify(withItems ? {p:S.pieces, f:S.fixed, i:S.items} : {p:S.pieces, f:S.fixed});
+const snap = withItems => JSON.stringify(withItems ? {p:S.pieces, f:S.fixed, i:S.items, r:S.space.rooms || []} : {p:S.pieces, f:S.fixed, r:S.space.rooms || []});   // r = 실(2026-12-11)
 function pushHist(withItems){ hist.push(snap(withItems)); if (hist.length > 40) hist.shift(); hist.redo = []; hist.saved = false; }
 // 저장하지 않은 변경 여부 (2026-12-05): 저장해도 되돌리기 기록은 남기고 '저장됨' 표시만 함
 function isDirty(){ return !!hist && !hist.saved && (hist.length > 0 || !!(hist.redo && hist.redo.length)); }   // 다시 실행 목록은 hist 배열에 붙여 둠(층·건을 바꿔 hist = []가 되면 같이 사라짐)
-function histApply(o){ S.pieces = o.p; S.fixed = o.f; if (o.i){ S.items = o.i; renderHead(); renderTable(); renderListHead(); } sel = sel && ((sel.kind==='f' && S.fixed.some(q => q.id===sel.id)) || (sel.kind==='p' && S.pieces.some(q => q.id===sel.id))) ? sel : null; multi.clear(); renderAll(); renderDetail(); }
+function histApply(o){ S.pieces = o.p; S.fixed = o.f; if (o.r) S.space.rooms = o.r; if (o.i){ S.items = o.i; renderHead(); renderTable(); renderListHead(); } sel = sel && ((sel.kind==='f' && S.fixed.some(q => q.id===sel.id)) || (sel.kind==='p' && S.pieces.some(q => q.id===sel.id))) ? sel : null; multi.clear(); renderAll(); renderDetail(); }
 function undo(){ const h = hist.pop(); if (!h) return flash('되돌릴 작업이 없습니다'); const o = JSON.parse(h); (hist.redo = hist.redo || []).push(snap(!!o.i)); hist.saved = false; histApply(o); }
 function redo(){ const h = (hist.redo || []).pop(); if (!h) return flash('다시 실행할 작업이 없습니다'); const o = JSON.parse(h); hist.push(snap(!!o.i)); if (hist.length > 40) hist.shift(); hist.saved = false; histApply(o); }
 // ---------- 복사·붙여넣기 (2026-12-03): 고정요소(건물 기준)·짐/설비/랙(현장 설비) ----------
@@ -2990,6 +3110,7 @@ function finishDrag(d){
   delete o.fromTray;
 }
 svg.addEventListener('pointerdown', e => {
+  if (roomArmed && APP==='floor'){ const q = pt(e); roomArmed = false; document.body.classList.remove('el-armed'); $('bRoom').classList.remove('pri'); e.preventDefault(); e.stopPropagation(); roomAdd(q.x, q.y); return; }   // 실 지정 (2026-12-11)
   if (elArmed && APP==='floor'){   // 즐겨찾기 줄에서 고른 요소 붙이기
     const q = pt(e), p = elArmed.p, {L, W} = S.space; elArmed = null; document.body.classList.remove('el-armed');
     let o;
@@ -3068,8 +3189,9 @@ function rotateFixed(){
   if (f.pin) return flash(tr('고정된 요소입니다 — 고정을 풀고 돌리세요'));
   if (f.wall) return flash(tr(f.kind==='문' ? '바깥벽에 붙은 문은 벽을 따라갑니다 — [열리는 쪽 바꾸기]·[경첩 좌/우]를 쓰세요' : '벽에 붙은 요소는 벽 방향을 따라가므로 돌리지 않습니다'));
   const veh = f.sym==='car' || f.sym==='truck', ew = elWall(f.kind);
-  if (f.kind==='다리' || (!veh && !ew && hasParts(f))) return flash(tr('회전할 수 없는 요소입니다'));
+  if (f.kind==='다리') return flash(tr('회전할 수 없는 요소입니다'));
   pushHist();
+  if (!veh && !ew && (hasParts(f) || f.sym==='stair')) f.rot = (rotOf(f) + 1) % 4;   // 가구 등 직접 그린 모양·계단: 방향을 기억해 그대로 돌려 그림
   const cx = f.x + f.lx/2, cy = f.y + f.wy/2;
   if (ew) f.od = {d:'l', l:'u', u:'r', r:'d'}[doorOpen(f)];   // 벽에 안 붙은 문·창·셔터: 열리는 쪽이 시계 방향으로(아래→왼쪽→위→오른쪽)
   if (veh && f.lx < f.wy){ if (f.flip) delete f.flip; else f.flip = true; }   // 세로 → 가로로 돌 때 앞뒤가 바뀜
@@ -3131,6 +3253,7 @@ function delFixed(){
   pushHist(); S.fixed = S.fixed.filter(f => f.id!==sel.id); sel = null; renderAll();
 }
 document.addEventListener('keydown', e => {
+  if (e.key==='Escape' && roomArmed){ roomArmed = false; document.body.classList.remove('el-armed'); $('bRoom').classList.remove('pri'); return; }
   if (e.key==='Escape'){ if (elArmed){ elArmed = null; document.body.classList.remove('el-armed'); renderElBar(); flash('붙이기를 취소했습니다'); return; }
     if (APP==='review' && (MEAS.on || MEAS.a) && !$('modal').classList.contains('on')){ if (MEAS.a){ MEAS.a = null; MEAS.hov = null; measRefresh(); } else measSetOn(false); return; }   // 길이 측정: 찍던 점 취소 → 한 번 더 누르면 끄기 (2026-12-07)
     closeModal(); if ($('drawCol').classList.contains('fs')){ setDrawFs(false); return; } if (multi.size){ multi.clear(); renderAll(); } return; }
@@ -3210,6 +3333,8 @@ function addForm(){
 $('bMeas').onclick = () => measSetOn(!MEAS.on);
 $('bMeasClr').onclick = () => { measList(); MEAS.list = []; MEAS.a = null; MEAS.hov = null; MEAS.sel = -1; measRefresh(); };
 $('bAdd').onclick = () => { if (APP==='floor'){ elOpen(); return; } modal(addForm()); };
+$('bRoom').onclick = () => { if (curFloor && curFloor.locked) return roMsg(); roomArmed = !roomArmed; document.body.classList.toggle('el-armed', roomArmed); $('bRoom').classList.toggle('pri', roomArmed); if (roomArmed){ if (tab!=='plan'){ const b = [...document.querySelectorAll('button')].find(q => (window.SMERP_I18N && SMERP_I18N.orig ? SMERP_I18N.orig(q) : q.textContent).trim()==='평면'); if (b) b.click(); } flash(tr('실 안쪽 바닥을 누르세요 (Esc 취소)')); } };
+$('bRooms').onclick = () => roomList();
 $('modalBox').addEventListener('click', e => {
   const k = e.target.dataset.addk; if (k){ addKind = k; $('modalBox').innerHTML = addForm(); return; }
   if (e.target.id!=='addOk') return;
@@ -3275,6 +3400,7 @@ function elMake(p, wl, pos, center){
     if (p.parts && p.parts.list && p.parts.list.length){ o.parts = elClone(p.parts); if (!(Number(o.oh) > 0)) o.oh = Math.max(100, Number(p.H) || Number(p.parts.H) || 1800); }
     if (p.front) o.front = p.front;
     if (p.sym) o.sym = p.sym;
+    if (p.st) o.st = p.st;   // 계단 종류(I·L·U)
     if (p.plate) o.plate = p.plate;   // 탑차 번호판(기준정보 템플릿에서 입력)
   }
   if (p.color) o.color = p.color;
@@ -3869,6 +3995,7 @@ function emPrev3d(t){
   const g = emR.grp; while (g.children.length) g.remove(g.children[0]);
   const pp = t.params || {}, M = 0.001, L = Math.max(50, Number(pp.L) || 1000), W = Math.max(50, elWall(pp.kind) ? Number(pp.T) || WALL_T : Number(pp.D) || 1000), H = Math.max(50, Number(pp.H) || 2500);
   if (pp.sym==='car' || pp.sym==='truck') vehDraw({lx:L, wy:W, sym:pp.sym, color:pp.color, oh:H, x:0, y:0, flip:false, plate:pp.plate, parts:pp.parts}, false).forEach(m => g.add(m));
+  else if (pp.sym==='stair') g.add(stairGroup({lx:L, wy:W, x:0, y:0, st:pp.st, name:t.name}, Number(pp.H) > 0 ? Number(pp.H) : 3000));   // 계단 미리보기
   else if (pp.parts && pp.parts.list && pp.parts.list.length) g.add(equipGroup({name:t.name, color:pp.color || '#98A0AB', tower:false, opt:{parts:pp.parts}}, L, W, H, {cin:0, cout:0}, {edges:true}));
   else { const geo = new THREE.BoxGeometry(L*M, H*M, W*M), m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color:hx(pp.color || '#98A0AB'), transparent:pp.kind==='방', opacity:pp.kind==='방' ? 0.55 : 1})); m.position.set(L*M/2, H*M/2, W*M/2); g.add(m); const ed = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({color:0x565C64})); ed.position.copy(m.position); g.add(ed); }
   const ext = Math.max(L, W)*M + 1.2, n = Math.ceil(ext / 0.6) + 2, gm = new THREE.LineBasicMaterial({color:0xC4CCD7});
@@ -4326,13 +4453,14 @@ window.V3 = (function(){
       if (f.kind==='다리') continue;
       if (f.parts && f.parts.list && f.parts.list.length && !elWall(f.kind) && f.sym!=='car' && f.sym!=='truck'){   // 직접 그린 모양 (2026-12-05) — 차량은 아래 vehDraw에서
         const s = isSelF(f), hh = Number(f.oh) > 0 ? Number(f.oh) : (f.parts.H || 1800);
-        const eg = equipGroup({name:f.name, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, f.lx, f.wy, hh, {cin:0, cout:0}, {edges:true, fade:s ? 0.6 : 0}); eg.position.set(f.x*MM, 0, f.y*MM); world.add(eg);
+        const eg = partsPlaced(f, {edges:true, fade:s ? 0.6 : 0}); world.add(eg);   // 돌린 방향(rot) 반영
         eg.traverse(m => { if (m.isMesh){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } });
         if (s) addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hh*MM, f.wy*MM, mat(0xF2B705, {transparent:true, opacity:0.25}), edgeSel, null);
         anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, hh*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue;
       }   // 연결 다리는 지붕 위라 층 안 3D에는 안 그림(건물 전체에 표시)
       if (f.sym==='car' || f.sym==='truck'){ const s = isSelF(f); vehDraw(f, s).forEach(m => { world.add(m); m.traverse(o => { if (o.userData && o.userData.pk){ o.userData = {kind:'f', id:f.id}; pickable.push(o); } }); });
         if (s && hasParts(f)) addBox(f.x*MM, 0, f.y*MM, f.lx*MM, (Number(f.oh) > 0 ? Number(f.oh) : (f.parts.H || 1800))*MM, f.wy*MM, mat(0xF2B705, {transparent:true, opacity:0.25}), edgeSel, null); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 1500)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue; }
+      if (f.sym==='stair'){ const s = isSelF(f), sg = stairGroup(f, S.space.H, s); world.add(sg); sg.traverse(m => { if (m.isMesh){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, S.space.H*MM*0.5, (f.y + f.wy/2)*MM), no:'', name:f.name || '계단', fixed:true, sel:s}); continue; }   // 계단 (2026-12-11)
       if (f.sym==='porch'){ const s = isSelF(f); porchObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 2900)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || '현관', fixed:true, sel:s}); continue; }
       if (f.sym==='tree'){ const s = isSelF(f); treeObjs(f, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, (Number(f.oh) || 5500)*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || '나무', fixed:true, sel:s}); continue; }
       if (f.kind==='간판'){ const s = isSelF(f); signObjs(f, S.space.L, S.space.W, s).forEach(m => { world.add(m); if (m.userData && m.userData.pk){ m.userData = {kind:'f', id:f.id}; pickable.push(m); } }); anchors.push({pos:new THREE.Vector3((f.x + f.lx/2)*MM, ((Number(f.sill) || 0) + (Number(f.oh) || 900))*MM, (f.y + f.wy/2)*MM), no:'', name:f.name || f.kind, fixed:true, sel:s}); continue; }
@@ -4387,6 +4515,11 @@ window.V3 = (function(){
       addBox(f.x*MM, 0, f.y*MM, f.lx*MM, hgt, f.wy*MM, s ? mat(0xF2B705, {transparent:true, opacity:f.kind==='방' ? 0.55 : 0.85}) : mat(f.color ? parseInt(f.color.slice(1), 16) : f.kind==='통로' ? 0xC9D6E6 : f.kind==='방' ? 0xD9DEE5 : f.kind==='벽' ? 0x8B95A5 : f.kind==='고정물' ? 0xC0966B : 0x98A0AB, {transparent:true, opacity:f.kind==='방' ? 0.45 : hgt>0.1?0.9:0.6}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
       if (f.pin){ const s1 = new THREE.Mesh(new THREE.SphereGeometry(0.075, 14, 10), mat(0xC8001E)); s1.position.set((f.x+f.lx/2)*MM, hgt + 0.3, (f.y+f.wy/2)*MM); world.add(s1); line([[(f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM],[(f.x+f.lx/2)*MM, hgt+0.28, (f.y+f.wy/2)*MM]], 0x1E2225); }
       anchors.push({pos:new THREE.Vector3((f.x+f.lx/2)*MM, hgt, (f.y+f.wy/2)*MM), no:'', name:f.name||f.kind, fixed:true, sel:s});
+    }
+    for (const rm of (APP==='floor' || APP==='review' ? (S.space.rooms || []) : [])){   // 실 바닥 색·이름 (2026-12-11)
+      const cc = parseInt(String(rm.c || '#2F6FD0').slice(1), 16), mm = new THREE.MeshBasicMaterial({color:cc, transparent:true, opacity:0.16, depthWrite:false, side:THREE.DoubleSide});
+      (rm.rects || []).forEach(r => plane(r[2]*MM, r[3]*MM, (r[0] + r[2]/2)*MM, 0.006, (r[1] + r[3]/2)*MM, mm));
+      const b = roomBig(rm); if (b) marks.push({pos:new THREE.Vector3((b[0] + b[2]/2)*MM, 0.05, (b[1] + b[3]/2)*MM), text:`${rm.name} · ${rm.area}m²`, cls:'v3tag room'});
     }
     // 축선
     const axs = S.space.axes || {};
@@ -5044,7 +5177,7 @@ async function saveFloor(quiet){
   if (!curFloor) return;
   if (curFloor.locked && !quiet) return roMsg();
   const now = new Date().toISOString();
-  const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, beam:Number(S.space.beam) || 0, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site, floorC:S.space.floorC || null, gridC:S.space.gridC || null, gridOp:S.space.gridOp != null ? S.space.gridOp : null, wallC:S.space.wallC || null, wallOp:S.space.wallOp != null ? S.space.wallOp : null, ceilC:S.space.ceilC || null, ceilOp:S.space.ceilOp != null ? S.space.ceilOp : null};
+  const sp = {...(curFloor.space || {}), L:S.space.L, W:S.space.W, H:S.space.H, beam:Number(S.space.beam) || 0, tile:S.space.tile || 0, pal:S.space.pal, site:S.space.site, floorC:S.space.floorC || null, gridC:S.space.gridC || null, gridOp:S.space.gridOp != null ? S.space.gridOp : null, wallC:S.space.wallC || null, wallOp:S.space.wallOp != null ? S.space.wallOp : null, ceilC:S.space.ceilC || null, ceilOp:S.space.ceilOp != null ? S.space.ceilOp : null, rooms:S.space.rooms || []};
   const body = {space:sp, fixed:S.fixed, axes:S.space.axes || {}, use:curFloor.use, status:curFloor.status, updated_by:USER || null, updated_at:now};
   { const {data:cur} = await sb.from('space_floor').select('updated_at,updated_by').eq('id', curFloor.id).single();   // 다른 사람이 먼저 저장했는지 (2026-12-05)
     if (cur && cur.updated_at && curFloor.updated_at && Date.parse(cur.updated_at) !== Date.parse(curFloor.updated_at) && !confirm(`${cur.updated_by || '다른 사용자'}님이 ${kst(cur.updated_at)}에 이 층을 먼저 저장했습니다.\n지금 내용으로 덮어쓸까요? (취소하면 저장하지 않습니다)`)) return; }
@@ -5536,7 +5669,7 @@ function bldDraw(fit){
         else if (o.sym==='tree') treeObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
         else if (o.sym==='porch') porchObjs(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
         else if (o.sym==='car' || o.sym==='truck') vehDraw(o).forEach(m => { m.position.x += ox*M; m.position.z += oy*M; g.add(m); });
-        else if (o.parts && o.parts.list && o.parts.list.length){ const eg = equipGroup({name:o.name, color:o.color || '#98A0AB', tower:false, opt:{parts:o.parts}}, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : (o.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o.x)*M, 0, (oy + o.y)*M); g.add(eg); }
+        else if (o.parts && o.parts.list && o.parts.list.length){ const eg = partsPlaced(o, {}); eg.position.x += ox*M; eg.position.z += oy*M; g.add(eg); }
         else if (o.kind!=='창문' && o.kind!=='문' && o.kind!=='셔터' && o.kind!=='통로') box(ox + o.x, oy + o.y, 0, o.lx, o.wy, Number(o.oh) > 0 ? Number(o.oh) : 2600, o.color ? hx(o.color) : 0x3A3D42, 0.95, 0x1E2023);
       }
       bldR.labels.push({p:new THREE.Vector3((ox + L/2)*M, 3, (oy + Wd/2)*M), t:f.bldg, id:f.id});
@@ -5553,7 +5686,7 @@ function bldDraw(fit){
         const oh = Number(o.oh) || 0;
         if (o.kind==='간판'){ signObjs(o, L, Wd).forEach(m => { m.position.x += ox*M; m.position.y += z1*M; m.position.z += oy*M; g.add(m); }); continue; }
         if (o.sym==='tree'){ treeObjs(o).forEach(m => { m.position.x += ox*M; m.position.y += z1*M; m.position.z += oy*M; g.add(m); }); continue; }
-        if (o.parts && o.parts.list && o.parts.list.length && !elWall(o.kind)){ const eg = equipGroup({name:o.name, color:o.color || '#98A0AB', tower:false, opt:{parts:o.parts}}, o.lx, o.wy, oh > 0 ? oh : (o.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o.x)*M, z1*M, (oy + o.y)*M); g.add(eg); continue; }
+        if (o.parts && o.parts.list && o.parts.list.length && !elWall(o.kind)){ const eg = partsPlaced(o, {}); eg.position.x += ox*M; eg.position.y += z1*M; eg.position.z += oy*M; g.add(eg); continue; }
         if (o.kind==='방' || o.kind==='벽'){   // 옥상 위 실(전기실 등): 불투명 + 평지붕 또는 경사지붕(rf)
           const hh = oh > 0 ? oh : Math.max(500, H - DT); box(ox + o.x, oy + o.y, z1, o.lx, o.wy, hh, o.color ? hx(o.color) : (o.kind==='벽' ? pm : 0xC9CDD3), 0.95, 0x565C64);
           if (o.kind==='방'){ box(ox + o.x - 50, oy + o.y - 50, z1 + hh, o.lx + 100, o.wy + 100, 120, 0x8B95A5, 1, 0x565C64);
@@ -5603,7 +5736,8 @@ function bldDraw(fit){
     }
     if (showIn) for (const o0 of (f.fixed || [])){
       const oh = Number(o0.oh) || 0;
-      if (o0.parts && o0.parts.list && o0.parts.list.length && !elWall(o0.kind)){ const eg = equipGroup({name:o0.name, color:o0.color || '#98A0AB', tower:false, opt:{parts:o0.parts}}, o0.lx, o0.wy, oh > 0 ? oh : (o0.parts.H || 1800), {cin:0, cout:0}); eg.position.set((ox + o0.x)*M, (zz + SLAB)*M, (oy + o0.y)*M); g.add(eg); continue; }   // 직접 그린 모양
+      if (o0.parts && o0.parts.list && o0.parts.list.length && !elWall(o0.kind)){ const eg = partsPlaced(o0, {}); eg.position.x += ox*M; eg.position.y += (zz + SLAB)*M; eg.position.z += oy*M; g.add(eg); continue; }   // 직접 그린 모양(돌린 방향 반영)
+      if (o0.sym==='stair'){ const sg = stairGroup(o0, H - SLAB); sg.position.x += ox*M; sg.position.y += (zz + SLAB)*M; sg.position.z += oy*M; g.add(sg); continue; }   // 계단 (2026-12-11)
       // 2026-12-05: 벽에 붙은 창·문·셔터는 외벽 바깥면에 그려 [외벽 진하기]를 올려도 창 색이 그대로 보이게
       const o = elWall(o0.kind) && o0.wall ? {...o0, x:o0.x + (o0.wall==='서' ? -o0.lx : o0.wall==='동' ? o0.lx : 0), y:o0.y + (o0.wall==='북' ? -o0.wy : o0.wall==='남' ? o0.wy : 0)} : o0;
       if (o.kind==='기둥') box(ox + o.x, oy + o.y, zz + SLAB, o.lx, o.wy, H - SLAB, o.color ? hx(o.color) : 0x6B7585, 1, null);
@@ -5926,6 +6060,7 @@ function shpBox(q){
   if (q.sp){ const [x, y, z] = q.sp, r = q.r; return [x - r, y - r, z - r, x + r, y + r, z + r]; }
   if (q.cy){ const [x, y, z] = q.cy, r = Math.max(q.r, q.r2 != null ? q.r2 : 0), h = q.h; return q.ax==='y' ? [x - r, y, z - r, x + r, y + h, z + r] : q.ax==='x' ? [x, y - r, z - r, x + h, y + r, z + r] : [x - r, y - r, z, x + r, y + r, z + h]; }
   if (q.p){ const as = q.p.map(p => p[0]), zs = q.p.map(p => p[1]), a0 = Math.min(...as), a1 = Math.max(...as), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    if (q.ax==='z') return [a0, z0, q.o, a1, z1, q.o + q.d];   // 윗면 단면(x,y) → 위로 (2026-12-11)
     return q.ax==='y' ? [a0, q.o, z0, a1, q.o + q.d, z1] : [q.o, a0, z0, q.o + q.d, a1, z1]; }
   return [0, 0, 0, 1, 1, 1];
 }
@@ -5941,6 +6076,7 @@ function shpSetBox(q, n){
     if (q.r2 != null){ const k = nR / oR; q.r = Math.round(q.r*k); q.r2 = Math.round(q.r2*k); } else q.r = Math.round(nR);
     q.cy = q.cy.map(v => Math.round(v)); return;
   }
+  if (q.p && q.ax==='z'){ const o = shpBox(q), kx = (x1 - x0) / Math.max(1, o[3] - o[0]), ky = (y1 - y0) / Math.max(1, o[4] - o[1]); q.p = q.p.map(([a, b]) => [Math.round(x0 + (a - o[0])*kx), Math.round(y0 + (b - o[1])*ky)]); q.o = z0; q.d = dz; return; }
   if (q.p){
     const o = shpBox(q), oa0 = q.ax==='y' ? o[0] : o[1], oa1 = q.ax==='y' ? o[3] : o[4], na0 = q.ax==='y' ? x0 : y0, na1 = q.ax==='y' ? x1 : y1;
     const ka = (na1 - na0) / Math.max(1, oa1 - oa0), kz = (z1 - z0) / Math.max(1, o[5] - o[2]);
@@ -5992,7 +6128,7 @@ function shpViewSvg(view){
   for (const {q, i, b} of order){
     const s = i===shp.sel || !!(shp.ms && shp.ms.has(i)), op = Math.max(0.15, Math.min(1, q.op || 1)), [u0, v0, u1, v1] = shpUV(view, b);
     const st = `fill="${esc(shpHex(q.c))}" fill-opacity="${op}" stroke="${s ? '#F2B705' : '#2A2E34'}" stroke-width="${sw*(s ? 3 : 0.8)}" data-sp="${i}" style="cursor:move"`;
-    const prof = q.p && ((q.ax==='y' && view.id==='front') || (q.ax==='x' && view.id==='side'));
+    const prof = q.p && ((q.ax==='y' && view.id==='front') || (q.ax==='x' && view.id==='side') || (q.ax==='z' && view.id==='top'));
     const circ = q.cy && ((q.ax==='z' && view.id==='top') || (q.ax==='y' && view.id==='front') || (q.ax==='x' && view.id==='side'));
     const rbv = rbHas(q) && ((q.rax==='x' && view.id==='side') || (q.rax!=='x' && view.id==='front')), coneAx = q.cy && q.r2 != null && !circ ? (view.v===(q.ax || 'z') ? 'v' : view.u===(q.ax || 'z') ? 'u' : null) : null;
     if (prof){ const pts = q.p.map(([a, z]) => { const uu = view.mir ? U - a : a; return `${uu},${-z}`; }).join(' '); g.push(`<polygon points="${pts}" ${st}/>`); }
