@@ -4664,6 +4664,17 @@ window.V3 = (function(){
     }
     // 고정요소
     yardPorchRefs().forEach(f => porchObjs(f, false).forEach(m => world.add(m)));   // 마당의 입구 현관(참고)
+    if (curFloor && (APP==='floor' || APP==='review')) FLOORS.filter(q => annexOf(curFloor.id, q)).forEach(q => {   // 2026-12-11 부속 동(사무동 현관 등) 참고 표시 — 고칠 때는 그 동을 열어서
+      const b = q.space, dx = (Number(b.ox) || 0) - (Number(S.space.ox) || 0), dy = (Number(b.oy) || 0) - (Number(S.space.oy) || 0), bh = (b.H || 2900)*MM;
+      const gm = new THREE.Mesh(new THREE.BoxGeometry((b.L || 0)*MM, bh, (b.W || 0)*MM), new THREE.MeshLambertMaterial({color:0xDCE8F5, transparent:true, opacity:0.28, depthWrite:false}));
+      gm.position.set((dx + (b.L || 0)/2)*MM, bh/2, (dy + (b.W || 0)/2)*MM); world.add(gm);
+      const ge = new THREE.LineSegments(new THREE.EdgesGeometry(gm.geometry), new THREE.LineBasicMaterial({color:0x5B6B82})); ge.position.copy(gm.position); world.add(ge);
+      const rg = Number(roofOf(b).ridge) || 0; if (rg > 0){ const shp = new THREE.Shape(); shp.moveTo(0, 0); shp.lineTo((b.W || 0)*MM, 0); shp.lineTo((b.W || 0)*MM/2, rg*MM); shp.lineTo(0, 0);
+        const rgG = new THREE.ExtrudeGeometry(shp, {depth:(b.L || 0)*MM, bevelEnabled:false}), rm = new THREE.Mesh(rgG, new THREE.MeshLambertMaterial({color:hx(roofOf(b).color), transparent:true, opacity:0.5}));
+        rm.rotation.y = Math.PI/2; rm.position.set(dx*MM, bh, (dy + (b.W || 0))*MM); world.add(rm); }
+      (q.fixed || []).forEach(o => { if (hasParts(o)){ const eg = partsPlaced(o, {}); eg.position.x += dx*MM; eg.position.z += dy*MM; world.add(eg); } });
+      marks.push({pos:new THREE.Vector3((dx + (b.L || 0)/2)*MM, bh + 0.2, (dy + (b.W || 0)/2)*MM), text:`${q.bldg} (${tr('참고')})`, cls:'v3tag room'});
+    });
     for (const f of S.fixed){
       if (vHidden(f, HV)) continue;   // VIEW에서 고른 종류 숨김
       if (f.kind==='다리') continue;
@@ -5452,7 +5463,11 @@ $('modalBox').addEventListener('click', async e => {
 
 /* 건물 전체 보기: 동별 위치(space.ox·oy)와 층 높이를 쌓아 3D로 */
 let bldR = null, bldHide = new Set(), bldSolo = null, bldSoloSet = null;   // bldSolo: 이 층만 보기(2026-12-06)
-const bldHidden = f => bldSolo ? (bldSoloSet ? !bldSoloSet.has(f.id) : f.id!==bldSolo) : bldHide.has(f.id);   // bldSoloSet: 5S 화면이 한 층에 딸린 계단실·복도까지 함께 그릴 때
+const bldHidden = f => bldSolo ? (bldSoloSet ? !bldSoloSet.has(f.id) : (f.id!==bldSolo && !annexOf(bldSolo, f))) : bldHide.has(f.id);
+// 2026-12-11: 부속 동(예: 사무동 현관) — space.zref가 그 동이고 같은 층이며 테두리가 600mm 안에 붙어 있으면 그 층에 딸린 것으로 봄
+function annexOf(mainId, f){ const m = FLOORS.find(q => q.id===mainId); if (!m || !f || !f.space || !m.space || f.space.zref!==m.bldg || f.floor!==m.floor || f.id===m.id) return false;
+  const a = m.space, b = f.space, ax = Number(a.ox) || 0, ay = Number(a.oy) || 0, bx = Number(b.ox) || 0, by = Number(b.oy) || 0, E = 600;
+  return bx + (b.L || 0) >= ax - E && bx <= ax + (a.L || 0) + E && by + (b.W || 0) >= ay - E && by <= ay + (a.W || 0) + E; }   // bldSoloSet: 5S 화면이 한 층에 딸린 계단실·복도까지 함께 그릴 때
 // 동별 색 구분 없이 같은 색 (2026-12-02 상무님 요청)
 const BCOL = ['#2C6BB0', '#2E8B57', '#7C5AA6', '#B5832B', '#B3261E', '#3A8F8F'];
 function bldInit(){
