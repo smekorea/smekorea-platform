@@ -3214,6 +3214,7 @@ function finishDrag(d){
   delete o.fromTray;
 }
 svg.addEventListener('pointerdown', e => {
+  lastPlanPt = pt(e);   // 선택한 벽에 문·창 붙일 때 기준점
   if (roomEd && APP==='floor'){   // 실 지정·수정 (2026-12-11)
     const q = pt(e); e.preventDefault(); e.stopPropagation();
     if (roomArmed==='pick'){ roomPick(q.x, q.y); return; }
@@ -3224,13 +3225,8 @@ svg.addEventListener('pointerdown', e => {
   }
   { const gr = e.target.closest('[data-room]'); if (gr && APP==='floor' && !elArmed){ e.preventDefault(); roomEdit(gr.dataset.room); return; } }
   if (elArmed && APP==='floor'){   // 즐겨찾기 줄에서 고른 요소 붙이기
-    const q = pt(e), p = elArmed.p, {L, W} = S.space; elArmed = null; document.body.classList.remove('el-armed');
-    let o;
-    if (elWall(p.kind)){
-      const d = {북:Math.abs(q.y), 남:Math.abs(W - q.y), 서:Math.abs(q.x), 동:Math.abs(L - q.x)}, wl = Object.keys(d).sort((a, b) => d[a] - d[b])[0], len = Math.max(100, Number(p.L) || 1000);
-      o = elMake(p, wl, Math.round(((wl==='북' || wl==='남') ? q.x : q.y) - len/2));
-    } else o = elMake(p, null, 0, q);
-    pushHist(); S.fixed.push(o); wallSnap(o); sel = {kind:'f', id:o.id}; renderAll(); renderDetail(); elAfterPut(o, p); e.preventDefault(); return;
+    const q = pt(e), p = elArmed.p; elArmed = null; document.body.classList.remove('el-armed');
+    const o = elPlaceAt(p, q); elAfterPut(o, p); e.preventDefault(); return;
   }
   if (APP==='review'){   // 길이 측정 (2026-12-06)
     if (MEAS.on){ measClick(pt(e), e, Math.max(150, 9 / geo.k)); e.preventDefault(); return; }
@@ -3574,8 +3570,8 @@ function elForm(){
   if (wk && !elRepl) h += `<label class="f">붙일 벽<select id="elWall">${['북','남','서','동'].map(x => `<option value="${x}"${x===elWallSel?' selected':''}>${dirTxt(x)} (평면 ${x==='북'?'위':x==='남'?'아래':x==='서'?'왼쪽':'오른쪽'})</option>`).join('')}</select></label>
     <label class="f">벽 끝(●)에서 거리 (mm)<input id="elPos" type="number" value="${elPosVal}"></label>
     <div style="grid-column:1/-1" id="elFig">${elWallFig()}</div>`;
-  h += `</div>${wk ? '' : '<p class="note" style="margin-top:4px">도면 가운데에 놓입니다. 끌어서 옮기세요.</p>'}
-    <div class="btns" style="margin-top:8px"><button class="btn pri" data-elact="put" data-perm="v">${elRepl ? '이 요소에 적용' : '도면에 배치'}</button><button class="btn" data-elact="save" data-perm="c">내 템플릿으로 저장</button>${elTpl && elTpl.id!=null && !String(elTpl.id).startsWith('d') ? '<button class="btn" data-elact="del" data-perm="d">템플릿 삭제</button>' : ''}</div>`;
+  h += `</div><p class="note" style="margin-top:4px">${esc(tr(elSelWall() && wk ? '선택한 안쪽 벽 위, 마지막으로 누른 지점에 놓입니다.' : wk ? '도면에서 누른 곳과 가장 가까운 벽(바깥벽·안쪽 벽)에 붙습니다.' : '도면에서 누른 곳에 놓입니다.'))}</p>
+    <div class="btns" style="margin-top:8px">${elRepl ? `<button class="btn pri" data-elact="put" data-perm="v">이 요소에 적용</button>` : `<button class="btn pri" data-elact="arm" data-perm="v" title="창이 닫히고, 도면에서 누른 곳에 놓입니다 (문·창은 가까운 벽에 붙음)">${esc(tr(elSelWall() && wk ? '선택한 벽에 배치' : '도면에서 놓을 곳 누르기'))}</button>${wk ? `<button class="btn" data-elact="put" data-perm="v">${esc(tr('입력한 벽·거리에 배치'))}</button>` : ''}`}<button class="btn" data-elact="save" data-perm="c">내 템플릿으로 저장</button>${elTpl && elTpl.id!=null && !String(elTpl.id).startsWith('d') ? '<button class="btn" data-elact="del" data-perm="d">템플릿 삭제</button>' : ''}</div>`;
   return h;
 }
 function elRender(){
@@ -3593,6 +3589,38 @@ async function elOpen(repl){
   elRender();
 }
 const elPrev = () => { const b = $('elPrev'); if (b && elCur) b.innerHTML = elSvg(elCur, true); };
+// 고른 위치에 놓기 (2026-12-11): 누른 곳 기준. 문·창·셔터는 가장 가까운 벽(바깥벽 4면 + 안쪽 벽 '벽')에 붙고 그 벽 방향을 따름
+let lastPlanPt = null;
+const elSelWall = () => { if (!sel || sel.kind!=='f') return null; const f = S.fixed.find(q => q.id===sel.id); return f && f.kind==='벽' && !f.wall ? f : null; };
+function nearWall(q, only){
+  const {L, W} = S.space, c = [];
+  if (!only) [['북', Math.abs(q.y)], ['남', Math.abs(W - q.y)], ['서', Math.abs(q.x)], ['동', Math.abs(L - q.x)]].forEach(([wl, d]) => c.push({d, wl}));
+  for (const w of (only ? [only] : S.fixed.filter(f => f.kind==='벽' && !f.wall))){
+    const dx = Math.max(w.x - q.x, 0, q.x - (w.x + w.lx)), dy = Math.max(w.y - q.y, 0, q.y - (w.y + w.wy)); c.push({d:Math.hypot(dx, dy), w}); }
+  return c.sort((a, b) => a.d - b.d)[0] || null;
+}
+function elPlaceAt(p, q, only){   // p: 요소 값(tpl·tplId 포함), q: 평면 좌표 → 놓은 요소
+  const {L, W} = S.space; let o;
+  if (elWall(p.kind)){
+    const nw = nearWall(q, only), len = Math.max(100, Number(p.L) || 1000);
+    if (nw && nw.w){ const w = nw.w, hz = w.lx >= w.wy;
+      o = elMake(p, '북', 0); delete o.wall;
+      if (hz){ o.lx = Math.min(len, w.lx); o.wy = w.wy; o.x = Math.round(Math.max(w.x, Math.min(w.x + w.lx - o.lx, q.x - o.lx/2))); o.y = w.y; o.od = q.y < w.y + w.wy/2 ? 'u' : 'd'; }
+      else { o.lx = w.lx; o.wy = Math.min(len, w.wy); o.x = w.x; o.y = Math.round(Math.max(w.y, Math.min(w.y + w.wy - o.wy, q.y - o.wy/2))); o.od = q.x < w.x + w.lx/2 ? 'l' : 'r'; }
+    } else { const wl = nw ? nw.wl : '남'; o = elMake(p, wl, Math.round(((wl==='북' || wl==='남') ? q.x : q.y) - len/2)); }
+  } else { o = elMake(p, null, 0, q); o.x = Math.round(Math.max(0, Math.min(L - o.lx, o.x))); o.y = Math.round(Math.max(0, Math.min(W - o.wy, o.y))); }
+  pushHist(); S.fixed.push(o); wallSnap(o); sel = {kind:'f', id:o.id}; renderAll(); renderDetail(); return o;
+}
+function elArmPut(){   // [도면에서 놓을 곳 누르기] / [선택한 벽에 배치]
+  const p = {...elCur, tpl:elTpl ? elTpl.name : '', tplId:elTpl ? elTpl.id : null}, sw = elSelWall();
+  closeModal();
+  if (sw && elWall(p.kind)){   // 안쪽 벽을 먼저 선택 → 그 벽 위 마지막으로 누른 지점(벽에서 멀면 벽 가운데)
+    const q = lastPlanPt && nearWall(lastPlanPt, sw).d < 1500 ? lastPlanPt : {x:sw.x + sw.lx/2, y:sw.y + sw.wy/2};
+    const o = elPlaceAt(p, q, sw); elAfterPut(o, {...p}); return;
+  }
+  const pb = document.querySelector('#tabs [data-tab="plan"]'); if (pb && !pb.classList.contains('on')) pb.click();
+  elArmed = {key:'put', p}; document.body.classList.add('el-armed'); renderElBar(); flash(tr('도면에서 놓을 곳을 누르세요 (Esc 취소)'));
+}
 function elPut(){
   const p = elCur;
   if (elRepl){   // 선택 창 [모양 바꾸기] → 놓인 요소에 적용(위치·벽은 그대로)
@@ -3634,7 +3662,7 @@ $('modalBox').addEventListener('click', e => {
   const t = e.target.closest('[data-elt]'); if (t){ const r = ELS.find(q => String(q.id)===t.dataset.elt); if (r){ elPick(r); $('elEdit').innerHTML = elForm(); $('elCards').innerHTML = elCards(); if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('modalBox')); } return; }
   const a = e.target.dataset.elact; if (!a || !elCur) return;
   if (a==='ws'){ elCur.ws = {n:2, op:'slide', glass:true, dir:'h'}; delete elCur.type; $('elEdit').innerHTML = elForm(); return; }
-  if (a==='put') elPut(); if (a==='save') elSave(); if (a==='del') elDel();
+  if (a==='put') elPut(); if (a==='arm') elArmPut(); if (a==='save') elSave(); if (a==='del') elDel();
 });
 $('elBar').addEventListener('click', e => {
   const c = e.target.closest('[data-elarm]'); if (!c) return;
