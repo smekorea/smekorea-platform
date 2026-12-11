@@ -1266,7 +1266,7 @@ function downloadEmpExcel() {
 //   조직 이력 조회·입력은 org_chart.html 「조직 이력」 탭으로 일원화(관리자설정 조직 이력 탭 삭제)
 //   여기에는 이력 자동 기록 + 법인 대표메일 + 부서 마스터 + 인원수 표시
 // ════════════════════════════════════════════════════
-let _ohcData = [], _ohcEditId = null, _ohcSortKey = 'entity', _ohcSortAsc = true;
+let _ohcData = [], _ohcEditId = null, _ohcSortKey = 'entity', _ohcSortAsc = true, _ohcSortRaw = true;
 const _ohEsc = v => String(v==null?'':v).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function _empNameById(id){
@@ -1398,7 +1398,7 @@ async function saveRepEmails(){
 }
 
 // ── 부서 마스터 (org_dept) — 전 법인 / 직원 등록 부서 목록의 기준 ──
-let _odData = [], _odEditId = null, _odSortKey = 'entity', _odSortAsc = true, _odFromEmp = false, _empDeptPrev = '';
+let _odData = [], _odEditId = null, _odSortKey = 'entity', _odSortAsc = true, _odSortRaw = true, _odFromEmp = false, _empDeptPrev = '';
 const OD_ENT_ORDER = {KOREA:0, SMECN:1, SMETH:2, GSMEIN:3};
 const _odSorted = list => [...list].sort((a,b)=>(OD_ENT_ORDER[a.entity]??9)-(OD_ENT_ORDER[b.entity]??9) || (a.sort_no??99)-(b.sort_no??99) || String(a.dept).localeCompare(String(b.dept),'ko'));
 async function loadOrgDept(){
@@ -1408,11 +1408,17 @@ async function loadOrgDept(){
   _odData = data || [];
   renderOrgDept(); fillEmpDeptFilter();
 }
-function sortOrgDept(k){ if(_odSortKey===k) _odSortAsc=!_odSortAsc; else { _odSortKey=k; _odSortAsc=true; } renderOrgDept(); }
+function sortOrgDept(k){   // 3단계: 오름(1회)→내림(2회)→원래대로(3회)
+  if(_odSortRaw||_odSortKey!==k){ _odSortKey=k; _odSortAsc=true; _odSortRaw=false; }
+  else if(_odSortAsc){ _odSortAsc=false; }
+  else { _odSortRaw=true; _odSortKey='entity'; _odSortAsc=true; }
+  renderOrgDept();
+}
 function _deptEmpCnt(entity, dept){ return _empData.filter(e=>e.active!==false && e.entity===entity && e.dept===dept).length; }
 function renderOrgDept(){
   const k = _odSortKey, dir = _odSortAsc ? 1 : -1;
   const rows = _odData.map(r=>({...r, emp_cnt:_deptEmpCnt(r.entity, r.dept)})).sort((a,b)=>{
+    if(_odSortRaw) return (OD_ENT_ORDER[a.entity]??9)-(OD_ENT_ORDER[b.entity]??9) || (a.sort_no??99)-(b.sort_no??99) || String(a.dept).localeCompare(String(b.dept),'ko');
     let v;
     if(k==='entity') v = (OD_ENT_ORDER[a.entity]??9)-(OD_ENT_ORDER[b.entity]??9);
     else if(k==='sort_no' || k==='emp_cnt') v = (a[k]??99)-(b[k]??99);
@@ -1420,7 +1426,7 @@ function renderOrgDept(){
     return v*dir || (OD_ENT_ORDER[a.entity]??9)-(OD_ENT_ORDER[b.entity]??9) || (a.sort_no??99)-(b.sort_no??99);
   });
   document.querySelectorAll('[id^="odsi-"]').forEach(el=>el.textContent='');
-  const si = document.getElementById('odsi-'+k); if(si) si.textContent = _odSortAsc ? '↑' : '↓';
+  if(!_odSortRaw){ const si = document.getElementById('odsi-'+k); if(si) si.textContent = _odSortAsc ? '↑' : '↓'; }
   const tb = document.getElementById('od-tbody');
   if(!rows.length){ tb.innerHTML = '<tr><td colspan="8"><div class="empty-state">등록된 부서가 없습니다.</div></td></tr>'; return; }
   tb.innerHTML = rows.map(r=>`<tr>
@@ -1526,16 +1532,18 @@ async function loadOrgHc(){
   _ohcData = data || [];
   renderOrgHc();
 }
-function sortOrgHc(k){
-  if(_ohcSortKey===k) _ohcSortAsc=!_ohcSortAsc; else { _ohcSortKey=k; _ohcSortAsc=true; }
+function sortOrgHc(k){   // 3단계: 오름(1회)→내림(2회)→원래대로(3회)
+  if(_ohcSortRaw||_ohcSortKey!==k){ _ohcSortKey=k; _ohcSortAsc=true; _ohcSortRaw=false; }
+  else if(_ohcSortAsc){ _ohcSortAsc=false; }
+  else { _ohcSortRaw=true; _ohcSortKey='entity'; _ohcSortAsc=true; }
   renderOrgHc();
 }
 function renderOrgHc(){
   const k = _ohcSortKey, dir = _ohcSortAsc ? 1 : -1;
   const num = k==='cnt' || k==='sort_no';
-  const rows = [..._ohcData].sort((a,b)=> (num ? ((a[k]||0)-(b[k]||0)) : String(a[k]??'').localeCompare(String(b[k]??''),'ko')) * dir || ((a.sort_no||0)-(b.sort_no||0)));
+  const rows = [..._ohcData].sort((a,b)=> (_ohcSortRaw?0:(num ? ((a[k]||0)-(b[k]||0)) : String(a[k]??'').localeCompare(String(b[k]??''),'ko')) * dir) || ((a.sort_no||0)-(b.sort_no||0)));
   document.querySelectorAll('[id^="ohcsi-"]').forEach(el=>el.textContent='');
-  const si = document.getElementById('ohcsi-'+k); if(si) si.textContent = _ohcSortAsc ? '↑' : '↓';
+  if(!_ohcSortRaw){ const si = document.getElementById('ohcsi-'+k); if(si) si.textContent = _ohcSortAsc ? '↑' : '↓'; }
   const tb = document.getElementById('ohc-tbody');
   if(!rows.length){ tb.innerHTML = '<tr><td colspan="7"><div class="empty-state">등록된 항목이 없습니다.</div></td></tr>'; return; }
   tb.innerHTML = rows.map(r=>`<tr>

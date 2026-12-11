@@ -649,7 +649,7 @@ const EMP_COLS = 'id,emp_no,entity,name,name_local,rank,dept,title,reports_to,so
 let EMPS = [], HC = [], HIST = [], DEPTS = [], ENTS = [];
 let byId = {}, kids = {};
 let model = null;                       // 화면·엑셀 공용 구조
-let hSortKey = 'eff_date', hSortAsc = false;
+let hSortKey = 'eff_date', hSortAsc = false, hSortRaw = true;
 
 const esc = v => String(v==null?'':v).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const entLabel = e => ENT[e] ? `${ENT[e].code}` : (e||'');
@@ -935,7 +935,7 @@ function contactRows(){
     .map((e,i)=>({ seq:i, ent:entLabel(e.entity), title: e.title==='팀장' ? `${e.dept||''} 팀장` : e.title,
       name:dispName(e), phone:e.phone||'', rep:rep(e.entity, e.dept) }));
 }
-function sortCt(k){ if(ctSortKey===k) ctSortAsc=!ctSortAsc; else { ctSortKey=k; ctSortAsc=true; } renderContacts(); }
+function sortCt(k){ if(ctSortKey!==k){ ctSortKey=k; ctSortAsc=true; } else if(ctSortAsc){ ctSortAsc=false; } else { ctSortKey=null; } renderContacts(); }   // 3단계: 오름→내림→원래대로
 function renderContacts(){
   let rows = contactRows();
   if(ctSortKey){ const d=ctSortAsc?1:-1; rows.sort((a,b)=>String(a[ctSortKey]).localeCompare(String(b[ctSortKey]),'ko')*d || a.seq-b.seq); }
@@ -968,14 +968,19 @@ function fillHistFilters(){
   ks.innerHTML = '<option value="">전체 구분</option>' + kinds.map(k=>`<option value="${esc(k)}">${esc(k)}</option>`).join('');
   es.value = ev; ks.value = kv;
 }
-function sortHist(k){ if(hSortKey===k) hSortAsc=!hSortAsc; else { hSortKey=k; hSortAsc=true; } renderHist(); }
+function sortHist(k){   // 3단계: 내림→오름→원래대로(eff_date 내림)
+  if(hSortRaw||hSortKey!==k){ hSortKey=k; hSortAsc=true; hSortRaw=false; }
+  else if(hSortAsc){ hSortAsc=false; }
+  else { hSortRaw=true; hSortKey='eff_date'; hSortAsc=false; }
+  renderHist();
+}
 function renderHist(){
   const fe=document.getElementById('hf-entity').value, fk=document.getElementById('hf-kind').value,
         fs=document.getElementById('hf-status').value, q=document.getElementById('hf-q').value.trim().toLowerCase();
   const rows = histSorted(HIST.filter(r=>(!fe||r.entity===fe)&&(!fk||r.kind===fk)&&(!fs||r.status===fs)&&
     (!q||[r.emp_name,r.content,r.dept,r.from_value,r.to_value].join(' ').toLowerCase().includes(q))), hSortKey, hSortAsc);
   document.querySelectorAll('[id^="hsi-"]').forEach(el=>el.textContent='');
-  const si=document.getElementById('hsi-'+hSortKey); if(si) si.textContent = hSortAsc?'↑':'↓';
+  if(!hSortRaw){ const si=document.getElementById('hsi-'+hSortKey); if(si) si.textContent = hSortAsc?'↑':'↓'; }
   document.getElementById('hcnt').textContent = `${rows.length}건`;
   document.getElementById('hist-body').innerHTML = rows.length ? rows.map(r=>`<tr>
     <td>${r.eff_date?esc(r.eff_date):'<span style="color:var(--amber);font-weight:700;">미정</span>'}</td>
@@ -1586,7 +1591,13 @@ function dtTbl(id, cols, rows, opt={}){
     : `<tr><td colspan="${cols.length}" class="c" style="color:var(--muted);padding:14px;">${opt.empty||'등록된 내용이 없습니다'}</td></tr>`;
   return `<div class="tbl-wrap dt-wrap"><table id="${id}"><thead><tr>${head}</tr></thead><tbody>${body}${opt.foot||''}</tbody></table></div>`;
 }
-function dtSort(id,k){ const s=DT_SORT[id]||{}; DT_SORT[id] = s.k===k ? {k,asc:!s.asc} : {k,asc:true}; renderDuty(); }
+function dtSort(id,k){   // 3단계: 오름→내림→원래대로
+  const s=DT_SORT[id]||{};
+  if(s.k!==k) DT_SORT[id]={k,asc:true};
+  else if(s.asc) DT_SORT[id]={k,asc:false};
+  else delete DT_SORT[id];
+  renderDuty();
+}
 // UTC 저장값 → 한국시간 표시
 function kstTime(v){ if(!v) return ''; const d=new Date(v); if(isNaN(d)) return String(v); const k=new Date(d.getTime()+9*3600*1000); return k.toISOString().slice(0,16).replace('T',' '); }
 const cycIdx = c => { const i=DUTY_CYCLES.indexOf(c); return i<0?9:i; };
