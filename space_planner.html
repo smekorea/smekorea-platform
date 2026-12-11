@@ -218,6 +218,10 @@ body.drawfs{overflow:hidden}
 .v3msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--text-sub);font-size:13px;text-align:center;padding:16px}
 .fig{position:relative;width:100%;background:var(--bg-sub);border:1px solid var(--line-lt);touch-action:none;user-select:none;overflow:auto;max-height:clamp(560px,calc(100vh - 250px),860px)}
 #pane-plan{position:relative}
+html.sp-ro [data-perm="c"],html.sp-ro [data-perm="u"],html.sp-ro [data-perm="d"],html.sp-ro [data-perm="f"],
+html.sp-ro #bNew,html.sp-ro #bAdd,html.sp-ro #bRoom,html.sp-ro #bUndo,html.sp-ro #bRedo,html.sp-ro #bRot,html.sp-ro #bUnplace,html.sp-ro #bPin,html.sp-ro #bFill,html.sp-ro #bFillSel,html.sp-ro #bAuto,html.sp-ro #bTrayAll,
+html.sp-ro #bArea,html.sp-ro #bBlock,html.sp-ro #bAddRow,html.sp-ro #bEqAdd,html.sp-ro #bRkAdd,html.sp-ro #bElaAdd,html.sp-ro #bPaste,html.sp-ro #bXlsUp,html.sp-ro #bAisleAuto,html.sp-ro #bAisleClr,html.sp-ro #bldPosSave,html.sp-ro #elBar{display:none!important}
+.sp-ro-ban{display:none}html.sp-ro .sp-ro-ban{display:block;background:#FFF4D6;border:1px solid #E0B44A;color:#7A5200;font-size:12px;font-weight:700;padding:5px 10px;margin:6px 0}
 .roomEd{position:absolute;top:6px;left:8px;z-index:5;width:240px;background:#fff;border:1.5px solid #C27A12;padding:8px 10px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
 .roomEd .re-h{font-weight:800;color:#8A5A0A;margin-bottom:4px}
 .roomEd .re-step{margin-top:6px;color:#8B939E;font-weight:700}.roomEd .re-step.on{color:#111827}
@@ -583,6 +587,7 @@ body.s5only #appTabs{display:none!important}
     <button class="btn" data-app="container" data-perm="v">컨테이너 적재</button>
     <button class="btn" data-app="base" data-perm="v">기준정보</button>
   </div>
+  <div class="sp-ro-ban">보기 전용 — 이 화면의 수정·저장은 사장님·상무님만 할 수 있습니다</div>
   <div class="basetabs" id="baseTabs">
     <span class="bt-lbl">기준정보 ›</span>
     <button class="btn on" data-base="floor" data-perm="v">건물 기준</button>
@@ -1003,6 +1008,15 @@ const SB_URL = 'https://muxuhrbsbrstmrrvlupw.supabase.co';
 const SB_KEY = 'sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb';
 const sb = supabase.createClient(SB_URL, SB_KEY);
 const USER = localStorage.getItem('sme_user') || '';
+/* 보기 전용 (2026-12-11 상무님 결정): 스페이스 플래너는 개인 계정의 수정(u) 권한이 있는 사람만 고침 — 지금은 사장님·상무님.
+   공통 비밀번호 로그인은 보기만. 5S 관리(?app=s5)는 별도 권한(s5)이라 해당 없음. 저장·삭제는 DB 호출 단계에서 한 번 더 막음 */
+const SP_EDIT = (() => { if (/[?&]app=s5\b/.test(location.search)) return true; const A = window.SMERP_AUTH; if (!A) return true; return !!A.personal && A.can('u', 'spaceplan'); })();
+if (!SP_EDIT){
+  const roErr = () => { const res = {data:null, error:{message:'보기 전용 권한입니다 (수정은 사장님·상무님만)'}}, pr = new Proxy(function(){}, {get:(o, k) => k==='then' ? (a, b) => Promise.resolve(res).then(a, b) : () => pr, apply:() => pr}); return pr; };
+  const from0 = sb.from.bind(sb);
+  sb.from = tb => { const q = from0(tb); ['insert', 'update', 'upsert', 'delete'].forEach(m => { q[m] = () => roErr(); }); return q; };
+  document.documentElement.classList.add('sp-ro');
+}
 const COL_VER = 'v1';
 
 function openNewWindow(){
@@ -1454,7 +1468,7 @@ function roomFill(sx, sy){
 }
 function roomSetArm(m){ roomArmed = m; document.body.classList.toggle('el-armed', !!m); $('bRoom').classList.toggle('pri', !!m || !!roomEd); }
 function roomStart(){   // [실 지정]
-  if (curFloor && curFloor.locked) return roMsg();
+  if (!SP_EDIT || (curFloor && curFloor.locked)) return roMsg();
   if (tab!=='plan'){ const b = [...document.querySelectorAll('button')].find(q => (window.SMERP_I18N && SMERP_I18N.orig ? SMERP_I18N.orig(q) : q.textContent).trim()==='평면'); if (b) b.click(); }
   roomEd = {id:null, name:'', pts:null}; roomSetArm('pick'); roomBox(); flash(tr('실 안쪽 바닥을 누르세요 (Esc 취소)'));
 }
@@ -2157,8 +2171,8 @@ const REALDIR = {'북':'동', '남':'서', '서':'북', '동':'남'};
 const dirTxt = w => tr(REALDIR[w] || w);
 function guessWall(f){ const {L, W} = S.space; if (f.y <= 1) return '북'; if (f.y + f.wy >= W - 1) return '남'; if (f.x <= 1) return '서'; if (f.x + f.lx >= L - 1) return '동'; return ''; }
 // 수정 금지: 배치 검토에서는 건물 기준에서 온 요소, 건물 기준에서는 잠긴 층
-const isRO = f => !!f && (APP==='review' ? !!(S.space.baseId && !f.local) : APP==='floor' ? !!(curFloor && curFloor.locked) : false);
-const roMsg = () => flash(APP==='review' ? '건물 기준에서 온 요소입니다 — [건물 기준] 탭에서 고치세요' : '잠긴 층입니다 — [잠금]을 풀고 고치세요');
+const isRO = f => !!f && (!SP_EDIT || APP==='review' ? !!(S.space.baseId && !f.local) : APP==='floor' ? !!(curFloor && curFloor.locked) : false);
+const roMsg = () => flash(!SP_EDIT ? tr('보기 전용 권한입니다 — 수정은 사장님·상무님만 할 수 있습니다') : APP==='review' ? '건물 기준에서 온 요소입니다 — [건물 기준] 탭에서 고치세요' : '잠긴 층입니다 — [잠금]을 풀고 고치세요');
 // ---------- 방 = 파티션(2026-12-03): 위가 뚫린 판넬 벽 + 개방형 출입구 ----------
 // f.roof 천장 있음(예전처럼 상자) / f.pt 판넬 두께(기본 50) / f.oh 벽 높이(0=천장까지) / f.ents=[{side:'북'|'남'|'서'|'동'(내부 좌표), pos:면 시작 끝에서 거리, w:폭, clr:앞 비움}]
 const isPartition = f => f && f.kind==='방' && !f.roof;
@@ -3582,7 +3596,7 @@ function elRender(){
   $('modalBox').classList.add('elw'); $('modalBox').style.transform = tf;
 }
 async function elOpen(repl){
-  if (curFloor && curFloor.locked) return roMsg();
+  if (!SP_EDIT || (curFloor && curFloor.locked)) return roMsg();
   elRepl = repl || null; await loadEls();
   if (repl){ const f = S.fixed.find(q => q.id===repl); if (f){ elCat = f.kind==='창문' ? '창문' : f.kind==='셔터' ? '셔터·대형문' : '문'; const t = elList()[0]; if (t) elPick(t); } }
   else if (!elCur){ const f = elList()[0]; if (f) elPick(f); }
