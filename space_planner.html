@@ -1374,6 +1374,14 @@ function elSvg(p, big){
   s += elSym(p.sym, 0, 0, L, D, sw);
   return s + '</svg>';
 }
+// 평면 차량 앞쪽 ▲ (2026-12-11): 가로면 오른쪽(flip=왼쪽), 세로면 아래(flip=위)
+function vehFront(f){
+  if (f.sym!=='car' && f.sym!=='truck') return '';
+  const along = f.lx >= f.wy, d = Math.min(f.lx, f.wy)*0.32, cx = f.x + f.lx/2, cy = f.y + f.wy/2, m = d*0.35;
+  const [tx, ty, ux, uy] = along ? (f.flip ? [f.x + m, cy, 1, 0] : [f.x + f.lx - m, cy, -1, 0]) : (f.flip ? [cx, f.y + m, 0, 1] : [cx, f.y + f.wy - m, 0, -1]);   // 꼭짓점(앞 끝) · 뒤쪽 방향
+  const bx = tx + ux*d, by = ty + uy*d, px = -uy*d*0.55, py = ux*d*0.55;
+  return `<polygon points="${tx},${ty} ${bx + px},${by + py} ${bx - px},${by - py}" fill="#1B3A6B" fill-opacity=".75" pointer-events="none"/>`;
+}
 // 평면 기호: 계단 = 디딤판 선 + 오름 화살표, 승강기 = X
 // 주차칸: 양 긴 변 + 안쪽 짧은 변(흰 선 120mm), 들어오는 쪽(긴 변 기준 시작 쪽)은 열림
 function parkStrips(o){ const t = 120;   // 2026-12-05: 상무님 마당 도면처럼 네 변 모두 흰 선
@@ -2415,7 +2423,7 @@ function renderPlan(){
     }
     if (f.sym==='tree'){ g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}" fill="${s ? '#F7D774' : '#4E9A3A'}" fill-opacity=".55" stroke="${s ? '#E0A800' : '#2F6B24'}" stroke-width="${fs(s ? 4 : 1.5)}"/><circle cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" r="${Math.min(f.lx, f.wy)*0.06}" fill="#6B4A2B"/>${label(f.x, f.y, f.lx, f.wy, f.name || '나무', fs, '#1E3A14')}</g>`); continue; }
     g.push(`<g data-f="${esc(f.id)}" style="cursor:move"><${f.sym==='round' ? `ellipse cx="${f.x + f.lx/2}" cy="${f.y + f.wy/2}" rx="${f.lx/2}" ry="${f.wy/2}"` : `rect x="${f.x}" y="${f.y}" width="${f.lx}" height="${f.wy}"`} fill="${s ? '#F7D774' : f.color || (f.kind==='벽' ? '#8B95A5' : f.kind==='고정물' ? '#D9B48F' : 'url(#hatch)')}" stroke="${s?'#E0A800':'#565C64'}" stroke-width="${fs(s?4:1.5)}"/>` + elSym(f.sym, f.x, f.y, f.lx, f.wy, fs(1)) + roomPlan(f, fs) +(f.pin ? `<circle cx="${f.x + fs(8)}" cy="${f.y + fs(8)}" r="${fs(6)}" fill="#1E2225" stroke="#fff" stroke-width="${fs(1.2)}"/>` : '')+
-      label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
+      vehFront(f) + label(f.x, f.y, f.lx, f.wy, [f.name||f.kind, `${fmt(f.lx)}×${fmt(f.wy)}`], fs, '#111') + `</g>`);
   }
   if (MODE()==='pallet'){
     const g = palletGrid();
@@ -2710,7 +2718,7 @@ function renderDetail(){
       ${f.kind==='문' || f.kind==='셔터' ? `<label class="f">앞 비움 (mm)<input data-fx="clr" type="number" value="${Math.round(f.clr || (f.kind==='셔터'?2000:1000))}"></label><label class="f">앞 비움(그림자) 색<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="zc" data-cpop='#detailBox [data-fx="zop"]' value="${esc(f.zc || '#F7E7A6')}" style="width:52px;height:28px;padding:0"><input type="hidden" data-fx="zop" value="${f.zop != null ? f.zop : 0.35}"><span class="note no-i18n">${Math.round((f.zop != null ? f.zop : 0.35)*100)}%</span><button class="btn sm" data-act="zcdef" data-perm="v">기본색</button></span></label>` : ''}</div>
       <label class="f" style="margin-top:6px">색상<span style="display:flex;gap:6px;align-items:center"><input type="color" data-fx="color" value="${esc(f.color || '#98A0AB')}" style="width:52px;height:28px;padding:0"><button class="btn sm" data-act="fcdef" data-perm="v">기본색</button></span></label>
       ${f.kind==='문' || f.kind==='셔터' ? '<p class="note" style="margin-top:6px">문·셔터 안쪽(앞 비움)은 비워 두는 구역으로 점검합니다. 평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>' : '<p class="note" style="margin-top:6px">평면에서 노란 손잡이를 끌면 크기가 바뀝니다.</p>'}
-      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="fdup" data-perm="v" title="Ctrl+D (Ctrl+C → Ctrl+V)">복사</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
+      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="pin" data-perm="v">${f.pin ? '고정 해제' : '고정'}</button><button class="btn sm" data-act="frot" data-perm="v" title="시계 방향 90°">회전 (R)</button><button class="btn sm" data-act="fdup" data-perm="v" title="Ctrl+D (Ctrl+C → Ctrl+V)">복사</button><button class="btn sm" data-act="fdel" data-perm="v">고정요소 삭제</button></div>`;
     return;
   }
   const i = selItem();
@@ -2762,7 +2770,7 @@ function renderDetail(){
 }
 $('detailBox').addEventListener('click', e => {
   const a = e.target.dataset.act;
-  if (a==='rot') rotateSel(); if (a==='out') unplaceSel(); if (a==='fdel') delFixed(); if (a==='pin') togglePin(); if (a==='fdup' || a==='pdup') dupSel();
+  if (a==='rot' || a==='frot') rotateSel(); if (a==='out') unplaceSel(); if (a==='fdel') delFixed(); if (a==='pin') togglePin(); if (a==='fdup' || a==='pdup') dupSel();
   if (a==='idel'){ const i = selItem(); if (i != null) deleteItem(i); }
   if (a==='toeq'){ const i = selItem(); if (i != null){ const it = S.items[i]; switchApp('equip'); eqEdit({name:it.name, model:it.spec || '', L:it.L, W:it.W, H:it.H, kg:it.kg, clear:500, shape:'상자', color:'#5B6B82', color2:'#E8E6DF'}); } }
   if (a==='cdef'){ const i = selItem(); if (i != null){ pushHist(); delete S.items[i].color; renderTable(); renderAll(); } }
@@ -3037,7 +3045,22 @@ function togglePin(){
   pushHist(); o.pin = !o.pin; flash(o.pin ? '고정했습니다 — 자동 배치를 다시 해도 이 위치를 유지합니다' : '고정을 풀었습니다'); renderAll();
 }
 const pinnedMsg = () => flash('고정된 짐입니다 — [고정 해제] 후 옮기세요');
+// 고정요소 회전 (2026-12-11): 가운데 기준 시계 방향 90°. 차량은 앞 방향 오른쪽→아래→왼쪽→위 (가로·세로 + flip)
+function rotateFixed(){
+  const f = S.fixed.find(q => q.id===sel.id); if (!f) return;
+  if (isRO(f)) return roMsg();
+  if (f.pin) return flash(tr('고정된 요소입니다 — 고정을 풀고 돌리세요'));
+  if (elWall(f.kind) || f.wall) return flash(tr('벽에 붙은 요소는 벽 방향을 따라가므로 돌리지 않습니다'));
+  const veh = f.sym==='car' || f.sym==='truck';
+  if (f.kind==='다리' || (!veh && hasParts(f))) return flash(tr('회전할 수 없는 요소입니다'));
+  pushHist();
+  const cx = f.x + f.lx/2, cy = f.y + f.wy/2;
+  if (veh && f.lx < f.wy){ if (f.flip) delete f.flip; else f.flip = true; }   // 세로 → 가로로 돌 때 앞뒤가 바뀜
+  [f.lx, f.wy] = [f.wy, f.lx]; f.x = Math.round(cx - f.lx/2); f.y = Math.round(cy - f.wy/2);
+  renderAll(); renderDetail();
+}
 function rotateSel(){
+  if (sel && sel.kind==='f' && multi.size <= 1) return rotateFixed();
   const gs = grpPieces(); if (!gs.length) return flash('회전할 짐을 먼저 선택하세요');
   if (gs.some(q => q.pin)) return pinnedMsg();
   pushHist();
@@ -5258,7 +5281,9 @@ function vehDraw(f, selOn){
   const eg = equipGroup({name:f.name, color:f.color || '#98A0AB', tower:false, opt:{parts:f.parts}}, Lg, Wd, H, {cin:0, cout:0}, {edges:true, fade:selOn ? 0.6 : 0});
   eg.children.slice().forEach(m => { if (m.isMesh && m.geometry && m.geometry.type==='ExtrudeGeometry'){ const l = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 28), new THREE.LineBasicMaterial({color:0x2A2E34, transparent:true, opacity:0.45})); l.position.copy(m.position); l.rotation.copy(m.rotation); eg.add(l); } });
   eg.traverse(m => { if (m.isMesh) m.userData = {pk:true}; });
-  if (alongX) eg.position.set(f.x*M, 0, f.y*M); else { eg.rotation.y = -Math.PI/2; eg.position.set((f.x + f.lx)*M, 0, f.y*M); }
+  if (alongX){ if (f.flip){ eg.rotation.y = Math.PI; eg.position.set((f.x + f.lx)*M, 0, (f.y + f.wy)*M); } else eg.position.set(f.x*M, 0, f.y*M); }
+  else if (f.flip){ eg.rotation.y = Math.PI/2; eg.position.set(f.x*M, 0, (f.y + f.wy)*M); }   // 앞 = 위(-y)
+  else { eg.rotation.y = -Math.PI/2; eg.position.set((f.x + f.lx)*M, 0, f.y*M); }   // 앞 = 아래(+y)
   return [eg, ...vehPlates(f)];
 }
 // 모양 편집기 대상(차량): 길이·폭은 차 기준, 직접 그린 모양이 없으면 기본 차량 모양을 부품으로 불러옴
