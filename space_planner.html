@@ -4245,16 +4245,20 @@ $('emForm').addEventListener('click', async e => {
 // 도면에 놓인 요소 → 모양 편집 · 템플릿으로 저장 (2026-12-05)
 function fixToParams(f){
   const p = {kind:f.kind}; if (elWall(f.kind)){ Object.assign(p, {L:(f.wall==='서' || f.wall==='동') ? f.wy : f.lx, H:f.oh || 2000, sill:f.sill || 0, T:(f.wall==='서' || f.wall==='동') ? f.lx : f.wy}); ['ws', 'type', 'fc', 'c2'].forEach(k => { if (f[k] != null) p[k] = JSON.parse(JSON.stringify(f[k])); }); }
-  else { Object.assign(p, {L:f.lx, D:f.wy, H:f.oh || 0}); ['sym', 'sill', 'sign', 'parts', 'front', 'plate'].forEach(k => { if (f[k] != null) p[k] = JSON.parse(JSON.stringify(f[k])); }); }
+  else { const [L0, D0] = rotLW(f); Object.assign(p, {L:L0, D:D0, H:f.oh || 0}); ['sym', 'st', 'sill', 'sign', 'parts', 'front', 'plate'].forEach(k => { if (f[k] != null) p[k] = JSON.parse(JSON.stringify(f[k])); }); }
   if (f.color) p.color = f.color; return p;
 }
 function fixToTemplate(f){
-  modal(`<h3>템플릿으로 저장</h3><p class="note" style="margin-bottom:8px">이 요소의 크기·모양·색을 [건물 요소 추가] 목록에 저장합니다.</p>
-    <div class="grid2"><label class="f">분류<select id="ftCat">${catOpts(elWall(f.kind) ? (f.kind==='창문' ? '창문' : '문') : f.kind==='간판' ? '간판' : '기타')}</select></label><label class="f">이름<input id="ftNm" class="no-i18n" value="${esc(f.name || f.kind)}"></label></div>
+  const t0 = f.tplId != null ? ELS.find(t => String(t.id)===String(f.tplId)) : null;   // 2026-12-11: 원래 템플릿의 분류를 기본으로, 이름은 (변경)을 붙여 제안
+  const cat0 = t0 && t0.cat ? t0.cat : (elWall(f.kind) ? (f.kind==='창문' ? '창문' : '문') : f.kind==='간판' ? '간판' : '기타');
+  modal(`<h3>템플릿으로 저장</h3><p class="note" style="margin-bottom:8px">${esc(tr('이 요소의 크기·모양·색을 [건물 요소 추가] 목록에 새 템플릿으로 저장하고, 이 요소를 새 템플릿에 연결합니다. 원래 템플릿은 그대로입니다.'))}</p>
+    <div class="grid2"><label class="f">분류<select id="ftCat">${catOpts(cat0)}</select></label><label class="f">이름<input id="ftNm" class="no-i18n" value="${esc(t0 && (f.name || '')===t0.name ? f.name + ' (' + tr('변경') + ')' : (f.name || f.kind))}"></label></div>
     <div class="btns" style="margin-top:10px"><button class="btn pri" id="ftOk" data-perm="c">저장</button><button class="btn" data-close data-perm="v">닫기</button></div>`);
   $('ftOk').onclick = async () => { const nm = $('ftNm').value.trim(), cat = $('ftCat').value; if (!nm){ flash('이름을 넣으세요'); return; }
-    const {error} = await sb.from('space_element').insert({cat, name:nm, params:fixToParams(f), sort:900, is_default:false, created_by:USER || null, updated_by:USER || null, updated_at:new Date().toISOString()});
-    if (error){ alert('저장하지 못했습니다.\n' + error.message); return; } closeModal(); await loadEls(); renderElBar(); flash('템플릿으로 저장했습니다 — [건물 요소 추가]·기준정보 「건물 요소」에서 보입니다'); };
+    const {data:nt, error} = await sb.from('space_element').insert({cat, name:nm, params:fixToParams(f), sort:900, is_default:false, created_by:USER || null, updated_by:USER || null, updated_at:new Date().toISOString()}).select('id,name').single();
+    if (error){ alert('저장하지 못했습니다.\n' + error.message); return; } closeModal(); await loadEls(); renderElBar();
+    if (nt && nt.id != null && !isRO(f)){ pushHist(); f.tplId = nt.id; f.spec = nm; f.name = nm; renderAll(); renderDetail(); flash(tr('새 템플릿으로 저장하고 이 요소를 연결했습니다 — 도면 [저장]을 누르세요')); }   // 원래 템플릿 일괄 적용에 덮어써지지 않게
+    else flash('템플릿으로 저장했습니다 — [건물 요소 추가]·기준정보 「건물 요소」에서 보입니다'); };
 }
 /* ---------- 장입 순서 (2026-12-05) ---------- */
 // 자동: 컨테이너 안쪽(x 작은 쪽) → 문 쪽, 같은 줄은 왼쪽 → 오른쪽, 같은 자리는 아래 단 → 위. 순서를 고치면 S.space.loadSeq에 남고 [자동 배치]를 다시 해도 유지(새로 놓인 짐만 뒤에 붙음)
