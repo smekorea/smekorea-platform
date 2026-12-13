@@ -1153,7 +1153,18 @@ function winParts(len, dep, sz, type, panels){
    op: fix 고정 · slide 미닫이 · case 여닫이 · proj 프로젝트 · split 상부 고정+하부 미닫이 · fold 폴딩 · louver 루버 · roll 롤링
    반환 형식은 winParts와 같음 — [벽 방향 위치, 두께, 길이, 아래 높이, 높이, 'g'판(유리·문짝)/'f'틀] */
 const EL_OPS = [['fix','고정'],['slide','미닫이'],['case','여닫이'],['proj','프로젝트(밀어열기)'],['split','상부 고정 + 하부 미닫이'],['fold','폴딩'],['louver','루버'],['roll','롤링(셔터)']];
-function elParts(len, dep, sz, ws){
+const EL_HANDLES = [['lever','레버형'],['knob','둥근 손잡이(노브)'],['bar','세로 바형(푸시-풀)'],['push','가로 푸시바형'],['none','없음']];
+// 손잡이(2026-12-13): 문(door)에서만 그림 — 레버형(수평 막대)·노브(돌출 블록)·세로 바(긴 막대)·가로 푸시바, kind='h'(금속색 고정)
+function handleParts(a0, a1, near1, sz, d, hk){
+  const h = hk || 'lever', leafW = a1 - a0, zc = sz*0.5;
+  if (h==='none') return [];
+  if (h==='push'){ const w = Math.max(200, leafW*0.7), mid = (a0 + a1)/2; return [[mid - w/2, d + 40, w, zc - 20, 40, 'h']]; }
+  const pc = near1 ? a1 - 60 : a0 + 60;   // 점형 손잡이: 맞물리는 쪽(가운데) 가장자리에서 60mm 안쪽
+  if (h==='bar'){ const hh = Math.min(900, sz*0.6); return [[pc - 15, d + 60, 30, zc - hh/2, hh, 'h']]; }
+  if (h==='knob'){ return [[pc - 15, d + 40, 30, zc - 15, 30, 'h']]; }
+  return [[pc - 50, d + 50, 100, zc - 9, 18, 'h']];   // lever(기본): 수평 막대
+}
+function elParts(len, dep, sz, ws, doorMode){
   ws = ws || {}; const n = Math.max(1, Math.min(60, Math.round(Number(ws.n) || 1))), op = ws.op || 'fix', FR = Math.max(20, Math.min(300, Number(ws.fw) || 60)), MW = Math.round(FR*0.85), fd = dep + 40, SF = Math.max(20, Math.round(FR*0.67)), sd = dep + 20;
   const P = [[FR, Math.max(20, dep*0.25), Math.max(1, len - FR*2), FR, Math.max(1, sz - FR*2), 'g']];
   if (op==='roll'){   // 롤링: 위 셔터박스 + 양옆 레일 + 가로 골
@@ -1179,8 +1190,11 @@ function elParts(len, dep, sz, ws){
   for (let i = 1; i < n; i++) P.push([len*i/n - MW/2, fd, MW, 0, sz, 'f']);
   if (op==='slide' || op==='case' || op==='proj'){
     for (let i = 0; i < n; i++){
-      const a0 = len*i/n + (i===0 ? FR : MW/2), a1 = len*(i + 1)/n - (i===n - 1 ? FR : MW/2);
-      sash(a0, a1, FR, sz - FR, op==='slide' && i % 2 ? fd : sd);
+      const a0 = len*i/n + (i===0 ? FR : MW/2), a1 = len*(i + 1)/n - (i===n - 1 ? FR : MW/2), d = op==='slide' && i % 2 ? fd : sd;
+      sash(a0, a1, FR, sz - FR, d);
+      if (doorMode){   // 손잡이: 여닫이·미닫이·프로젝트 문 — 가운데서 맞물리는 쪽(또는 외짝이면 오른쪽) 가장자리에
+        P.push(...handleParts(a0, a1, n===1 || i < n - 1, sz, d, ws.handle || 'lever'));
+      }
     }
   }
   return P;
@@ -1212,7 +1226,7 @@ document.addEventListener('change', e => {   // 「+ 새 분류…」 고르면 
   sl.value = nm; sl.dataset.prev = nm;
 }, true);
 const EL_DEF = (() => {
-  const W = (n, op, glass, dir) => ({n, op, glass:glass !== false, dir:dir || 'h'});
+  const W = (n, op, glass, dir) => ({n, op, glass:glass !== false, dir:dir || 'h', ...((op==='case' || op==='slide' || op==='proj') ? {handle:'lever'} : {})});
   const R = [];
   const a = (cat, name, p) => R.push({id:'d' + R.length, cat, name, params:p, sort:R.length + 1, is_default:true});
   a('창문', '1-AW 미닫이 2짝 (동·서측 창)', {kind:'창문', L:2000, H:2000, sill:200, type:'1-AW'});
@@ -1316,7 +1330,7 @@ function elDetail(f){
     <label class="f">열림 방식<select data-fws="op">${EL_OPS.map(([v, t]) => `<option value="${v}"${v===(ws.op||'fix')?' selected':''}>${t}</option>`).join('')}</select></label>
     <label class="f">나누는 방향<select data-fws="dir"><option value="h"${ws.dir!=='v'?' selected':''}>세로 칸</option><option value="v"${ws.dir==='v'?' selected':''}>가로 칸</option></select></label>
     <label class="f">판<select data-fws="glass"><option value="1"${ws.glass!==false?' selected':''}>유리</option><option value="0"${ws.glass===false?' selected':''}>막힌 판</option></select></label>
-    <label class="f">창틀 폭 (mm)<input data-fws="fw" type="number" value="${Math.round(Number(ws.fw) || 60)}"></label>`;
+    <label class="f">창틀 폭 (mm)<input data-fws="fw" type="number" value="${Math.round(Number(ws.fw) || 60)}"></label>${f.kind==='문' && ws.op!=='roll' && ws.op!=='fold' ? `<label class="f">손잡이 종류<select data-fws="handle">${EL_HANDLES.map(([v, t]) => `<option value="${v}"${v===(ws.handle||'lever')?' selected':''}>${t}</option>`).join('')}</select></label>` : ''}`;
   else h += `<label class="f">짝수·열림<select data-fws="on"><option value="0" selected>기본 모양 그대로</option><option value="1">직접 정하기</option></select></label>`;
   h += `<label class="f">두께 (mm)<input data-fth="1" type="number" value="${th}"></label>`;
   if ((f.ws ? f.ws.glass !== false : f.kind==='창문')) h += `<label class="f">유리 색 2 (빛 받는 쪽)<input type="color" data-fx="c2" value="${esc(f.c2 || GLASS_C2)}" style="height:30px;padding:0"></label>`;
@@ -3626,6 +3640,7 @@ function elForm(){
       <label class="f">나누는 방향<select data-elw="dir"><option value="h"${ws.dir!=='v'?' selected':''}>세로 칸 (옆으로 나란히)</option><option value="v"${ws.dir==='v'?' selected':''}>가로 칸 (위아래로)</option></select></label>
       <label class="f">판<select data-elw="glass"><option value="1"${ws.glass!==false?' selected':''}>유리</option><option value="0"${ws.glass===false?' selected':''}>막힌 판(철재·판넬)</option></select></label>`;
     if (p.ws) h += `<label class="f">창틀 폭 (mm)<input data-elw="fw" type="number" value="${Math.round(Number(p.ws.fw) || 60)}"></label>`;
+    if (p.ws && p.kind==='문' && p.ws.op!=='roll' && p.ws.op!=='fold') h += `<label class="f">손잡이 종류<select data-elw="handle">${EL_HANDLES.map(([v, t]) => `<option value="${v}"${v===(p.ws.handle||'lever')?' selected':''}>${t}</option>`).join('')}</select></label>`;
     h += num('T', '두께 (mm, 벽 방향 깊이)', p.T || WALL_T);
     h += `<label class="f">틀 색<input type="color" data-el="fc" value="${esc(p.fc || '#5A6068')}" style="height:30px;padding:0"></label>`;
   } else if (p.kind==='고정물') h += num('H', '높이 (mm, 0=천장까지)', p.H);
@@ -4179,7 +4194,8 @@ function emForm(){
     ${wk ? `<label class="f">${esc(tr('짝수 (장수)'))}<input data-emw="n" type="number" min="1" max="60" value="${Math.max(1, Math.round(Number(ws.n) || 1))}"></label>
       <label class="f">${esc(tr('열림 방식'))}<select data-emw="op">${EL_OPS.map(([v, l]) => `<option value="${v}"${v===(ws.op || 'fix') ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label>
       <label class="f">${esc(tr('판'))}<select data-emw="glass"><option value="1"${ws.glass!==false ? ' selected' : ''}>${esc(tr('유리'))}</option><option value="0"${ws.glass===false ? ' selected' : ''}>${esc(tr('막힌 판(철재·판넬)'))}</option></select></label>
-      <label class="f">${esc(tr('틀 색'))}<input type="color" data-emk="fc" value="${esc(pp.fc || '#5A6068')}" style="height:30px;padding:0"></label>` : ''}
+      <label class="f">${esc(tr('틀 색'))}<input type="color" data-emk="fc" value="${esc(pp.fc || '#5A6068')}" style="height:30px;padding:0"></label>
+      ${pp.kind==='문' && ws.op!=='roll' && ws.op!=='fold' ? `<label class="f">${esc(tr('손잡이 종류'))}<select data-emw="handle">${EL_HANDLES.map(([v, l]) => `<option value="${v}"${v===(ws.handle || 'lever') ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label>` : ''}` : ''}
     <label class="f">${esc(tr('색'))}<input type="color" data-emk="color" value="${esc(pp.color || '#98A0AB')}" style="height:30px;padding:0"></label>
     ${pp.sym ? `<label class="f">${esc(tr('특수 모양'))}<input value="${esc(pp.sym)}" disabled class="no-i18n"></label>` : ''}
     ${pp.sym==='truck' ? `<label class="f">${esc(tr('차량 번호'))}<input data-emk="plate" class="no-i18n" value="${esc(pp.plate || '')}" placeholder="96머4175"></label>` : ''}
@@ -5868,8 +5884,8 @@ function bldDraw(fit){
   // 창문: 어두운 창틀 + 밝은 유리 (모양은 winParts — 층별 3D와 같은 기준)
   const win = (x, y, z, sx, sy, sz, gc, panels, type, ws, fcol, o) => {
     const along = sx >= sy, len = along ? sx : sy, dep = along ? sy : sx, fc = fcol ? hx(fcol) : 0x5A6068, solid = ws && ws.glass===false;
-    for (const [a, b, w, z0, h, k] of (ws ? elParts(len, dep, sz, ws) : winParts(len, dep, sz, type, panels))){
-      const c = k==='g' ? gc : fc, op = k==='g' ? (solid ? 0.95 : 0.42) : 1;
+    for (const [a, b, w, z0, h, k] of (ws ? elParts(len, dep, sz, ws, o && o.kind==='문') : winParts(len, dep, sz, type, panels))){
+      const c = k==='h' ? 0x565C64 : k==='g' ? gc : fc, op = k==='g' ? (solid ? 0.95 : 0.42) : 1;
       if (along) box(x + a, y + (dep - b)/2, z + z0, w, b, h, c, op, null); else box(x + (dep - b)/2, y + a, z + z0, b, w, h, c, op, null);
       if (k==='g' && !solid){ const m = g.children[g.children.length - 1]; if (m && m.isMesh){ const n = Math.max(1, Math.round(w / Math.max(1, len / glassN(o, len)))); m.material = new THREE.MeshLambertMaterial({map:glassTex((o && o.color) || '#BFE0F5', (o && o.c2) || GLASS_C2, n), transparent:true, opacity:0.62, depthWrite:false}); } }
     }
@@ -6606,8 +6622,8 @@ $('shpEd').addEventListener('change', e => {
   if (e.target.id==='shpGrid'){ shp.grid = Number(e.target.value) || 10; return; }
   const k = e.target.dataset.spk, q = shp.list[shp.sel]; if (!k || !q) return; shpPush();
   const v = e.target.value, num = Math.round(Number(v) || 0), b = shpBox(q);
+  if (k==='c'){ const ix = shpSelIdx(); (ix.length > 1 ? ix : [shp.sel]).forEach(i => { if (shp.list[i]) shp.list[i].c = v; }); shpRender(); shp3d(); return; }   // 2026-12-13: 여러 개 선택 시 선택된 부품 전체에 같은 색 적용
   if (k==='nm') q.nm = v;
-  else if (k==='c') q.c = v;
   else if (k==='op') q.op = Math.max(0.1, Math.min(1, Number(v) || 1));
   else if (k==='tt'){ if (v.trim()) q.t = {...(q.t || {}), t:v.trim(), fg:(q.t && q.t.fg) || '#1E2225'}; else delete q.t; }
   else if (k==='tf'){ q.t = {...(q.t || {}), t:(q.t && q.t.t) || 'NAME', fg:v}; }
