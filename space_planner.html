@@ -1628,7 +1628,7 @@ function partsPlaced(f, opts){ const [L0, W0] = rotLW(f), H = Number(f.oh) > 0 ?
 function planParts(f, sw){
   const pt = f.parts, [L0, W0] = rotLW(f), kx = L0 / (pt.L || L0), ky = W0 / (pt.W || W0), out = [];
   const P = (u, v) => rotPt(f, u*kx, v*ky).map(n => n.toFixed(1)).join(',');
-  pt.list.map(q => ({q, b:shpBox(q)})).sort((a, c) => a.b[5] - c.b[5]).forEach(({q, b}) => {
+  pt.list.map(q0 => { const q = rbHas(q0) && q0.rax==='z' ? {...rbPrism(q0), c:q0.c, op:q0.op} : q0; return {q, b:shpBox(q)}; }).sort((a, c) => a.b[5] - c.b[5]).forEach(({q, b}) => {   // 윗면 둥근 상자는 둥근 윤곽으로
     const c = esc(shpHex(q.c)), st = `fill="${c}" fill-opacity="${Math.min(1, (q.op || 1))*0.9}" stroke="#2A2E34" stroke-width="${sw*0.6}"`;
     if (q.p && q.ax==='z') out.push(`<polygon points="${q.p.map(([a, v]) => P(a, v)).join(' ')}" ${st}/>`);
     else if ((q.cy && (q.ax || 'z')==='z') || q.sp){ const [a, v] = rotPt(f, (b[0] + b[3])/2*kx, (b[1] + b[4])/2*ky), r1 = (b[3] - b[0])/2*kx, r2 = (b[4] - b[1])/2*ky, sw2 = rotOf(f) % 2; out.push(`<ellipse cx="${a}" cy="${v}" rx="${sw2 ? r2 : r1}" ry="${sw2 ? r1 : r2}" ${st}/>`); }
@@ -1772,12 +1772,13 @@ function equipOf0(it){
 // 둥근 모서리 상자 (2026-12-05): q.rr=[화면 좌상, 우상, 우하, 좌하] mm — 그 단면 보기(rax 'y'=정면, 'x'=측면) 기준, 단면을 깊이만큼 밀어낸 모양으로 그림
 function rbHas(q){ return !!(q && q.b && Array.isArray(q.rr) && q.rr.some(v => Number(v) > 0)); }
 function rbPrism(q){
-  const [x, y, z, sx, sy, sz] = q.b, ax = q.rax==='x' ? 'x' : 'y', a0 = ax==='y' ? x : y, a1 = a0 + (ax==='y' ? sx : sy), z0 = z, z1 = z + sz, lim = Math.min(a1 - a0, z1 - z0)/2;
-  const R0 = (q.rr || []).map(v => Math.max(0, Math.min(lim, Number(v) || 0))), m = ax==='y';   // 정면 보기는 좌우가 뒤집혀 보임
+  // 2026-12-13: rax 'z' = 윗면 보기 — 윗면(x,y) 단면을 높이만큼 위로 밀어냄 (테이블 끝 둥글게)
+  const [x, y, z, sx, sy, sz] = q.b, ax = q.rax==='x' ? 'x' : q.rax==='z' ? 'z' : 'y', a0 = ax==='x' ? y : x, a1 = a0 + (ax==='x' ? sy : sx), z0 = ax==='z' ? y : z, z1 = ax==='z' ? y + sy : z + sz, lim = Math.min(a1 - a0, z1 - z0)/2;
+  const R0 = (q.rr || []).map(v => Math.max(0, Math.min(lim, Number(v) || 0))), m = ax!=='x';   // 정면·윗면 보기는 좌우가 뒤집혀 보임
   const rTL = m ? R0[1] : R0[0], rTR = m ? R0[0] : R0[1], rBR = m ? R0[3] : R0[2], rBL = m ? R0[2] : R0[3], pts = [];
-  const arc = (cx, cz, r, d0, ca, cz2) => { if (!(r > 0)){ pts.push([ca, cz2]); return; } for (let i = 0; i <= 8; i++){ const t = (d0 + i*90/8)*Math.PI/180; pts.push([Math.round(cx + r*Math.cos(t)), Math.round(cz + r*Math.sin(t))]); } };
+  const arc = (cx, cz, r, d0, ca, cz2) => { if (!(r > 0)){ pts.push([ca, cz2]); return; } const N = r > 150 ? 16 : 8; for (let i = 0; i <= N; i++){ const t = (d0 + i*90/N)*Math.PI/180; pts.push([Math.round(cx + r*Math.cos(t)), Math.round(cz + r*Math.sin(t))]); } };
   arc(a0 + rBL, z0 + rBL, rBL, 180, a0, z0); arc(a1 - rBR, z0 + rBR, rBR, 270, a1, z0); arc(a1 - rTR, z1 - rTR, rTR, 0, a1, z1); arc(a0 + rTL, z1 - rTL, rTL, 90, a0, z1);
-  return {p:pts, ax, o:ax==='y' ? y : x, d:ax==='y' ? sy : sx};
+  return {p:pts, ax, o:ax==='y' ? y : ax==='x' ? x : z, d:ax==='y' ? sy : ax==='x' ? sx : sz};
 }
 // 설비 모양 부품(2026-12-02 개편) — mm, 설비 왼쪽 앞 바닥 기준, x=0 투입 → x=L 배출, y=0 정면
 // 부품: {b:[x,y,z,sx,sy,sz], c, op, t:{t,fg}}  상자(글자는 정면)
@@ -6334,6 +6335,7 @@ const SHP_VIEWS = [
   {id:'top', nm:'윗면', u:'x', v:'y', mir:true, tip:'위에서 본 모습 — 아래가 정면(앞)'}
 ];
 const AX = {x:0, y:1, z:2};
+const SHP_RAX = {front:'y', side:'x', top:'z'};   // 보기별 둥근 모서리 단면 (2026-12-13 윗면 추가)
 // 2026-12-13: 반대편 보기(정면↔뒷면, 측면 반대쪽, 윗면↔밑면) — rev면 좌우(mir)를 뒤집고 앞뒤 그리는 순서도 거꾸로
 const SHP_REV = {front:{nm:'뒷면', tip:'뒤에서 본 모습, 왼쪽 끝이 투입 쪽(x=0)', lab:['투입 쪽 (x=0)', '배출 쪽']}, side:{nm:'측면 (배출 쪽에서)', tip:'배출 쪽 옆에서, 오른쪽이 앞', lab:['뒤', '정면(앞)']}, top:{nm:'밑면', tip:'아래에서 올려다본 모습, 아래가 앞', lab:['투입 쪽', '배출 쪽']}};
 SHP_VIEWS.forEach(v => { v.mir0 = v.mir; v.rev = false; });
@@ -6425,7 +6427,7 @@ function shpViewSvg(view){
     const [u0, v0, u1, v1] = shpUV(view, b);
     const prof = q.p && ((q.ax==='y' && view.id==='front') || (q.ax==='x' && view.id==='side') || (q.ax==='z' && view.id==='top'));
     const circ = q.cy && ((q.ax==='z' && view.id==='top') || (q.ax==='y' && view.id==='front') || (q.ax==='x' && view.id==='side'));
-    const rbv = rbHas(q) && ((q.rax==='x' && view.id==='side') || (q.rax!=='x' && view.id==='front')), coneAx = q.cy && q.r2 != null && !circ ? (view.v===(q.ax || 'z') ? 'v' : view.u===(q.ax || 'z') ? 'u' : null) : null;
+    const rbv = rbHas(q) && (q.rax || 'y')===SHP_RAX[view.id], coneAx = q.cy && q.r2 != null && !circ ? (view.v===(q.ax || 'z') ? 'v' : view.u===(q.ax || 'z') ? 'u' : null) : null;
     if (prof){ const pts = q.p.map(([a, z]) => { const uu = view.mir ? U - a : a; return `${uu},${-z}`; }).join(' '); return `<polygon points="${pts}" ${st}/>`; }
     if (rbv){ const pts = rbPrism(q).p.map(([a, z]) => `${view.mir ? U - a : a},${-z}`).join(' '); return `<polygon points="${pts}" ${st}/>`; }
     if (q.sp) return `<ellipse cx="${(u0 + u1)/2}" cy="${-(v0 + v1)/2}" rx="${(u1 - u0)/2}" ry="${(v1 - v0)/2}" ${st}/>`;
@@ -6452,7 +6454,7 @@ function shpViewSvg(view){
   if (shp.sel >= 0 && shp.list[shp.sel] && !shp.list[shp.sel]._hid){
     const q = shp.list[shp.sel], [u0, v0, u1, v1] = shpUV(view, shpBox(q)), hs = Math.max(U, V) / 60;
     [[u0, v0, 'a'], [u1, v1, 'b'], [u0, v1, 'c'], [u1, v0, 'd']].forEach(([u, v, k]) => g.push(`<rect x="${u - hs/2}" y="${-v - hs/2}" width="${hs}" height="${hs}" fill="#F2B705" stroke="#1E2225" stroke-width="${sw*0.6}" data-sh="${k}" style="cursor:nwse-resize"/>`));
-    if (q.b && !view.rev && !(q.t && q.t.t) && (view.id==='front' || view.id==='side') && (!rbHas(q) || (q.rax==='x') === (view.id==='side'))){   // 모서리 둥글게: 주황 점을 안쪽으로 끌면 R
+    if (q.b && !view.rev && !(q.t && q.t.t) && SHP_RAX[view.id] && (!rbHas(q) || (q.rax || 'y')===SHP_RAX[view.id])){   // 모서리 둥글게: 주황 점을 안쪽으로 끌면 R
       const rr = rbHas(q) ? q.rr : [0, 0, 0, 0], lim = Math.min(u1 - u0, v1 - v0)/2;
       [[u0, v1, 1, -1], [u1, v1, -1, -1], [u1, v0, -1, 1], [u0, v0, 1, 1]].forEach(([cu, cv, su, sv], k) => { const d = Math.min(lim, Math.max(hs*1.4, (Number(rr[k]) || 0)*0.3)); g.push(`<circle cx="${cu + su*d}" cy="${-(cv + sv*d)}" r="${hs*0.38}" fill="#E97132" stroke="#fff" stroke-width="${sw*0.8}" data-rh="${k}" style="cursor:pointer"><title>${esc(tr('끌어서 모서리를 둥글게'))}</title></circle>`); });
     }
@@ -6478,7 +6480,7 @@ function shpProps(){
   h += n('x0', 'x 시작 (투입 쪽부터)', b[0]) + n('y0', 'y 시작 (앞에서)', b[1]) + n('z0', 'z 시작 (바닥에서)', b[2]);
   h += n('dx', '가로 (x)', b[3] - b[0]) + n('dy', '깊이 (y)', b[4] - b[1]) + n('dz', '높이 (z)', b[5] - b[2]);
   if (q.cy) h += `<label class="f">원기둥 방향<select data-spk="ax">${[['z','세로(위로)'],['y','앞뒤'],['x','좌우']].map(([v, t]) => `<option value="${v}"${q.ax===v || (!q.ax && v==='z') ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
-  if (q.b && !(q.t && q.t.t)) h += `<label class="f">둥근 모서리 단면<select data-spk="rax"><option value="y"${q.rax!=='x' ? ' selected' : ''}>정면 보기</option><option value="x"${q.rax==='x' ? ' selected' : ''}>측면 보기</option></select></label>
+  if (q.b && !(q.t && q.t.t)) h += `<label class="f">둥근 모서리 단면<select data-spk="rax"><option value="y"${q.rax!=='x' && q.rax!=='z' ? ' selected' : ''}>정면 보기</option><option value="x"${q.rax==='x' ? ' selected' : ''}>측면 보기</option><option value="z"${q.rax==='z' ? ' selected' : ''}>윗면 보기</option></select></label>
     <label class="f" style="grid-column:2/-1">모서리 R (mm) — 좌상 · 우상 · 우하 · 좌하 <span class="note">보기에서 주황 점을 끌어도 됩니다</span><span style="display:flex;gap:4px">${[0, 1, 2, 3].map(i => `<input data-spk="rr${i}" type="number" min="0" step="10" value="${(q.rr && q.rr[i]) || 0}" style="width:64px">`).join('')}</span></label>`;
   if (q.cy) h += `<label class="f">끝 쪽 반지름 (원뿔·깔때기)<input data-spk="r2" type="number" min="0" placeholder="같음" value="${q.r2 != null ? q.r2 : ''}"></label>`;
   if (q.p) h += `<label class="f">밀어내는 방향<select data-spk="pax"><option value="y"${q.ax==='y' ? ' selected' : ''}>정면 단면 → 앞뒤로</option><option value="x"${q.ax==='x' ? ' selected' : ''}>옆 단면 → 좌우로</option></select></label>
@@ -6591,7 +6593,7 @@ function shpMove(e){
   if (d.rh != null && q.b){   // 모서리 R: 모서리에서 끈 거리
     const [u0, v0, u1, v1] = shpUV(view, d.box), k = d.rh, cu = (k===0 || k===3) ? u0 : u1, cv = k <= 1 ? v1 : v0, lim = Math.min(u1 - u0, v1 - v0)/2;
     const r = Math.max(0, Math.min(lim, shpSnap((Math.abs(p.u - cu) + Math.abs(p.v - cv))/2)));
-    const nax = view.id==='side' ? 'x' : 'y'; if (q.rax !== nax){ q.rr = [0, 0, 0, 0]; q.rax = nax; }
+    const nax = SHP_RAX[view.id]; if (q.rax !== nax){ q.rr = [0, 0, 0, 0]; q.rax = nax; }
     q.rr = (q.rr || [0, 0, 0, 0]).slice(); q.rr[k] = Math.round(r);
   } else if (d.hv != null && q.p){   // 꼭짓점
     const [a, z] = d.pts[d.hv]; q.p[d.hv] = [Math.round(a + dx), Math.round(z + dv)];
@@ -6635,7 +6637,7 @@ function shpFit(){
   const bs = core.map(shpBox), bb = [0, 1, 2].map(i => Math.min(...bs.map(b => b[i]))).concat([3, 4, 5].map(i => Math.max(...bs.map(b => b[i])))), T = [shp.L, shp.W, shp.H];
   if ([0, 1, 2].every(i => Math.abs(bb[i]) < 1 && Math.abs(bb[i + 3] - T[i]) < 1)) return false;
   const k = [0, 1, 2].map(i => T[i] / Math.max(1, bb[i + 3] - bb[i])), mp = (v, i) => (v - bb[i]) * k[i];
-  shp.list.forEach(q => { const b = shpBox(q); shpSetBox(q, [mp(b[0], 0), mp(b[1], 1), mp(b[2], 2), mp(b[3], 0), mp(b[4], 1), mp(b[5], 2)]); if (rbHas(q)){ const kk = Math.min(k[q.rax==='x' ? 1 : 0], k[2]); q.rr = q.rr.map(v => Math.round(v*kk)); } });
+  shp.list.forEach(q => { const b = shpBox(q); shpSetBox(q, [mp(b[0], 0), mp(b[1], 1), mp(b[2], 2), mp(b[3], 0), mp(b[4], 1), mp(b[5], 2)]); if (rbHas(q)){ const kk = q.rax==='z' ? Math.min(k[0], k[1]) : Math.min(k[q.rax==='x' ? 1 : 0], k[2]); q.rr = q.rr.map(v => Math.round(v*kk)); } });
   return true;
 }
 function shpApply(){
