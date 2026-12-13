@@ -1441,6 +1441,20 @@ function elSvg(p, big){
   const fc = p.fc || '#5A6068', glass = p.ws ? p.ws.glass !== false : k==='창문', gc = p.color || (glass ? '#9CC3EB' : k==='셔터' ? '#C3C8CF' : '#E9C46A');
   if (elWall(k)){
     const len = Math.max(100, Number(p.L) || 1000), sz = Math.max(100, Number(p.H) || 2000), sill = Math.max(0, Number(p.sill) || 0);
+    if (hasParts(p)){   // 2026-12-13: 모양 편집으로 고친 문·창문 — 고친 부품(색·위치) 그대로 정면 그림 (뒤 → 앞 순서)
+      const cl = p.parts, PL = Math.max(100, Number(cl.L) || len), PH = Math.max(100, Number(cl.H) || sz), pd = Math.max(PL, PH) * 0.06, sw0 = Math.max(PL, PH) / 160;
+      const rows = [];
+      cl.list.forEach(q => { if (!q || q._hid) return; const c = esc(q.c || fc), op = q.op!=null ? Number(q.op) : 1;
+        if (q.b){ const [x, y, z, sx, sy, sz2] = q.b.map(Number); rows.push([y, `<rect x="${x}" y="${PH - z - sz2}" width="${sx}" height="${sz2}" fill="${c}" fill-opacity="${op}"/>`]); return; }
+        const r = Number(q.r) || 0;
+        if (q.sp){ const [x, y, z] = q.sp.map(Number); rows.push([y - r, `<circle cx="${x}" cy="${PH - z}" r="${r}" fill="${c}" fill-opacity="${op}"/>`]); return; }
+        if (q.cy){ const [x, y, z] = q.cy.map(Number), h = Number(q.h) || 0;
+          if (q.ax==='y') rows.push([y, `<circle cx="${x}" cy="${PH - z}" r="${r}" fill="${c}" fill-opacity="${op}"/>`]);
+          else if (q.ax==='x') rows.push([y - r, `<rect x="${x}" y="${PH - z - r}" width="${h}" height="${r*2}" fill="${c}" fill-opacity="${op}"/>`]);
+          else rows.push([y - r, `<rect x="${x - r}" y="${PH - z - h}" width="${r*2}" height="${h}" fill="${c}" fill-opacity="${op}"/>`]); } });
+      rows.sort((a, b) => b[0] - a[0]);
+      return `<svg viewBox="${-pd} ${-pd} ${PL + pd*2} ${PH + pd*2}" width="${wpx}" height="${hpx}" preserveAspectRatio="xMidYMid meet" style="display:block;background:#F6F8FB"><line x1="${-pd}" y1="${PH}" x2="${PL + pd}" y2="${PH}" stroke="#98A0AB" stroke-width="${sw0}"/>${rows.map(r => r[1]).join('')}</svg>`;
+    }
     const parts = p.ws ? elParts(len, 150, sz, p.ws, k==='문') : winParts(len, 150, sz, p.type, Number(p.panels) || 0);   // 2026-12-13: 문 손잡이 미리보기에도 반영
     const pad = Math.max(len, sz + sill) * 0.06, vw = len + pad*2, vh = sz + sill + pad*2, sw = Math.max(len, sz) / 160;
     const gid = 'eg' + Math.random().toString(36).slice(2, 8), c2 = p.c2 || GLASS_C2;
@@ -3641,8 +3655,20 @@ function elPick(t){ elTpl = t; elCur = {name:t.name, ...elClone(t.params || {})}
 function elList(){
   const q = elQ.trim().toLowerCase();
   let L = q ? ELS.filter(t => (String(t.name || '') + ' ' + String(t.cat || '')).toLowerCase().includes(q)) : elCat==='내 템플릿' ? ELS.filter(t => !t.is_default) : ELS.filter(t => t.cat===elCat);
-  if (elSortK==='name') L = L.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'ko', {numeric:true}));
-  else if (elSortK==='size') L = L.slice().sort((a, b) => { const pa = a.params || {}, pb = b.params || {}, sa = (Number(pa.L) || 0)*(Number(elWall(pa.kind) ? pa.H : pa.D) || 0), sb = (Number(pb.L) || 0)*(Number(elWall(pb.kind) ? pb.H : pb.D) || 0); return sa - sb || String(a.name).localeCompare(String(b.name), 'ko', {numeric:true}); });
+  // 2026-12-13: 이름·크기 오름/내림차순, 기본순은 다른 이름 저장본(★)을 원본 바로 뒤에
+  const nmc = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko', {numeric:true});
+  const area = t => { const p = t.params || {}; return (Number(p.L) || 0)*(Number(elWall(p.kind) ? p.H : p.D) || 0); };
+  if (elSortK==='name' || elSortK==='name_d'){ L = L.slice().sort(nmc); if (elSortK==='name_d') L.reverse(); }
+  else if (elSortK==='size' || elSortK==='size_d'){ const sg = elSortK==='size_d' ? -1 : 1; L = L.slice().sort((a, b) => sg*(area(a) - area(b)) || nmc(a, b)); }
+  else {
+    const base = L.filter(t => t.is_default), copies = L.filter(t => !t.is_default), after = new Map(), rest = [];
+    copies.forEach(c => { const cn = String(c.name || ''), cat = c.cat;
+      const org = L.filter(o => o!==c && o.cat===cat && (cn.length > String(o.name || '').length || (o.is_default && cn===String(o.name || ''))) && cn.startsWith(String(o.name || '')) && String(o.name || '')).sort((a, b) => String(b.name).length - String(a.name).length)[0];
+      if (org){ if (!after.has(org)) after.set(org, []); after.get(org).push(c); } else rest.push(c); });
+    const out = [], put = t => { out.push(t); (after.get(t) || []).sort(nmc).forEach(put); };
+    base.forEach(put); rest.forEach(t => { if (!out.includes(t)) put(t); });
+    L = out;
+  }
   return L;
 }
 function elCards(){
@@ -3686,7 +3712,7 @@ function elRender(){
   const tf = $('modalBox').style.transform;
   modal(`<div class="eldrag elhandle" title="끌어서 창을 옮길 수 있습니다">⠿ ${esc(tr('여기를 끌어 창 옮기기'))}</div><h3 class="eldrag" title="끌어서 창을 옮길 수 있습니다">${esc(tr(elRepl ? '모양 바꾸기' : '건물 요소 추가'))}${elRepl ? ' <span class="note" style="font-weight:400">— 고른 모양을 선택한 요소에 적용(위치·벽은 그대로)</span>' : ''} <span class="note" style="font-weight:400">— 빈 곳을 끌면 창이 움직입니다</span><button class="btn sm" data-close data-perm="v" style="float:right">닫기</button></h3>
     <div class="elp"><div class="elcats">${elCats().concat('내 템플릿').map(c => `<button class="btn sm${c===elCat?' on':''}" data-elc="${esc(c)}" data-perm="v">${esc(c)}</button>`).join('')}</div>
-    <div class="elmid"><div class="elfind"><input id="elQ" type="search" placeholder="${esc(tr('이름 검색 (전체 분류)'))}" value="${esc(elQ)}"><select id="elSort" title="${esc(tr('정렬'))}">${[['', '기본순'], ['name', '이름순'], ['size', '크기순']].map(([v, l]) => `<option value="${v}"${v===elSortK ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div><div class="elcards" id="elCards">${elCards()}</div></div><div class="eledit" id="elEdit">${elForm()}</div></div>`);
+    <div class="elmid"><div class="elfind"><input id="elQ" type="search" placeholder="${esc(tr('이름 검색 (전체 분류)'))}" value="${esc(elQ)}"><select id="elSort" title="${esc(tr('정렬'))}">${[['', '기본순'], ['name', '이름 오름차순'], ['name_d', '이름 내림차순'], ['size', '크기 작은순'], ['size_d', '크기 큰순']].map(([v, l]) => `<option value="${v}"${v===elSortK ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></div><div class="elcards" id="elCards">${elCards()}</div></div><div class="eledit" id="elEdit">${elForm()}</div></div>`);
   $('modalBox').classList.add('elw'); $('modalBox').style.transform = tf;
 }
 async function elOpen(repl){
