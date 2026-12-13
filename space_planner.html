@@ -6416,6 +6416,7 @@ function shpOpen(target, done){
   $('shpTitle').textContent = `${tr('모양 편집기')} — ${e.name || ''} ${e.model || ''}`.trim();
   SHP_VIEWS.forEach(v => shpRevSet(v.id, false)); if ($('shpGhost')) $('shpGhost').checked = shpGhostOn();   // 2026-12-13
   if ($('shpFitOut')) $('shpFitOut').style.display = shpT.resizable ? '' : 'none'; if (shpR) shpR.key = '';
+  { const fl = $('shpFit') && $('shpFit').closest('label'); if (fl) fl.style.display = shpT.resizable ? 'none' : ''; }   // 가구는 '외형 크기에 맞춤' 숨김(적용 = 그린 크기 그대로)
   $('shpEd').classList.add('on'); shpRender(); setTimeout(() => { shp3dInit(); shp3d(); }, 30);
 }
 const shpImgKey = v => `spaceplan_shpimg_${(shpT && (shpT.id || shpT.name)) || 'new'}_${v}`;
@@ -6649,16 +6650,16 @@ function shpImg(view, file){
 }
 // 외형 자동 맞춤 (2026-12-05): 명판을 뺀 부품 전체 범위를 입력 외형(가로·깊이·높이)에 각각 맞춤
 // 2026-12-13: 바깥 크기(점선)를 그린 부품에 맞춤 — 가로·깊이는 부품 왼쪽·앞을 0으로 옮기고, 높이는 바닥(0)부터 맨 위까지(띄운 부품 높이 유지)
-function shpFitOut(){
-  if (!shp || !shp.list.length) return flash('부품이 없습니다');
+function shpFitOut(silent){   // silent: [적용] 때 자동으로(알림·되돌리기 기록 없이)
+  if (!shp || !shp.list.length) return silent ? undefined : flash('부품이 없습니다');
   const bs = shp.list.map(shpBox), thin = b => [0, 1, 2].filter(i => b[i + 3] - b[i] < 30).length >= 2;   // 손잡이·이음선처럼 두 방향이 30mm 미만인 장식은 크기 계산에서 뺌
   const core = bs.filter(b => !thin(b)), use = core.length ? core : bs, bb = [0, 1, 2].map(i => Math.min(...use.map(b => b[i]))).concat([3, 4, 5].map(i => Math.max(...use.map(b => b[i]))));
   const nL = Math.round(bb[3] - bb[0]), nW = Math.round(bb[4] - bb[1]), nH = Math.round(Math.max(bb[5], 1));
-  if (Math.abs(bb[0]) < 1 && Math.abs(bb[1]) < 1 && nL===shp.L && nW===shp.W && nH===shp.H) return flash('이미 부품 크기와 같습니다');
-  shp.hist.push(JSON.stringify({__dims:[shp.L, shp.W, shp.H], list:shp.list})); if (shp.hist.length > 60) shp.hist.shift();
+  if (Math.abs(bb[0]) < 1 && Math.abs(bb[1]) < 1 && nL===shp.L && nW===shp.W && nH===shp.H) return silent ? undefined : flash('이미 부품 크기와 같습니다');
+  if (!silent) shp.hist.push(JSON.stringify({__dims:[shp.L, shp.W, shp.H], list:shp.list})); if (shp.hist.length > 60) shp.hist.shift();
   const dx = bb[0], dy = bb[1]; shp.list.forEach((q, i) => { const b = bs[i]; shpSetBox(q, [b[0] - dx, b[1] - dy, b[2], b[3] - dx, b[4] - dy, b[5]]); });
   shp.L = Math.max(10, nL); shp.W = Math.max(10, nW); shp.H = Math.max(10, nH); if (shpR) shpR.key = '';
-  shpRender(); shp3d(); flash(`${tr('외형을 부품에 맞췄습니다')} — ${fmt(shp.L)}×${fmt(shp.W)}×${fmt(shp.H)} mm · ${tr('[적용]하면 가구 크기도 바뀝니다')}`);
+  if (silent) return; shpRender(); shp3d(); flash(`${tr('외형을 부품에 맞췄습니다')} — ${fmt(shp.L)}×${fmt(shp.W)}×${fmt(shp.H)} mm · ${tr('[적용]하면 가구 크기도 바뀝니다')}`);
 }
 function shpFit(){
   const core0 = shp.list.filter(q => !(q.t && q.t.t)); if (!core0.length) return false;
@@ -6672,7 +6673,8 @@ function shpFit(){
 }
 function shpApply(){
   if (!shp) return; shp.list.forEach(q => { delete q._hid; });   // 숨기기는 편집 중에만
-  const fitted = !!($('shpFit') && $('shpFit').checked && shpFit());
+  // 2026-12-13: 가구·건물 요소(resizable)는 보이는 대로 — 그린 부품 크기가 곧 가구 크기 / 설비·랙은 기존대로 '외형 크기에 맞춤'
+  const fitted = shpT && shpT.resizable ? (shpFitOut(true), false) : !!($('shpFit') && $('shpFit').checked && shpFit());
   if (shpDone){ const parts = shp.list.length ? {L:shp.L, W:shp.W, H:shp.H, list:JSON.parse(JSON.stringify(shp.list))} : null, cb = shpDone; $('shpEd').classList.remove('on'); shp = null; shpDone = null; cb(parts); return; }
   if (!eqCur) return;
   eqCur.opt = {...(eqCur.opt || {})};
