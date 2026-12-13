@@ -1255,7 +1255,7 @@ tbody tr.row-done.selected td,.mt-table tbody tr.row-done.selected td{background
       <span class="cnt-badge" id="vmCnt"></span>
     </div>
     <div id="vmSum" class="cp-sec" style="display:none;"></div>
-    <div class="tbl-wrap"><table class="dv-table" id="vmTable"><thead><tr><th>일자</th><th>종류</th><th>거래처</th><th>메이커</th><th>프로젝트 / 건</th><th>내용</th><th title="이 기록이 속한 부서">부서</th><th title="위 = 실제로 기록한 사람(부서), 아래 = 담당(작성자와 다를 때만). 지시사항은 지시자 / 담당">작성자 · 담당</th><th>상태</th><th>입력·연동</th></tr></thead><tbody id="vmBody"><tr><td colspan="10" class="mt-pick">거래처나 메이커 이름을 입력하고 조회를 누르세요. 프로젝트 활동·주간업무·지시사항·업무일지를 날짜순으로 한 번에 보여줍니다.</td></tr></tbody></table></div>
+    <div class="tbl-wrap"><table class="dv-table" id="vmTable"><thead><tr><th>일자</th><th>종류</th><th>거래처</th><th>메이커</th><th>프로젝트 / 건</th><th>내용</th><th title="이 기록이 속한 부서">부서</th><th title="위 = 실제로 기록한 사람(부서), 아래 = 담당(작성자와 다를 때만). 지시사항은 지시자 / 담당">작성자 · 담당</th><th>상태</th><th>입력·연동</th></tr></thead><tbody id="vmBody"><tr><td colspan="10" class="mt-pick">거래처·메이커 이름 또는 내용 검색어를 입력하고 조회를 누르세요. 프로젝트 활동·주간업무·지시사항·업무일지를 날짜순으로 한 번에 보여줍니다.</td></tr></tbody></table></div>
   </div>
 </div>
 <datalist id="rpVendorList"></datalist><datalist id="rpMakerList"></datalist><datalist id="rpSubList"></datalist><datalist id="rpWhoList"></datalist>
@@ -5239,19 +5239,22 @@ function vmHit(v,qk){ return dvKeys(v).some(k=>qk.some(q=>k===q||(q.length>=2&&k
 async function renderVm(auto){
   vmFillList();
   const q=document.getElementById('vmQ').value.trim();
-  if(!q){ if(!auto){ showToast('거래처나 메이커 이름을 입력해주세요','err'); } return; }
-  const qk=vmKeysOf(q), from=document.getElementById('vmFrom').value, to=document.getElementById('vmTo').value;
   const kind=document.getElementById('vmKind').value, kw=document.getElementById('vmKw').value.trim().toLowerCase();
+  // V20261214: 거래처 없이 내용 검색만으로도 조회(전체 기록에서 검색어 찾기). 둘 다 비면 안내(A안)
+  if(!q&&!kw){ if(!auto){ showToast('거래처 또는 내용 검색 중 하나는 입력해 주세요','err'); } return; }
+  const all=!q;   // true = 거래처 조건 없이 검색어로만
+  const qk=all?[]:vmKeysOf(q), from=document.getElementById('vmFrom').value, to=document.getElementById('vmTo').value;
+  const vHit=v=>all||vmHit(v,qk);
   const rows=[];
   // ① 프로젝트 활동
-  const items=dvAllI.filter(i=>!i.is_deleted&&(vmHit(i.vendor,qk)||vmHit(i.maker,qk)));
+  const items=dvAllI.filter(i=>!i.is_deleted&&(vHit(i.vendor)||vHit(i.maker)));
   const itemIds=items.map(i=>i.id);
-  items.forEach(i=>(dvLogsBy[i.id]||[]).forEach(l=>rows.push({k:'pj',date:l.log_date||'',vendor:i.vendor,maker:i.maker,ref:i.title||'(이름 없음)',
+  items.forEach(i=>(dvLogsBy[i.id]||[]).forEach(l=>rows.push({k:'pj',iid:i.id,date:l.log_date||'',vendor:i.vendor,maker:i.maker,ref:i.title||'(이름 없음)',
     text:l.content||'',dept:dvOwner(i),who:rpLogWho(l),wr:l,st:l.done_date?'완료 '+rpMd(l.done_date):(l.target_date?'목표 '+rpMd(l.target_date):(l.stage?dvStageName(l.stage):'')),lk:lkPj(l,i.id),open:`dvOpenItem(${i.id})`,bf:`bfLog(${l.id})`})));
   // 프로젝트는 있는데 활동이 없는 건도 한 줄로
-  items.filter(i=>!(dvLogsBy[i.id]||[]).length).forEach(i=>rows.push({k:'pj',date:'',vendor:i.vendor,maker:i.maker,ref:i.title||'(이름 없음)',text:'(활동 기록 없음)',dept:dvOwner(i),who:'',st:'',open:`dvOpenItem(${i.id})`}));
+  items.filter(i=>!(dvLogsBy[i.id]||[]).length).forEach(i=>rows.push({k:'pj',iid:i.id,date:'',vendor:i.vendor,maker:i.maker,ref:i.title||'(이름 없음)',text:'(활동 기록 없음)',dept:dvOwner(i),who:'',st:'',open:`dvOpenItem(${i.id})`}));
   // ② 주간업무
-  rpAll.filter(r=>!r.is_deleted&&(vmHit(r.vendor,qk)||vmHit(r.maker,qk))).forEach(r=>{
+  rpAll.filter(r=>!r.is_deleted&&(vHit(r.vendor)||vHit(r.maker))).forEach(r=>{
     const logs=rpLogsOf(r);
     rows.push({k:'wk',date:r.due_date||'',vendor:r.vendor,maker:r.maker,ref:(r.dept||'').replace(/팀$/,'')+(r.category?' · '+r.category:''),
       text:(r.content||'')+(logs.length?'\n'+logs.map(l=>'· '+rpMd(l.log_date||'')+' '+(l.content||'')).join('\n'):''),dept:r.dept||'',who:r.assignee||'',wr:r,
@@ -5259,40 +5262,41 @@ async function renderVm(auto){
   });
   // ③ 지시사항
   const ql=q.toLowerCase();
-  allD.filter(d=>(d.dev_item_id&&itemIds.indexOf(d.dev_item_id)>=0)||[d.title,d.content].join(' ').toLowerCase().indexOf(ql)>=0||vmHit(d.title,qk)).forEach(d=>{
+  allD.filter(d=>all||(d.dev_item_id&&itemIds.indexOf(d.dev_item_id)>=0)||[d.title,d.content].join(' ').toLowerCase().indexOf(ql)>=0||vmHit(d.title,qk)).forEach(d=>{
     const la=lastActivity(d), it=d.dev_item_id?dvIById[d.dev_item_id]:null;
     rows.push({k:'dir',date:d.meeting_date||'',vendor:it?it.vendor:'',maker:it?it.maker:'',ref:(isReq(d)?'요청':'지시')+' · '+(d.owner_dept||''),
-      text:d.title+(la?'\n· '+md(tsDay(la.created_at))+' '+(la.emp_name||'')+' '+(la.content||''):''),dept:d.owner_dept||'',who:asgNames(d)||'',wr:{writer_name:(isReq(d)?'요청 ':'지시 ')+(d.issuer_name||'')},st:statusLabel(d)[0],done:d.status==='완료',open:`openPanel(${d.id})`});
+      text:d.title+(la?'\n· '+md(tsDay(la.created_at))+' '+(la.emp_name||'')+' '+(la.content||''):''),hay:d.content||'',dept:d.owner_dept||'',who:asgNames(d)||'',wr:{writer_name:(isReq(d)?'요청 ':'지시 ')+(d.issuer_name||'')},st:statusLabel(d)[0],done:d.status==='완료',open:`openPanel(${d.id})`});
   });
   // ④ 연동 안 된 업무일지 (본인 작성 또는 공유된 건만)
   if(me){
     try{
-      const raw=q.replace(/[(),*%]/g,' ').trim();
+      const raw=(all?kw:q).replace(/[(),*%]/g,' ').trim();
       const pat=encodeURIComponent('*'+raw+'*');
-      const wd=await sbGetAll('work_diary','select=id,date,partner,maker,title,content,status,emp_name,employee_id,is_shared&link_type=is.null&or=(partner.ilike.'+pat+',maker.ilike.'+pat+')&order=date.desc');
+      const orq=all?'or=(title.ilike.'+pat+',content.ilike.'+pat+',partner.ilike.'+pat+',maker.ilike.'+pat+')':'or=(partner.ilike.'+pat+',maker.ilike.'+pat+')';
+      const wd=raw?await sbGetAll('work_diary','select=id,date,partner,maker,title,content,status,emp_name,employee_id,is_shared&link_type=is.null&'+orq+'&order=date.desc'):[];
       wd.filter(w=>w.employee_id===me.id||w.is_shared).forEach(w=>rows.push({k:'dj',date:w.date||'',vendor:w.partner||'',maker:w.maker||'',ref:'업무일지',
         text:[w.title,w.content].filter(Boolean).join('\n'),dept:wrDept(w.employee_id,w.emp_name),who:'',wr:{writer_id:w.employee_id,writer_name:w.emp_name},st:w.status||'',lk:lkHtml(['일지'],{'일지':`lkDj(${w.id})`})}));
     }catch(e){ console.warn('[vm] diary',e); }
   }
   if(vcAllowed&&!vcLoaded) await vcLoad();
-  if(vcAllowed) vcV.filter(v=>{const tg=v.target_id?vcT.find(z=>z.id===v.target_id):null; return vmHit(v.partner,qk)||(tg&&tg.makers&&tg.makers.split(/\s*,\s*/).some(m=>vmHit(m,qk)));}).forEach(v=>rows.push({k:'vc',date:vcDate(v),vendor:v.partner,maker:'',ref:(v.dept||'').replace(/팀$/,'')+' · '+(v.visit_kind||''),text:(v.cust_contact?v.cust_contact+'\n':'')+(v.content||''),dept:v.dept||'',who:v.sme_name||'',st:vcState(v),bf:`bfVc(${v.id})`}));
-  vmRows=rows; vmLastQ=q;
+  if(vcAllowed) vcV.filter(v=>{const tg=v.target_id?vcT.find(z=>z.id===v.target_id):null; return all||vmHit(v.partner,qk)||(tg&&tg.makers&&tg.makers.split(/\s*,\s*/).some(m=>vmHit(m,qk)));}).forEach(v=>rows.push({k:'vc',date:vcDate(v),vendor:v.partner,maker:'',ref:(v.dept||'').replace(/팀$/,'')+' · '+(v.visit_kind||''),text:(v.cust_contact?v.cust_contact+'\n':'')+(v.content||''),dept:v.dept||'',who:v.sme_name||'',st:vcState(v),bf:`bfVc(${v.id})`}));
   const KL={pj:'프로젝트',wk:'주간업무',dir:'지시사항',dj:'업무일지',vc:'방문'};
-  const list=rows.filter(r=>(!kind||r.k===kind)&&(!from||(r.date&&r.date>=from))&&(!to||(r.date&&r.date<=to))&&(!kw||kwHit([r.text,r.ref,r.who,r.dept,r.wr&&r.wr.writer_name].join(' '),kw)))
+  const list=rows.filter(r=>(!kind||r.k===kind)&&(!from||(r.date&&r.date>=from))&&(!to||(r.date&&r.date<=to))&&(!kw||kwHit([r.text,r.ref,r.who,r.dept,r.wr&&r.wr.writer_name].concat(all?[r.vendor,r.maker,r.hay]:[]).join(' '),kw)))
     .sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(a.k<b.k?-1:1));
+  vmRows=all?list:rows; vmLastQ=all?kw:q;   // 검색어만으로 조회하면 엑셀도 찾은 기록만
   const cnt=k=>list.filter(r=>r.k===k).length;
   document.getElementById('vmSum').style.display='';
-  document.getElementById('vmSum').innerHTML=`「${esc(q)}」 <span>— 프로젝트 ${items.length}건 · 프로젝트 활동 ${cnt('pj')} · 주간업무 ${cnt('wk')} · 지시사항 ${cnt('dir')} · 업무일지 ${cnt('dj')}${vcAllowed?' · 방문 '+cnt('vc'):''}</span>`;
+  document.getElementById('vmSum').innerHTML=`${all?'검색어 ':''}「${esc(all?kw:q)}」 <span>— 프로젝트 ${all?new Set(list.filter(r=>r.k==='pj').map(r=>r.iid)).size:items.length}건 · 프로젝트 활동 ${cnt('pj')} · 주간업무 ${cnt('wk')} · 지시사항 ${cnt('dir')} · 업무일지 ${cnt('dj')}${vcAllowed?' · 방문 '+cnt('vc'):''}</span>`;
   document.getElementById('vmBody').innerHTML=list.map(r=>`<tr class="rp-row${r.done?' row-done':''}"><td class="dv-d">${esc(r.date?r.date.slice(2).replace(/-/g,'.'):'')}</td>
     <td><span class="vm-k vm-${r.k}">${KL[r.k]}</span></td><td>${esc(r.vendor||'')}</td><td>${esc(r.maker||'')}</td>
     <td${r.open?` class="clk" onclick="${r.open}" title="눌러서 열기"`:''}>${esc(r.ref||'')}</td>
     <td class="dv-c" style="white-space:pre-wrap;"${(r.bf||r.open)?` onclick="${r.bf||r.open}"`:''}${r.bf?' title="눌러서 내용 보기"':''}>${esc(r.text||'')}</td><td>${esc(String(r.dept||'').replace(/팀$/,''))}</td><td>${whoHtml(r.who,r.wr)}</td><td>${esc(r.st||'')}</td><td>${r.lk||''}</td></tr>`).join('')
-    ||'<tr><td colspan="10" class="mt-pick">해당하는 기록이 없습니다. 이름을 줄여서(예: 「스위치」) 다시 찾아보세요.</td></tr>';
+    ||(all?'<tr><td colspan="10" class="mt-pick">해당하는 기록이 없습니다. 검색어를 바꿔서 다시 찾아보세요.</td></tr>':'<tr><td colspan="10" class="mt-pick">해당하는 기록이 없습니다. 이름을 줄여서(예: 「스위치」) 다시 찾아보세요.</td></tr>');
   document.getElementById('vmCnt').textContent='합계 '+list.length+'건';
   applyResize('vmTable','report_vm_col_v3',[76,80,140,120,200,560,80,120,100,150]);
 }
 function vmReset(){ ['vmQ','vmFrom','vmTo','vmKind','vmKw'].forEach(id=>{document.getElementById(id).value='';}); vmRows=[]; document.getElementById('vmSum').style.display='none'; document.getElementById('vmCnt').textContent='';
-  document.getElementById('vmBody').innerHTML='<tr><td colspan="10" class="mt-pick">거래처나 메이커 이름을 입력하고 조회를 누르세요.</td></tr>'; }
+  document.getElementById('vmBody').innerHTML='<tr><td colspan="10" class="mt-pick">거래처·메이커 이름 또는 내용 검색어를 입력하고 조회를 누르세요.</td></tr>'; }
 async function vmExcel(){
   if(!vmRows.length){ showToast('먼저 조회해주세요','err'); return; }
   const KL={pj:'프로젝트',wk:'주간업무',dir:'지시사항',dj:'업무일지',vc:'방문'};
