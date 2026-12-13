@@ -1357,6 +1357,17 @@ function wallPartsGroup(f, ohMM){
   if (!along) eg.rotation.y = -Math.PI/2;   // 부품 x(길이) → 세계 z, 부품 깊이 → 세계 -x
   return {eg, along, dep};
 }
+// 2026-12-13: 문·창문(설정값으로 계산해 그리는 모양)을 모양 편집기 부품으로 펼침 — 틀·유리(문짝)·손잡이 각각 상자
+function elWallParts(pp){
+  if (!pp || !elWall(pp.kind) || !(pp.ws || pp.type || Number(pp.panels) > 0)) return undefined;
+  const L = Math.max(100, Number(pp.L) || 1000), T = Math.max(10, Number(pp.T) || WALL_T), H = Math.max(100, Number(pp.H) || 1000);
+  const ws = pp.ws, glass = ws ? ws.glass !== false : pp.kind==='창문', fc = pp.fc || '#5A6068', hc = (ws && ws.hc) || '#565C64';
+  const gc = pp.color || (glass ? '#9CC3EB' : pp.kind==='셔터' ? '#C3C8CF' : '#E9C46A');
+  const src = ws ? elParts(L, T, H, ws, pp.kind==='문') : winParts(L, T, H, pp.type, Number(pp.panels) || 0);
+  const list = src.map(([a, b, w, z0, h, k]) => ({b:[Math.round(a), Math.round((T - b)/2), Math.round(z0), Math.max(1, Math.round(w)), Math.max(1, Math.round(b)), Math.max(1, Math.round(h))],
+    c:k==='h' ? hc : k==='g' ? gc : fc, op:k==='g' && glass ? 0.45 : 1, nm:k==='h' ? '손잡이' : k==='g' ? (glass ? '유리' : '문짝') : '틀'}));
+  return list.length ? {L, W:T, H, list} : undefined;
+}
 // 템플릿 값을 놓인 요소에 적용(위치·벽은 그대로) — [모양 바꾸기]·템플릿 일괄 적용 공용
 function elApplyTpl(f0, row){
   const p = row.params || {}, f = {...f0};
@@ -4269,7 +4280,7 @@ async function emSaveRow(row, isNew){
 }
 $('emForm').addEventListener('click', async e => {
   const b = e.target.closest('[data-ema]'); if (!b || !emCur) return; const a = b.dataset.ema, pp = emCur.params;
-  if (a==='shape'){ shpOpen(pp.sym==='car' || pp.sym==='truck' ? vehShpTarget(emCur.name, pp.sym, Math.max(pp.L || 1000, pp.D || 1000), Math.min(pp.L || 1000, pp.D || 1000), pp.H, pp.color, pp.parts, pp.plate) : {name:emCur.name, model:'', L:pp.L || 1000, W:elWall(pp.kind) ? (pp.T || WALL_T) : (pp.D || 1000), H:pp.H || 1000, color:pp.color || '#98A0AB', tower:false, opt:{parts:pp.parts}, resizable:!elWall(pp.kind)}, parts => { const T0 = {L:pp.L || 1000, D:pp.D || 1000, H:pp.H || 1000}; if (parts) pp.parts = parts; else delete pp.parts;
+  if (a==='shape'){ shpOpen(pp.sym==='car' || pp.sym==='truck' ? vehShpTarget(emCur.name, pp.sym, Math.max(pp.L || 1000, pp.D || 1000), Math.min(pp.L || 1000, pp.D || 1000), pp.H, pp.color, pp.parts, pp.plate) : {name:emCur.name, model:'', L:pp.L || 1000, W:elWall(pp.kind) ? (pp.T || WALL_T) : (pp.D || 1000), H:pp.H || 1000, color:pp.color || '#98A0AB', tower:false, opt:{parts:(pp.parts && pp.parts.list && pp.parts.list.length) ? pp.parts : elWallParts(pp)}, resizable:!elWall(pp.kind)}, parts => { const T0 = {L:pp.L || 1000, D:pp.D || 1000, H:pp.H || 1000}; if (parts) pp.parts = parts; else delete pp.parts;
     if (parts && !elWall(pp.kind)){ if (Math.abs(parts.L - T0.L) > 0.5) pp.L = parts.L; if (Math.abs(parts.W - T0.D) > 0.5) pp.D = parts.W; if (Math.abs(parts.H - T0.H) > 0.5) pp.H = parts.H; }   // [외형을 부품에 맞춤] → 템플릿 크기도
     renderElemPane(); flash('모양을 적용했습니다 — [저장]해야 템플릿에 남습니다'); }); return; }
   if (a==='unshape'){ delete pp.parts; emForm(); return; }
