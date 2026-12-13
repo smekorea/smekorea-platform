@@ -316,6 +316,11 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
 .elcard:hover{border-color:var(--point)}
 .elcard.on{border-color:var(--point);box-shadow:0 0 0 2px var(--point-bg)}
 .elcard small{color:#6B7280}
+.emvbar{display:flex;gap:8px;align-items:center;margin-bottom:6px}.emvbar .seg{display:inline-flex}.emvbar .seg .btn{border-radius:0}.emvbar .seg .btn.on{background:var(--point);color:#fff;border-color:var(--point)}   /* 2026-12-13 건물 요소 그림 보기 */
+.emgrid{max-height:640px;overflow:auto;border:1px solid var(--line-lt);padding:6px;background:#FBFCFD}
+.emgrid h4{margin:8px 2px 4px;font-size:12px;color:var(--point)}.emgrid h4:first-child{margin-top:0}
+.emgrid .emgc{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px}
+.emgrid .elcard{font-size:11px;padding:4px}.emgrid .elcard .emth{width:96px;height:62px;display:flex;align-items:center;justify-content:center;background:#F6F8FB}
 .elprev{border:1px solid var(--line-lt);display:flex;justify-content:center}
 .eldrag{cursor:move;user-select:none}
 .mbox.elw{cursor:move}.mbox.elw input,.mbox.elw select,.mbox.elw button,.mbox.elw .elcard{cursor:auto}.mbox.elw button,.mbox.elw .elcard{cursor:pointer}
@@ -926,7 +931,7 @@ body.s5only #appTabs{display:none!important}
     <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:12px">
       <div class="box">
         <div class="boxh"><h3>건물 요소 템플릿</h3><div class="btns"><select id="emCat" class="no-i18n" style="min-width:120px"></select><button class="btn sm" id="emNew" data-perm="c">+ 새 템플릿</button></div></div>
-        <div class="listwrap" style="max-height:640px"><table id="emTbl"><thead><tr id="emHead"></tr></thead><tbody id="emBody"></tbody></table></div>
+        <div class="emvbar"><span class="seg"><button class="btn sm" data-emv="img" data-perm="v">그림</button><button class="btn sm" data-emv="tbl" data-perm="v">표</button></span><select id="emGSort" title="정렬"></select></div><div id="emGrid" class="emgrid"></div><div class="listwrap" id="emTblWrap" style="max-height:640px"><table id="emTbl"><thead><tr id="emHead"></tr></thead><tbody id="emBody"></tbody></table></div>
         <p class="note" style="margin-top:4px">건물 기준의 [건물 요소 추가]에서 고르는 목록입니다. 기본 템플릿도 고쳐 저장하거나 다른 이름으로 저장할 수 있습니다.</p>
       </div>
       <div class="box">
@@ -1437,7 +1442,7 @@ function elThumb3d(p, w, h){
   } catch(e){ return null; }
 }
 function elSvg(p, big){
-  const k = p.kind, wpx = big==='mini' ? 46 : big ? 300 : 120, hpx = big==='mini' ? 34 : big ? 190 : 78;
+  const k = p.kind, wpx = big==='mini' ? 46 : big==='sm' ? 96 : big ? 300 : 120, hpx = big==='mini' ? 34 : big==='sm' ? 62 : big ? 190 : 78;   // 'sm': 기준정보 건물 요소 그림 보기
   const fc = p.fc || '#5A6068', glass = p.ws ? p.ws.glass !== false : k==='창문', gc = p.color || (glass ? '#9CC3EB' : k==='셔터' ? '#C3C8CF' : '#E9C46A');
   if (elWall(k)){
     const len = Math.max(100, Number(p.L) || 1000), sz = Math.max(100, Number(p.H) || 2000), sill = Math.max(0, Number(p.sill) || 0);
@@ -3652,14 +3657,12 @@ function renderElBar(){
 }
 const elClone = o => JSON.parse(JSON.stringify(o));
 function elPick(t){ elTpl = t; elCur = {name:t.name, ...elClone(t.params || {})}; if (elWall(elCur.kind) && !elCur.ws && elCur.type!=='1-AW') elCur.ws = {n:1, op:'fix', glass:elCur.kind==='창문', dir:'h'}; }
-function elList(){
-  const q = elQ.trim().toLowerCase();
-  let L = q ? ELS.filter(t => (String(t.name || '') + ' ' + String(t.cat || '')).toLowerCase().includes(q)) : elCat==='내 템플릿' ? ELS.filter(t => !t.is_default) : ELS.filter(t => t.cat===elCat);
+function elSortList(L, sk){
   // 2026-12-13: 이름·크기 오름/내림차순, 기본순은 다른 이름 저장본(★)을 원본 바로 뒤에
   const nmc = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'ko', {numeric:true});
   const area = t => { const p = t.params || {}; return (Number(p.L) || 0)*(Number(elWall(p.kind) ? p.H : p.D) || 0); };
-  if (elSortK==='name' || elSortK==='name_d'){ L = L.slice().sort(nmc); if (elSortK==='name_d') L.reverse(); }
-  else if (elSortK==='size' || elSortK==='size_d'){ const sg = elSortK==='size_d' ? -1 : 1; L = L.slice().sort((a, b) => sg*(area(a) - area(b)) || nmc(a, b)); }
+  if (sk==='name' || sk==='name_d'){ L = L.slice().sort(nmc); if (sk==='name_d') L.reverse(); }
+  else if (sk==='size' || sk==='size_d'){ const sg = sk==='size_d' ? -1 : 1; L = L.slice().sort((a, b) => sg*(area(a) - area(b)) || nmc(a, b)); }
   else {
     const base = L.filter(t => t.is_default), copies = L.filter(t => !t.is_default), after = new Map(), rest = [];
     copies.forEach(c => { const cn = String(c.name || ''), cat = c.cat;
@@ -3670,6 +3673,11 @@ function elList(){
     L = out;
   }
   return L;
+}
+function elList(){
+  const q = elQ.trim().toLowerCase();
+  let L = q ? ELS.filter(t => (String(t.name || '') + ' ' + String(t.cat || '')).toLowerCase().includes(q)) : elCat==='내 템플릿' ? ELS.filter(t => !t.is_default) : ELS.filter(t => t.cat===elCat);
+  return elSortList(L, elSortK);
 }
 function elCards(){
   const L = elList();
@@ -4217,6 +4225,8 @@ $('bSave').onclick = savePlan; $('bLoad').onclick = openLoad;
 /* ---------- 건물 요소 기준정보 (2026-12-05) ---------- */
 // 설비 사양·랙처럼: 목록표(정렬) + 수정칸 + [모양 편집]·[저장]·[다른 이름으로 저장]·[삭제]. 템플릿은 space_element(기본 템플릿도 DB 행)
 let emCur = null, emSort = {k:'sort', asc:true}, emCatSel = '';
+let emView = (() => { try { return localStorage.getItem('spaceplan_emview') || 'img'; } catch(e){ return 'img'; } })();
+let emGSortK = (() => { try { return localStorage.getItem('spaceplan_emgsort') || ''; } catch(e){ return ''; } })(), emThTok = 0;
 const EMCOLS = [{k:'cat', h:'분류', w:90}, {k:'name', h:'이름', w:220}, {k:'kind', h:'종류', w:60}, {k:'L', h:'가로', w:62}, {k:'D', h:'깊이·높이', w:70}, {k:'def', h:'구분', w:70}, {k:'fav', h:'★', w:34}];
 const emVal = (t, k) => { const pp = t.params || {}; return k==='kind' ? pp.kind || '' : k==='L' ? Number(pp.L) || 0 : k==='D' ? Number(elWall(pp.kind) ? pp.H : pp.D) || 0 : k==='def' ? (t.is_default ? 0 : 1) : k==='fav' ? (t.fav ? 1 : 0) : t[k] ?? ''; };
 function renderElemPane(){
@@ -4227,8 +4237,34 @@ function renderElemPane(){
   if (emSort.k!=='sort') rows = rows.slice().sort((a, b) => { const va = emVal(a, emSort.k), vb = emVal(b, emSort.k), r = (typeof va==='number' && typeof vb==='number') ? va - vb : String(va).localeCompare(String(vb), 'ko'); return emSort.asc ? r : -r; });
   $('emBody').innerHTML = rows.map(t => { const pp = t.params || {}; return `<tr data-emid="${esc(String(t.id))}" class="${emCur && String(emCur.id)===String(t.id) ? 'sel' : ''}" style="cursor:pointer"><td>${esc(t.cat)}</td><td class="no-i18n" style="text-align:left">${esc(t.name)}${pp.parts && pp.parts.list && pp.parts.list.length ? ' ◆' : ''}</td><td>${esc(tr(pp.kind || ''))}</td><td class="n">${fmt(pp.L || 0)}</td><td class="n">${fmt((elWall(pp.kind) ? pp.H : pp.D) || 0)}</td><td>${t.is_default ? esc(tr('기본')) : esc(tr('내 템플릿'))}</td><td>${t.fav ? '★' : ''}</td></tr>`; }).join('') || `<tr><td colspan="7" class="note">${esc(tr('템플릿이 없습니다'))}</td></tr>`;
   initColResize('emTbl', 'spaceplan_elem', EMCOLS);
+  emGridRender();
   emForm();
 }
+// 2026-12-13: 그림 보기 — 「건물 요소 추가」처럼 작은 그림 카드, 전체 분류면 분류별로 묶음. 그림은 화면에 보이는 것부터 나눠 그림
+function emGridRender(){
+  const img = emView!=='tbl';
+  document.querySelectorAll('[data-emv]').forEach(b => b.classList.toggle('on', b.dataset.emv===(img ? 'img' : 'tbl')));
+  $('emGSort').style.display = img ? '' : 'none'; $('emGrid').style.display = img ? '' : 'none'; $('emTblWrap').style.display = img ? 'none' : '';
+  $('emGSort').innerHTML = [['', '기본순'], ['name', '이름 오름차순'], ['name_d', '이름 내림차순'], ['size', '크기 작은순'], ['size_d', '크기 큰순']].map(([v, l]) => `<option value="${v}"${v===emGSortK ? ' selected' : ''}>${esc(tr(l))}</option>`).join('');
+  if (!img){ $('emGrid').innerHTML = ''; return; }
+  const cats = emCatSel ? [emCatSel] : elCats(), seen = new Set(), groups = [];
+  cats.forEach(c => { const L = ELS.filter(t => t.cat===c); L.forEach(t => seen.add(t)); if (L.length) groups.push([c, elSortList(L, emGSortK)]); });
+  if (!emCatSel){ const etc = ELS.filter(t => !seen.has(t)); if (etc.length) groups.push(['', elSortList(etc, emGSortK)]); }
+  const card = t => { const pp = t.params || {}, on = emCur && String(emCur.id)===String(t.id);
+    return `<button class="elcard${on ? ' on' : ''}" data-emid="${esc(String(t.id))}" data-perm="v"><span class="emth" data-emth="${esc(String(t.id))}"></span><span class="no-i18n">${!t.is_default ? '★ ' : ''}${esc(t.name)}${hasParts(pp) ? ' ◆' : ''}${t.fav ? ' ☆' : ''}</span><small>${fmt(pp.L || 0)}×${fmt((elWall(pp.kind) ? pp.H : pp.D) || 0)}</small></button>`; };
+  $('emGrid').innerHTML = groups.length ? groups.map(([c, L]) => `${emCatSel ? '' : `<h4 class="no-i18n">${esc(c || tr('기타'))}</h4>`}<div class="emgc">${L.map(card).join('')}</div>`).join('') : `<p class="note">${esc(tr('이 분류에 템플릿이 없습니다.'))}</p>`;
+  if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('emGrid'));
+  const tok = ++emThTok, box = $('emGrid'), cells = [...box.querySelectorAll('[data-emth]')];
+  const vis = el => { const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(); return r.bottom >= b.top && r.top <= b.bottom; };
+  cells.sort((a, b) => (vis(b) ? 1 : 0) - (vis(a) ? 1 : 0));
+  const step = () => { if (tok!==emThTok) return; const t0 = performance.now();
+    while (cells.length && performance.now() - t0 < 40){ const el = cells.shift(), t = ELS.find(q => String(q.id)===el.dataset.emth); if (t && el.isConnected) el.innerHTML = elSvg({...(t.params || {}), name:t.name}, 'sm'); }
+    if (cells.length) setTimeout(step, 0); };
+  step();
+}
+document.querySelectorAll('[data-emv]').forEach(b => b.onclick = () => { emView = b.dataset.emv; try { localStorage.setItem('spaceplan_emview', emView); } catch(e) {} emGridRender(); });
+$('emGSort').onchange = e => { emGSortK = e.target.value; try { localStorage.setItem('spaceplan_emgsort', emGSortK); } catch(err) {} emGridRender(); };
+$('emGrid').addEventListener('click', e => { const r = e.target.closest('[data-emid]'); if (!r) return; const t = ELS.find(q => String(q.id)===r.dataset.emid); if (t){ emCur = JSON.parse(JSON.stringify(t)); emCur.params = emCur.params || {}; const st = $('emGrid').scrollTop; renderElemPane(); $('emGrid').scrollTop = st; } });
 $('emCat').onchange = e => { emCatSel = e.target.value; renderElemPane(); };
 $('emHead').addEventListener('click', e => { const th = e.target.closest('[data-ems]'); if (!th) return; const k = th.dataset.ems;   // 3단계: 내림→오름→원래대로
   if (emSort.k!==k) emSort={k, asc:false}; else if (!emSort.asc) emSort={k, asc:true}; else emSort={k:'sort', asc:true};
