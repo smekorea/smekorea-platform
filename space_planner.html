@@ -1424,14 +1424,14 @@ function elSvg(p, big){
   const fc = p.fc || '#5A6068', glass = p.ws ? p.ws.glass !== false : k==='창문', gc = p.color || (glass ? '#9CC3EB' : k==='셔터' ? '#C3C8CF' : '#E9C46A');
   if (elWall(k)){
     const len = Math.max(100, Number(p.L) || 1000), sz = Math.max(100, Number(p.H) || 2000), sill = Math.max(0, Number(p.sill) || 0);
-    const parts = p.ws ? elParts(len, 150, sz, p.ws) : winParts(len, 150, sz, p.type, Number(p.panels) || 0);
+    const parts = p.ws ? elParts(len, 150, sz, p.ws, k==='문') : winParts(len, 150, sz, p.type, Number(p.panels) || 0);   // 2026-12-13: 문 손잡이 미리보기에도 반영
     const pad = Math.max(len, sz + sill) * 0.06, vw = len + pad*2, vh = sz + sill + pad*2, sw = Math.max(len, sz) / 160;
     const gid = 'eg' + Math.random().toString(36).slice(2, 8), c2 = p.c2 || GLASS_C2;
     let s = `<svg viewBox="${-pad} ${-pad - (k==='셔터' ? sz*0.1 : 0)} ${vw} ${vh + (k==='셔터' ? sz*0.1 : 0)}" width="${wpx}" height="${hpx}" preserveAspectRatio="xMidYMid meet" style="display:block;background:#F6F8FB"><defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${c2}"/><stop offset=".45" stop-color="${gc}"/><stop offset=".72" stop-color="${gc}"/><stop offset=".9" stop-color="${c2}"/><stop offset="1" stop-color="${gc}"/></linearGradient></defs>`;
     s += `<line x1="${-pad}" y1="${sz + sill}" x2="${len + pad}" y2="${sz + sill}" stroke="#98A0AB" stroke-width="${sw}"/>`;
     for (const [a, , w, z0, h, kk] of parts){
       const y = sz - z0 - h;
-      s += kk==='g' ? `<rect x="${a}" y="${y}" width="${w}" height="${h}" fill="${glass ? `url(#${gid})` : gc}" fill-opacity="${glass ? .8 : .95}"/>` : `<rect x="${a}" y="${y}" width="${w}" height="${h}" fill="${fc}"/>`;
+      s += kk==='g' ? `<rect x="${a}" y="${y}" width="${w}" height="${h}" fill="${glass ? `url(#${gid})` : gc}" fill-opacity="${glass ? .8 : .95}"/>` : `<rect x="${a}" y="${y}" width="${w}" height="${h}" fill="${kk==='h' ? '#565C64' : fc}"/>`;   // 2026-12-13: 손잡이는 금속색 고정
     }
     const ws = p.ws || {}, n = Math.max(1, Number(ws.n) || 1), dash = `stroke="#1B3A6B" stroke-width="${sw*0.8}" stroke-dasharray="${sw*4} ${sw*3}" fill="none"`;
     if (ws.op==='case' && ws.dir!=='v') for (let i = 0; i < n; i++){   // 여닫이: 손잡이 쪽 → 경첩 쪽 가운데로 모이는 선
@@ -4726,11 +4726,12 @@ window.V3 = (function(){
           const along = f.lx >= f.wy, len = along ? f.lx : f.wy;
           const gm = solid || s ? mat(gc, {transparent:true, opacity:solid ? 0.92 : 0.45}) : new THREE.MeshLambertMaterial({map:glassTex(f.color || '#BFE0F5', f.c2 || GLASS_C2, glassN(f, len)), transparent:true, opacity:0.62, depthWrite:false});
           addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, gm, s ? edgeSel : null, {kind:'f', id:f.id});
-          dep = along ? f.wy : f.lx, fm = mat(s ? 0xF2B705 : f.fc ? hx(f.fc) : 0x5A6068);
-          for (const [a, b, w, z0, h, k] of (f.ws ? elParts(len, dep, oh/MM, f.ws) : winParts(len, dep, oh/MM, f.type, Number(f.panels) || 0))){
+          dep = along ? f.wy : f.lx, fm = mat(s ? 0xF2B705 : f.fc ? hx(f.fc) : 0x5A6068), hm = mat(s ? 0xF2B705 : 0x565C64);   // 2026-12-13: hm = 손잡이 금속색
+          for (const [a, b, w, z0, h, k] of (f.ws ? elParts(len, dep, oh/MM, f.ws, f.kind==='문') : winParts(len, dep, oh/MM, f.type, Number(f.panels) || 0))){
             if (k==='g') continue;
-            if (along) addBox((f.x + a)*MM, sill + z0*MM, (f.y + (dep - b)/2)*MM, w*MM, h*MM, b*MM, fm);
-            else addBox((f.x + (dep - b)/2)*MM, sill + z0*MM, (f.y + a)*MM, b*MM, h*MM, w*MM, fm);
+            const pm = k==='h' ? hm : fm;
+            if (along) addBox((f.x + a)*MM, sill + z0*MM, (f.y + (dep - b)/2)*MM, w*MM, h*MM, b*MM, pm);
+            else addBox((f.x + (dep - b)/2)*MM, sill + z0*MM, (f.y + a)*MM, b*MM, h*MM, w*MM, pm);
           }
         } else addBox(f.x*MM, sill, f.y*MM, f.lx*MM, oh, f.wy*MM, mat(f.color ? parseInt(f.color.slice(1), 16) : isSh ? 0x9AA1AA : 0xC9A24A, {transparent:true, opacity:0.85}), s ? edgeSel : edgeN, {kind:'f', id:f.id});
         if (!isWin){ const bz = BLK().find(q => q.id===f.id); plane(bz.lx*MM, bz.wy*MM, (bz.x + bz.lx/2)*MM, 0.005, (bz.y + bz.wy/2)*MM, new THREE.MeshBasicMaterial({color:f.zc ? parseInt(f.zc.slice(1), 16) : 0xF2D16B, transparent:true, opacity:f.zop != null ? f.zop : 0.35, depthWrite:false, side:THREE.DoubleSide})); }
