@@ -1155,14 +1155,16 @@ function winParts(len, dep, sz, type, panels){
 const EL_OPS = [['fix','고정'],['slide','미닫이'],['case','여닫이'],['proj','프로젝트(밀어열기)'],['split','상부 고정 + 하부 미닫이'],['fold','폴딩'],['louver','루버'],['roll','롤링(셔터)']];
 const EL_HANDLES = [['lever','레버형'],['knob','둥근 손잡이(노브)'],['bar','세로 바형(푸시-풀)'],['push','가로 푸시바형'],['none','없음']];
 // 손잡이(2026-12-13): 문(door)에서만 그림 — 레버형(수평 막대)·노브(돌출 블록)·세로 바(긴 막대)·가로 푸시바, kind='h'(금속색 고정)
-function handleParts(a0, a1, near1, sz, d, hk){
-  const h = hk || 'lever', leafW = a1 - a0, zc = sz*0.5;
+// 2026-12-13: o = 손잡이 설정 {hz 높이(mm, 바닥 기준·0=문 높이 절반), hs 크기(%), hi 좌우 위치(맞물리는 쪽 가장자리에서 mm)} — 양문이면 모든 문짝 같은 값
+function handleParts(a0, a1, near1, sz, d, hk, o){
+  o = o || {}; const h = hk || 'lever', leafW = a1 - a0, k = Math.max(0.2, Math.min(5, (Number(o.hs) || 100)/100));
+  const zc = Number(o.hz) > 0 ? Math.min(sz, Number(o.hz)) : sz*0.5, ins = Number(o.hi) > 0 ? Math.min(leafW/2, Number(o.hi)) : 60;
   if (h==='none') return [];
-  if (h==='push'){ const w = Math.max(200, leafW*0.7), mid = (a0 + a1)/2; return [[mid - w/2, d + 40, w, zc - 20, 40, 'h']]; }
-  const pc = near1 ? a1 - 60 : a0 + 60;   // 점형 손잡이: 맞물리는 쪽(가운데) 가장자리에서 60mm 안쪽
-  if (h==='bar'){ const hh = Math.min(900, sz*0.6); return [[pc - 15, d + 60, 30, zc - hh/2, hh, 'h']]; }
-  if (h==='knob'){ return [[pc - 15, d + 40, 30, zc - 15, 30, 'h']]; }
-  return [[pc - 50, d + 50, 100, zc - 9, 18, 'h']];   // lever(기본): 수평 막대
+  if (h==='push'){ const w = Math.min(leafW, Math.max(200, leafW*0.7)*k), mid = (a0 + a1)/2; return [[mid - w/2, d + 40*k, w, zc - 20*k, 40*k, 'h']]; }
+  const pc = near1 ? a1 - ins : a0 + ins;   // 점형 손잡이: 맞물리는 쪽(가운데) 가장자리에서 ins mm 안쪽
+  if (h==='bar'){ const hh = Math.min(sz, Math.min(900, sz*0.6)*k); return [[pc - 15*k, d + 60*k, 30*k, zc - hh/2, hh, 'h']]; }
+  if (h==='knob'){ return [[pc - 15*k, d + 40*k, 30*k, zc - 15*k, 30*k, 'h']]; }
+  return [[pc - 50*k, d + 50*k, 100*k, zc - 9*k, 18*k, 'h']];   // lever(기본): 수평 막대
 }
 function elParts(len, dep, sz, ws, doorMode){
   ws = ws || {}; const n = Math.max(1, Math.min(60, Math.round(Number(ws.n) || 1))), op = ws.op || 'fix', FR = Math.max(20, Math.min(300, Number(ws.fw) || 60)), MW = Math.round(FR*0.85), fd = dep + 40, SF = Math.max(20, Math.round(FR*0.67)), sd = dep + 20;
@@ -1193,7 +1195,7 @@ function elParts(len, dep, sz, ws, doorMode){
       const a0 = len*i/n + (i===0 ? FR : MW/2), a1 = len*(i + 1)/n - (i===n - 1 ? FR : MW/2), d = op==='slide' && i % 2 ? fd : sd;
       sash(a0, a1, FR, sz - FR, d);
       if (doorMode){   // 손잡이: 여닫이·미닫이·프로젝트 문 — 가운데서 맞물리는 쪽(또는 외짝이면 오른쪽) 가장자리에
-        P.push(...handleParts(a0, a1, n===1 || i < n - 1, sz, d, ws.handle || 'lever'));
+        P.push(...handleParts(a0, a1, n===1 || i < n - 1, sz, d, ws.handle || 'lever', ws));
       }
     }
   }
@@ -1330,7 +1332,7 @@ function elDetail(f){
     <label class="f">열림 방식<select data-fws="op">${EL_OPS.map(([v, t]) => `<option value="${v}"${v===(ws.op||'fix')?' selected':''}>${t}</option>`).join('')}</select></label>
     <label class="f">나누는 방향<select data-fws="dir"><option value="h"${ws.dir!=='v'?' selected':''}>세로 칸</option><option value="v"${ws.dir==='v'?' selected':''}>가로 칸</option></select></label>
     <label class="f">판<select data-fws="glass"><option value="1"${ws.glass!==false?' selected':''}>유리</option><option value="0"${ws.glass===false?' selected':''}>막힌 판</option></select></label>
-    <label class="f">창틀 폭 (mm)<input data-fws="fw" type="number" value="${Math.round(Number(ws.fw) || 60)}"></label>${f.kind==='문' && ws.op!=='roll' && ws.op!=='fold' ? `<label class="f">손잡이 종류<select data-fws="handle">${EL_HANDLES.map(([v, t]) => `<option value="${v}"${v===(ws.handle||'lever')?' selected':''}>${t}</option>`).join('')}</select></label><label class="f">손잡이 색<input type="color" data-fws="hc" value="${esc(ws.hc || '#565C64')}" style="height:30px;padding:0"></label>` : ''}`;
+    <label class="f">창틀 폭 (mm)<input data-fws="fw" type="number" value="${Math.round(Number(ws.fw) || 60)}"></label>${f.kind==='문' && ws.op!=='roll' && ws.op!=='fold' ? `<label class="f">손잡이 종류<select data-fws="handle">${EL_HANDLES.map(([v, t]) => `<option value="${v}"${v===(ws.handle||'lever')?' selected':''}>${t}</option>`).join('')}</select></label><label class="f">손잡이 색<input type="color" data-fws="hc" value="${esc(ws.hc || '#565C64')}" style="height:30px;padding:0"></label><label class="f">손잡이 높이 (mm, 바닥 기준)<input data-fws="hz" type="number" min="0" placeholder="문 높이 절반" value="${Number(ws.hz) > 0 ? Math.round(ws.hz) : ''}"></label><label class="f">손잡이 크기 (%)<input data-fws="hs" type="number" min="20" max="500" step="10" value="${Math.round(Number(ws.hs) || 100)}"></label><label class="f">손잡이 좌우 위치 (mm, 가장자리부터)<input data-fws="hi" type="number" min="0" value="${Math.round(Number(ws.hi) || 60)}"></label>` : ''}`;
   else h += `<label class="f">짝수·열림<select data-fws="on"><option value="0" selected>기본 모양 그대로</option><option value="1">직접 정하기</option></select></label>`;
   h += `<label class="f">두께 (mm)<input data-fth="1" type="number" value="${th}"></label>`;
   if ((f.ws ? f.ws.glass !== false : f.kind==='창문')) h += `<label class="f">유리 색 2 (빛 받는 쪽)<input type="color" data-fx="c2" value="${esc(f.c2 || GLASS_C2)}" style="height:30px;padding:0"></label>`;
@@ -3640,7 +3642,7 @@ function elForm(){
       <label class="f">나누는 방향<select data-elw="dir"><option value="h"${ws.dir!=='v'?' selected':''}>세로 칸 (옆으로 나란히)</option><option value="v"${ws.dir==='v'?' selected':''}>가로 칸 (위아래로)</option></select></label>
       <label class="f">판<select data-elw="glass"><option value="1"${ws.glass!==false?' selected':''}>유리</option><option value="0"${ws.glass===false?' selected':''}>막힌 판(철재·판넬)</option></select></label>`;
     if (p.ws) h += `<label class="f">창틀 폭 (mm)<input data-elw="fw" type="number" value="${Math.round(Number(p.ws.fw) || 60)}"></label>`;
-    if (p.ws && p.kind==='문' && p.ws.op!=='roll' && p.ws.op!=='fold') h += `<label class="f">손잡이 종류<select data-elw="handle">${EL_HANDLES.map(([v, t]) => `<option value="${v}"${v===(p.ws.handle||'lever')?' selected':''}>${t}</option>`).join('')}</select></label><label class="f">손잡이 색<input type="color" data-elw="hc" value="${esc(p.ws.hc || '#565C64')}" style="height:30px;padding:0"></label>`;
+    if (p.ws && p.kind==='문' && p.ws.op!=='roll' && p.ws.op!=='fold') h += `<label class="f">손잡이 종류<select data-elw="handle">${EL_HANDLES.map(([v, t]) => `<option value="${v}"${v===(p.ws.handle||'lever')?' selected':''}>${t}</option>`).join('')}</select></label><label class="f">손잡이 색<input type="color" data-elw="hc" value="${esc(p.ws.hc || '#565C64')}" style="height:30px;padding:0"></label><label class="f">손잡이 높이 (mm, 바닥 기준)<input data-elw="hz" type="number" min="0" placeholder="문 높이 절반" value="${Number(p.ws.hz) > 0 ? Math.round(p.ws.hz) : ''}"></label><label class="f">손잡이 크기 (%)<input data-elw="hs" type="number" min="20" max="500" step="10" value="${Math.round(Number(p.ws.hs) || 100)}"></label><label class="f">손잡이 좌우 위치 (mm, 가장자리부터)<input data-elw="hi" type="number" min="0" value="${Math.round(Number(p.ws.hi) || 60)}"></label>`;
     h += num('T', '두께 (mm, 벽 방향 깊이)', p.T || WALL_T);
     h += `<label class="f">틀 색<input type="color" data-el="fc" value="${esc(p.fc || '#5A6068')}" style="height:30px;padding:0"></label>`;
   } else if (p.kind==='고정물') h += num('H', '높이 (mm, 0=천장까지)', p.H);
@@ -4195,7 +4197,7 @@ function emForm(){
       <label class="f">${esc(tr('열림 방식'))}<select data-emw="op">${EL_OPS.map(([v, l]) => `<option value="${v}"${v===(ws.op || 'fix') ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label>
       <label class="f">${esc(tr('판'))}<select data-emw="glass"><option value="1"${ws.glass!==false ? ' selected' : ''}>${esc(tr('유리'))}</option><option value="0"${ws.glass===false ? ' selected' : ''}>${esc(tr('막힌 판(철재·판넬)'))}</option></select></label>
       <label class="f">${esc(tr('틀 색'))}<input type="color" data-emk="fc" value="${esc(pp.fc || '#5A6068')}" style="height:30px;padding:0"></label>
-      ${pp.kind==='문' && ws.op!=='roll' && ws.op!=='fold' ? `<label class="f">${esc(tr('손잡이 종류'))}<select data-emw="handle">${EL_HANDLES.map(([v, l]) => `<option value="${v}"${v===(ws.handle || 'lever') ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label><label class="f">${esc(tr('손잡이 색'))}<input type="color" data-emw="hc" value="${esc(ws.hc || '#565C64')}" style="height:30px;padding:0"></label>` : ''}` : ''}
+      ${pp.kind==='문' && ws.op!=='roll' && ws.op!=='fold' ? `<label class="f">${esc(tr('손잡이 종류'))}<select data-emw="handle">${EL_HANDLES.map(([v, l]) => `<option value="${v}"${v===(ws.handle || 'lever') ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label><label class="f">${esc(tr('손잡이 색'))}<input type="color" data-emw="hc" value="${esc(ws.hc || '#565C64')}" style="height:30px;padding:0"></label><label class="f">${esc(tr('손잡이 높이 (mm, 바닥 기준)'))}<input data-emw="hz" type="number" min="0" placeholder="${esc(tr('문 높이 절반'))}" value="${Number(ws.hz) > 0 ? Math.round(ws.hz) : ''}"></label><label class="f">${esc(tr('손잡이 크기 (%)'))}<input data-emw="hs" type="number" min="20" max="500" step="10" value="${Math.round(Number(ws.hs) || 100)}"></label><label class="f">${esc(tr('손잡이 좌우 위치 (mm, 가장자리부터)'))}<input data-emw="hi" type="number" min="0" value="${Math.round(Number(ws.hi) || 60)}"></label>` : ''}` : ''}
     <label class="f">${esc(tr('색'))}<input type="color" data-emk="color" value="${esc(pp.color || '#98A0AB')}" style="height:30px;padding:0"></label>
     ${pp.sym ? `<label class="f">${esc(tr('특수 모양'))}<input value="${esc(pp.sym)}" disabled class="no-i18n"></label>` : ''}
     ${pp.sym==='truck' ? `<label class="f">${esc(tr('차량 번호'))}<input data-emk="plate" class="no-i18n" value="${esc(pp.plate || '')}" placeholder="96머4175"></label>` : ''}
