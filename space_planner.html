@@ -317,7 +317,8 @@ textarea.paste{width:100%;min-height:150px;font-size:12.5px;padding:8px;border:1
 .elcard.on{border-color:var(--point);box-shadow:0 0 0 2px var(--point-bg)}
 .elcard small{color:#6B7280}
 .emvbar{display:flex;gap:8px;align-items:center;margin-bottom:6px}.emvbar .seg{display:inline-flex}.emvbar .seg .btn{border-radius:0}.emvbar .seg .btn.on{background:var(--point);color:#fff;border-color:var(--point)}   /* 2026-12-13 건물 요소 그림 보기 */
-.emgrid{max-height:640px;overflow:auto;border:1px solid var(--line-lt);padding:6px;background:#FBFCFD}
+.emgrid{display:grid;grid-template-columns:130px minmax(0,1fr);gap:8px;height:640px;border:1px solid var(--line-lt);padding:6px;background:#FBFCFD}
+.emgrid .emgcats{overflow:auto}.emgrid .emgcards{overflow:auto;min-width:0}
 .emgrid h4{margin:8px 2px 4px;font-size:12px;color:var(--point)}.emgrid h4:first-child{margin-top:0}
 .emgrid .emgc{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:6px}
 .emgrid .elcard{font-size:11px;padding:4px}.emgrid .elcard .emth{width:96px;height:62px;display:flex;align-items:center;justify-content:center;background:#F6F8FB}
@@ -4226,6 +4227,8 @@ $('bSave').onclick = savePlan; $('bLoad').onclick = openLoad;
 // 설비 사양·랙처럼: 목록표(정렬) + 수정칸 + [모양 편집]·[저장]·[다른 이름으로 저장]·[삭제]. 템플릿은 space_element(기본 템플릿도 DB 행)
 let emCur = null, emSort = {k:'sort', asc:true}, emCatSel = '';
 let emView = (() => { try { return localStorage.getItem('spaceplan_emview') || 'img'; } catch(e){ return 'img'; } })();
+let emGCat = (() => { try { const v = localStorage.getItem('spaceplan_emgcat'); return v==null ? '창문' : v; } catch(e){ return '창문'; } })();   // 그림 보기 왼쪽 분류 버튼('' = 전체)
+emCatSel = emGCat && emGCat!=='내 템플릿' ? emGCat : '';   // 표 보기 분류도 같은 분류로 시작
 let emGSortK = (() => { try { return localStorage.getItem('spaceplan_emgsort') || ''; } catch(e){ return ''; } })(), emThTok = 0;
 const EMCOLS = [{k:'cat', h:'분류', w:90}, {k:'name', h:'이름', w:220}, {k:'kind', h:'종류', w:60}, {k:'L', h:'가로', w:62}, {k:'D', h:'깊이·높이', w:70}, {k:'def', h:'구분', w:70}, {k:'fav', h:'★', w:34}];
 const emVal = (t, k) => { const pp = t.params || {}; return k==='kind' ? pp.kind || '' : k==='L' ? Number(pp.L) || 0 : k==='D' ? Number(elWall(pp.kind) ? pp.H : pp.D) || 0 : k==='def' ? (t.is_default ? 0 : 1) : k==='fav' ? (t.fav ? 1 : 0) : t[k] ?? ''; };
@@ -4244,17 +4247,23 @@ function renderElemPane(){
 function emGridRender(){
   const img = emView!=='tbl';
   document.querySelectorAll('[data-emv]').forEach(b => b.classList.toggle('on', b.dataset.emv===(img ? 'img' : 'tbl')));
-  $('emGSort').style.display = img ? '' : 'none'; $('emGrid').style.display = img ? '' : 'none'; $('emTblWrap').style.display = img ? 'none' : '';
+  $('emGSort').style.display = img ? '' : 'none'; $('emCat').style.display = img ? 'none' : ''; $('emGrid').style.display = img ? '' : 'none'; $('emTblWrap').style.display = img ? 'none' : '';
   $('emGSort').innerHTML = [['', '기본순'], ['name', '이름 오름차순'], ['name_d', '이름 내림차순'], ['size', '크기 작은순'], ['size_d', '크기 큰순']].map(([v, l]) => `<option value="${v}"${v===emGSortK ? ' selected' : ''}>${esc(tr(l))}</option>`).join('');
   if (!img){ $('emGrid').innerHTML = ''; return; }
-  const cats = emCatSel ? [emCatSel] : elCats(), seen = new Set(), groups = [];
-  cats.forEach(c => { const L = ELS.filter(t => t.cat===c); L.forEach(t => seen.add(t)); if (L.length) groups.push([c, elSortList(L, emGSortK)]); });
-  if (!emCatSel){ const etc = ELS.filter(t => !seen.has(t)); if (etc.length) groups.push(['', elSortList(etc, emGSortK)]); }
+  const allC = elCats(), seen = new Set(), groups = [];
+  if (emGCat && emGCat!=='내 템플릿' && !allC.includes(emGCat)) emGCat = allC[0] || '';
+  if (emGCat==='내 템플릿'){ const L = ELS.filter(t => !t.is_default); if (L.length) groups.push(['내 템플릿', elSortList(L, emGSortK)]); }
+  else if (emGCat){ const L = ELS.filter(t => t.cat===emGCat); if (L.length) groups.push([emGCat, elSortList(L, emGSortK)]); }
+  else { allC.forEach(c => { const L = ELS.filter(t => t.cat===c); L.forEach(t => seen.add(t)); if (L.length) groups.push([c, elSortList(L, emGSortK)]); });
+    const etc = ELS.filter(t => !seen.has(t)); if (etc.length) groups.push(['', elSortList(etc, emGSortK)]); }
+  const catBtns = ['', ...allC, '내 템플릿'].map(c => `<button class="btn sm${c===emGCat ? ' on' : ''}" data-emgc="${esc(c)}" data-perm="v">${esc(c || tr('전체'))}</button>`).join('');
   const card = t => { const pp = t.params || {}, on = emCur && String(emCur.id)===String(t.id);
     return `<button class="elcard${on ? ' on' : ''}" data-emid="${esc(String(t.id))}" data-perm="v"><span class="emth" data-emth="${esc(String(t.id))}"></span><span class="no-i18n">${!t.is_default ? '★ ' : ''}${esc(t.name)}${hasParts(pp) ? ' ◆' : ''}${t.fav ? ' ☆' : ''}</span><small>${fmt(pp.L || 0)}×${fmt((elWall(pp.kind) ? pp.H : pp.D) || 0)}</small></button>`; };
-  $('emGrid').innerHTML = groups.length ? groups.map(([c, L]) => `${emCatSel ? '' : `<h4 class="no-i18n">${esc(c || tr('기타'))}</h4>`}<div class="emgc">${L.map(card).join('')}</div>`).join('') : `<p class="note">${esc(tr('이 분류에 템플릿이 없습니다.'))}</p>`;
+  const st0 = $('emGrid').querySelector('.emgcards') ? $('emGrid').querySelector('.emgcards').scrollTop : 0;
+  $('emGrid').innerHTML = `<div class="elcats emgcats">${catBtns}</div><div class="emgcards">` + (groups.length ? groups.map(([c, L]) => `${emGCat ? '' : `<h4 class="no-i18n">${esc(c || tr('기타'))}</h4>`}<div class="emgc">${L.map(card).join('')}</div>`).join('') : `<p class="note">${esc(tr('이 분류에 템플릿이 없습니다.'))}</p>`) + '</div>';
+  $('emGrid').querySelector('.emgcards').scrollTop = st0;
   if (window.SMERP_AUTH && SMERP_AUTH.apply) SMERP_AUTH.apply($('emGrid'));
-  const tok = ++emThTok, box = $('emGrid'), cells = [...box.querySelectorAll('[data-emth]')];
+  const tok = ++emThTok, box = $('emGrid').querySelector('.emgcards'), cells = [...box.querySelectorAll('[data-emth]')];
   const vis = el => { const r = el.getBoundingClientRect(), b = box.getBoundingClientRect(); return r.bottom >= b.top && r.top <= b.bottom; };
   cells.sort((a, b) => (vis(b) ? 1 : 0) - (vis(a) ? 1 : 0));
   const step = () => { if (tok!==emThTok) return; const t0 = performance.now();
@@ -4264,8 +4273,8 @@ function emGridRender(){
 }
 document.querySelectorAll('[data-emv]').forEach(b => b.onclick = () => { emView = b.dataset.emv; try { localStorage.setItem('spaceplan_emview', emView); } catch(e) {} emGridRender(); });
 $('emGSort').onchange = e => { emGSortK = e.target.value; try { localStorage.setItem('spaceplan_emgsort', emGSortK); } catch(err) {} emGridRender(); };
-$('emGrid').addEventListener('click', e => { const r = e.target.closest('[data-emid]'); if (!r) return; const t = ELS.find(q => String(q.id)===r.dataset.emid); if (t){ emCur = JSON.parse(JSON.stringify(t)); emCur.params = emCur.params || {}; const st = $('emGrid').scrollTop; renderElemPane(); $('emGrid').scrollTop = st; } });
-$('emCat').onchange = e => { emCatSel = e.target.value; renderElemPane(); };
+$('emGrid').addEventListener('click', e => { const cb = e.target.closest('[data-emgc]'); if (cb){ emGCat = cb.dataset.emgc; try { localStorage.setItem('spaceplan_emgcat', emGCat); } catch(err) {} emCatSel = emGCat && emGCat!=='내 템플릿' ? emGCat : ''; const cs = $('emGrid').querySelector('.emgcards'); if (cs) cs.scrollTop = 0; renderElemPane(); return; } const r = e.target.closest('[data-emid]'); if (!r) return; const t = ELS.find(q => String(q.id)===r.dataset.emid); if (t){ emCur = JSON.parse(JSON.stringify(t)); emCur.params = emCur.params || {}; renderElemPane(); } });
+$('emCat').onchange = e => { emCatSel = e.target.value; emGCat = emCatSel; try { localStorage.setItem('spaceplan_emgcat', emGCat); } catch(err) {} renderElemPane(); };
 $('emHead').addEventListener('click', e => { const th = e.target.closest('[data-ems]'); if (!th) return; const k = th.dataset.ems;   // 3단계: 내림→오름→원래대로
   if (emSort.k!==k) emSort={k, asc:false}; else if (!emSort.asc) emSort={k, asc:true}; else emSort={k:'sort', asc:true};
   renderElemPane(); });
