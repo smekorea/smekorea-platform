@@ -4428,7 +4428,7 @@ function emForm(){
       <label class="f">${esc(tr('판'))}<select data-emw="glass"><option value="1"${ws.glass!==false ? ' selected' : ''}>${esc(tr('유리'))}</option><option value="0"${ws.glass===false ? ' selected' : ''}>${esc(tr('막힌 판(철재·판넬)'))}</option></select></label>
       <label class="f">${esc(tr('틀 색'))}<input type="color" data-emk="fc" value="${esc(pp.fc || '#5A6068')}" style="height:30px;padding:0"></label>
       ${pp.kind==='문' && ws.op!=='roll' && ws.op!=='fold' ? `<label class="f">${esc(tr('손잡이 종류'))}<select data-emw="handle">${EL_HANDLES.map(([v, l]) => `<option value="${v}"${v===(ws.handle || 'lever') ? ' selected' : ''}>${esc(tr(l))}</option>`).join('')}</select></label><label class="f">${esc(tr('손잡이 색'))}<input type="color" data-emw="hc" value="${esc(ws.hc || '#565C64')}" style="height:30px;padding:0"></label><label class="f">${esc(tr('손잡이 높이 (mm, 바닥 기준)'))}<input data-emw="hz" type="number" min="0" placeholder="${esc(tr('문 높이 절반'))}" value="${Number(ws.hz) > 0 ? Math.round(ws.hz) : ''}"></label><label class="f">${esc(tr('손잡이 크기 (%)'))}<input data-emw="hs" type="number" min="20" max="500" step="10" value="${Math.round(Number(ws.hs) || 100)}"></label><label class="f">${esc(tr('손잡이 좌우 위치 (mm, 가장자리부터)'))}<input data-emw="hi" type="number" min="0" value="${Math.round(Number(ws.hi) || 60)}"></label>` : ''}` : ''}
-    <label class="f">${esc(tr('색'))}<input type="color" data-emk="color" value="${esc(pp.color || '#98A0AB')}" style="height:30px;padding:0"></label>
+    ${hasParts(pp) ? `<label class="f" title="${esc(tr('가장 많이 쓴 부품 색입니다. 바꾸면 이 색인 부품이 모두 새 색으로 바뀌고, 다른 색 부품(손잡이·바퀴 등)은 그대로입니다'))}">${esc(tr('전체 색 (같은 색 부품 한꺼번에)'))}<input type="color" data-emk="color" value="${esc(partsMainColor(pp.parts) || pp.color || '#98A0AB')}" style="height:30px;padding:0"></label>` : `<label class="f">${esc(tr('색'))}<input type="color" data-emk="color" value="${esc(pp.color || '#98A0AB')}" style="height:30px;padding:0"></label>`}
     ${pp.sym ? `<label class="f">${esc(tr('특수 모양'))}<input value="${esc(pp.sym)}" disabled class="no-i18n"></label>` : ''}
     ${pp.sym==='truck' ? `<label class="f">${esc(tr('차량 번호'))}<input data-emk="plate" class="no-i18n" value="${esc(pp.plate || '')}" placeholder="96머4175"></label>` : ''}
   </div>
@@ -4464,9 +4464,23 @@ function emPrev3d(t){
   if (emR.lastId !== (t.id || 'new') || emR.lastR !== R){ emR.cam.position.set(L*M/2 - R*1.1, R*0.95, W*M/2 - R*1.6); emR.lastId = t.id || 'new'; emR.lastR = R; }
   emR.ctl.update(); requestAnimationFrame(() => { const w = emR.box.clientWidth, h = emR.box.clientHeight; if (w && h){ emR.r.setSize(w, h); emR.cam.aspect = w / h; emR.cam.updateProjectionMatrix(); } emR.r.render(emR.sc, emR.cam); });
 }
+// 가장 많이 쓴 부품 색 — 부품 부피(상자·원기둥·구·단면) 합이 가장 큰 색 (같으면 개수)
+function partsMainColor(cl){
+  if (!cl || !Array.isArray(cl.list)) return '';
+  const vol = {}; cl.list.forEach(q => { if (!q || !q.c) return; const c = String(q.c).toUpperCase(); let v = 1;
+    if (q.b) v = Math.abs(q.b[3]*q.b[4]*q.b[5]); else if (q.cy) v = Math.PI*(q.r || 0)**2*(q.h || 0); else if (q.sp) v = 4/3*Math.PI*(q.r || 0)**3;
+    else if (q.p && q.p.length > 2){ let a = 0; q.p.forEach((pt, i) => { const n = q.p[(i + 1) % q.p.length]; a += pt[0]*n[1] - n[0]*pt[1]; }); v = Math.abs(a/2)*(q.d || 1); }
+    vol[c] = (vol[c] || 0) + (v || 1); });
+  let best = '', bv = -1; Object.entries(vol).forEach(([c, v]) => { if (v > bv){ bv = v; best = c; } });
+  return /^#[0-9A-F]{6}$/.test(best) ? best : '';
+}
 $('emForm').addEventListener('change', e => {
   if (!emCur) return; const k = e.target.dataset.emk, w = e.target.dataset.emw, pp = emCur.params;
   if (k==='name' || k==='cat') emCur[k] = e.target.value.trim();
+  else if (k==='color' && hasParts(pp)){   // 2026-12-14: 모양이 있으면 「전체 색」 — 가장 많이 쓴 부품 색과 같은 부품만 새 색으로
+    const old = partsMainColor(pp.parts), nv = e.target.value.toUpperCase();
+    if (old) pp.parts.list.forEach(q => { if (q && String(q.c || '').toUpperCase()===old) q.c = nv; });
+    pp.color = nv; }
   else if (k==='kind' || k==='color' || k==='fc') pp[k] = e.target.value;
   else if (k==='plate'){ const v = e.target.value.trim(); if (v) pp.plate = v; else delete pp.plate; }
   else if (k) pp[k] = Math.max(0, Number(e.target.value) || 0);
