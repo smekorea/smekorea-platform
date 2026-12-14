@@ -20,10 +20,10 @@
    ── v1.10: 글로벌 조직도 위치 계산 방식 — 해외법인(왼쪽) → 연구소 부서 → 본사 부서 → CFO, 개발기획·영업팀은 본사 부서 가로선(연구소·상무 공유),
             해외법인은 상무이사 박스 왼쪽에서 별도 선(연구소 세로선과 겹치는 곳 넘어가기 표시 .kr-jump) · 엑셀 동일
    ── v1.9: 글로벌 조직도 본사도 부서 기준(대표→[연구소·상무·CFO], 연구소·CFO 한 단 아래) / SMEKR 선 1.5px 테두리·숫자 삭제·근무연수 표시에 따라 칸 너비
-   ── v1.8: SMEKR 조직도 연결선을 엑셀 원본과 동일하게 — 대표→[연구소·상무·CFO], 연구소·상무→부서 가로선, CFO→국내CFO
+   ── v1.8: SMEKR 조직도 연결선을 엑셀 원본과 동일하게 — 대표→[연구소·상무·CFO], 연구소·상무→부서 가로선, CFO→재경팀
    ── v1.7: 메뉴명 「글로벌 조직도」→「조직도」, 탭 [🌐 글로벌 조직도 | 🏢 SMEKR 조직도 | 📜 조직 이력]
             SMEKR 조직도: 대표이사 → 상무이사 → (연구소 · 상무 직속 · CFO) → 부서 (부서 기준 배치, reports_to 미사용)
-            연구소 산하: 개발기획·영업팀 / CFO 산하: 국내CFO / 그 외 부서는 상무 직속 (KR_LAYOUT) · 엑셀 다운로드
+            연구소 산하: 개발기획팀·영업팀 / CFO 산하: 재경팀 / 그 외 부서는 상무 직속 (KR_LAYOUT) · 엑셀 다운로드
    ── v1.6: 상단 [⧉ 새창열기] 추가 (현재 화면 유지 + 메인을 새 탭)
    ── v1.5: 비상연락망 개인 메일 삭제(대표메일만), 조직 이력 탭에 등록·수정·삭제(경영 전용 인증)
    ── v1.3: 부서·이름 위 숫자 제거, 우측 상단 법인별 인원
@@ -644,7 +644,7 @@ const ENT = {
   SMETH:{code:'SMETH', country:'THAI',  label:'태국'}
 };
 const OVERSEAS_ORDER = ['GSMEIN','SMECN','SMETH'];           // 엑셀 좌→우 순서
-const DEPT_ORDER = ['개발기획','해외소싱영업','구매영업1팀','구매영업2팀','제조팀','구매영업마감','출하팀','국내CFO'];
+const DEPT_ORDER = ['개발기획팀','개발구매팀','자재구매팀','제조팀','출하팀','재경팀'];
 const EMP_COLS = 'id,emp_no,entity,name,name_local,rank,dept,title,reports_to,sort_no,org_order,join_date,phone'; // 비밀번호 미조회 (연락처는 비상연락망용)
 
 let EMPS = [], HC = [], HIST = [], DEPTS = [], ENTS = [];
@@ -775,7 +775,7 @@ const ovRowText = r => r.blank ? '' : (dispName(r.emp) + (r.withRank && r.emp.ra
 
 function buildModel(){
   // v1.9 (2026-11-10) — 본사는 SMEKR 조직도와 같은 부서 기준(KR_LAYOUT): 대표 → [연구소 · 상무이사 · CFO]
-  //   연구소 → 개발기획·영업팀 / 상무이사 → 해외법인 3곳 + 상무 직속 부서 / CFO → 국내CFO (reports_to 미사용)
+  //   연구소 → 개발기획팀·영업팀 / 상무이사 → 해외법인 3곳 + 상무 직속 부서 / CFO → 재경팀 (reports_to 미사용)
   byId = {}; kids = {};
   EMPS.forEach(e=>{ byId[e.id]=e; });
   EMPS.forEach(e=>{ if(e.reports_to && byId[e.reports_to]) (kids[e.reports_to]=kids[e.reports_to]||[]).push(e); });
@@ -928,7 +928,7 @@ const CT_TITLES = ['대표이사','상무이사','CFO','법인장','부총경리
 const CT_ENT_ORDER = ['KOREA','SMECN','SMETH','GSMEIN'];
 let ctSortKey = null, ctSortAsc = true;
 function contactRows(){
-  // 대표메일: 부서 대표메일(org_dept.rep_email, 예: 본사 국내CFO) → 없으면 법인 대표메일(org_entity)
+  // 대표메일: 부서 대표메일(org_dept.rep_email, 예: 본사 재경팀) → 없으면 법인 대표메일(org_entity)
   const rep = (ent, dept) => (DEPTS.find(x=>x.entity===ent && x.dept===dept)||{}).rep_email || (ENTS.find(x=>x.entity===ent)||{}).rep_email || '';
   return EMPS.filter(e=>CT_TITLES.includes(e.title))
     .sort((a,b)=>(CT_ENT_ORDER.indexOf(a.entity)-CT_ENT_ORDER.indexOf(b.entity)) ||
@@ -1247,12 +1247,12 @@ async function downloadExcel(){
 /* ══ v1.7 SMEKR 조직도 (부서 기준 배치) ══ */
 // 3단: 연구소(소장) · 상무 직속(박스 없이 선만) · CFO — 각 아래 부서. 목록에 없는 본사 부서는 상무 직속으로 자동 배치
 const KR_LAYOUT = [
-  { key:'lab', cap:'연구소',  pick:e=>e.dept==='연구소',   depts:['개발기획'] },
-  { key:'hq',  cap:'',        pick:null,                  depts:['해외소싱영업','구매영업1팀','구매영업2팀','제조팀','구매영업마감','출하팀'] },
-  { key:'cfo', cap:'해외CFO', pick:e=>e.title==='CFO',    depts:['국내CFO'] }
+  { key:'lab', cap:'연구소', pick:e=>e.dept==='연구소',   depts:['개발기획팀','영업팀'] },
+  { key:'hq',  cap:'',       pick:null,                  depts:['개발구매팀','자재구매팀','제조팀','출하팀'] },
+  { key:'cfo', cap:'CFO',    pick:e=>e.title==='CFO',    depts:['재경팀'] }
 ];
-const KR_TOP_DEPTS = ['대표이사','상무이사','연구소','해외CFO'];
-const KR_GRP_LABEL = {lab:'연구소', hq:'상무 직속', cfo:'해외CFO'};
+const KR_TOP_DEPTS = ['대표이사','상무이사','연구소'];
+const KR_GRP_LABEL = {lab:'연구소', hq:'상무 직속', cfo:'CFO'};
 // V20261205-01 — 부서 순서·소속 줄은 org_dept(grp·sort_no)에서 읽음 (순서 편집으로 변경). grp가 하나도 없으면 KR_LAYOUT 기본값
 function krLayoutDef(){
   const kd = DEPTS.filter(d=>d.entity==='KOREA');
@@ -1291,7 +1291,7 @@ function buildKr(){
 }
 const krUnitN = u => 1 + u.members.length + hcSum(u.hc);
 // v1.8 (2026-11-10) — 엑셀 원본(SMEKR조직도) 연결선: 대표이사 → 가로선 → [연구소 · 상무이사 · CFO]
-//   연구소·상무이사 → 같은 부서 가로선(연구소 부서 + 상무 직속 부서) / CFO → 국내CFO 단독 세로선
+//   연구소·상무이사 → 같은 부서 가로선(연구소 부서 + 상무 직속 부서) / CFO → 재경팀 단독 세로선
 //   연구소·CFO 박스는 상무이사 박스보다 한 단 아래 / 대표이사는 상무이사 세로선 위
 // v1.9 — 칸 너비는 근무연수 표시 여부를 따름(글로벌과 동일: 표시 149 / 숨김 119)
 const KR_G = 24, KR_CFO_GAP = 46, KR_BOX = 104;   // v1.11 — 부서 간격 14 → 24 (SMEKR 조직도만)
