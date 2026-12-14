@@ -6983,6 +6983,22 @@ function luEaten(ds){ const k=luKstNow(); return ds<k.ymd||(ds===k.ymd&&k.min>=1
 const LU_DEPT_ORDER=['대표이사','상무이사','연구소','재경팀','개발기획','해외소싱영업','구매영업1팀','구매영업2팀','제조팀','구매영업마감','출하팀'];
 function luDept(d){ return (d==='국내CFO'||d==='해외CFO')?'재경팀':(d||''); }
 function luDeptIdx(d){ const i=LU_DEPT_ORDER.indexOf(luDept(d)); return i<0?(d==='손님'?100:99):i; }
+// V20261214-07: 부서는 주문 당시 값이 아니라 지금 직원관리 부서 기준(조승연 → 구매영업마감), 부서 안 순서는 조직도와 같게
+const LU_RANK=['대표이사','부사장','전무','상무','소장','이사','실장','부장','차장','책임','과장','선임','대리','주임','사원'];
+let luEmpMap=null;
+async function luEmps(){
+  if(luEmpMap) return luEmpMap;
+  luEmpMap={};
+  try{ const {data}=await SB.from('employees').select('id,emp_no,dept,title,rank,join_date,org_order').eq('entity','KOREA'); (data||[]).forEach(e=>{ luEmpMap[e.id]=e; }); }catch(e){}
+  return luEmpMap;
+}
+function luEmpDept(id,fallback){ const e=luEmpMap&&luEmpMap[id]; return luDept(e&&e.dept?e.dept:fallback); }
+function luMemCmp(ia,ib){
+  const a=(luEmpMap&&luEmpMap[ia])||{}, b=(luEmpMap&&luEmpMap[ib])||{};
+  const head=e=>e.title==='CFO'?0:e.title==='팀장'?1:2, rk=e=>{ const i=LU_RANK.indexOf(String(e.rank||'').trim()); return i<0?99:i; };
+  return (head(a)-head(b)) || ((a.org_order??1e9)-(b.org_order??1e9)) || (rk(a)-rk(b))
+    || String(a.join_date||'9999-12-31').localeCompare(String(b.join_date||'9999-12-31')) || ((a.emp_no||0)-(b.emp_no||0));
+}
 function luDeptCmp(a,b){ return (luDeptIdx(a)-luDeptIdx(b))||String(luDept(a)).localeCompare(String(luDept(b))); }
 let lunchMine={}, lunchDin={}, lunchMonth=null, lunchMonth2=null, luSubCur='apply', luBusy=false, luMonRows=[], luSortKey='dept', luSortAsc=true, luSortRaw=true, luTimer=null;   // v3.84: 3단계 정렬
 // V20261125-03: 시범 운영 — 우선 상무(empId 2)에게만 표시. 전체 공개 시 empId 조건만 빼면 본사(KOREA) 전체
@@ -7333,7 +7349,8 @@ async function lunchDayRender(silent){
   const box=document.getElementById('luCap'); if(!silent) box.innerHTML='불러오는 중…';
   const dts=[...new Set([luDayD.중식,luDayD.석식])];
   try{
-    const {data,error}=await SB.from('lunch_orders').select('order_date,emp_name,dept,meal_type').in('order_date',dts).eq('status','주문').order('dept').order('emp_name').limit(500);
+    await luEmps();
+    const {data,error}=await SB.from('lunch_orders').select('order_date,employee_id,emp_name,dept,meal_type').in('order_date',dts).eq('status','주문').order('dept').order('emp_name').limit(500);
     if(error) throw error;
     const rows=data||[], od=r=>String(r.order_date).slice(0,10);
     luDayRows=rows.filter(r=>r.meal_type!=='석식'&&od(r)===luDayD.중식); luDayDin=rows.filter(r=>r.meal_type==='석식'&&od(r)===luDayD.석식);
@@ -7342,7 +7359,7 @@ async function lunchDayRender(silent){
     const cap=mt=>{
       const ds=luDayD[mt], dn=mt==='석식', st=dn?luDayDin:luDayRows, gs=luDayGuests.filter(g=>(g.meal_type||'중식')===mt), gn=gs.reduce((a2,r)=>a2+r.qty,0), tot=st.length+gn, by={};
       const closed=!luOpenMeal(ds,mt);
-      st.forEach(r=>{ const dk=luDept(r.dept)||'-'; (by[dk]=by[dk]||[]).push(r.emp_name); });
+      st.slice().sort((p,q)=>luMemCmp(p.employee_id,q.employee_id)||String(p.emp_name).localeCompare(String(q.emp_name))).forEach(r=>{ const dk=luEmpDept(r.employee_id,r.dept)||'-'; (by[dk]=by[dk]||[]).push(r.emp_name); });
       const stx=closed?`<span class="st order">마감 — 지금 주문하세요</span>`:`<span class="st wait">마감 전 — 변동 가능 (${dn?'당일 11:00':luMd(luDeadline(ds))+' 14:00'} 마감)</span>`;
       return `<div class="lu-cap${closed?' due':''}"><div class="t1">${LUNCH_VENDOR} 도시락 주문 · ㈜에스엠이코리아 <span class="lu-tg ${dn?'co':'me'}">${dn?'석식 · 17시 배달 · 회사 부담':'중식 · 12시 배달'}</span></div>`
         +`<div class="t2">${ds.slice(0,4)}년 ${+ds.slice(5,7)}월 ${+ds.slice(8,10)}일 (${LU_DOW[luDow(ds)]}) ${mt}</div>`
@@ -7442,6 +7459,7 @@ async function lunchMonRender(){
   const a=lunchMonth2.split('-'), y=+a[0], m=+a[1], last=new Date(Date.UTC(y,m,0)).getUTCDate();
   document.getElementById('luMonLbl2').textContent=y+'년 '+m+'월'; luTopLabel();
   try{
+    await luEmps();
     let all=[], from=0;
     while(true){
       const {data,error}=await SB.from('lunch_orders').select('order_date,employee_id,emp_name,dept,price,meal_type').eq('status','주문').gte('order_date',lunchMonth2+'-01').lte('order_date',lunchMonth2+'-'+p2(last)).order('id').range(from,from+999);
@@ -7449,7 +7467,7 @@ async function lunchMonRender(){
     }
     const by={};
     all.forEach(r=>{ const grp=r.meal_type==='석식'?'석식':'개인중식', key=grp+'|'+r.employee_id, d=+String(r.order_date).slice(8,10);
-      const o=by[key]=by[key]||{grp:grp,name:r.emp_name,dept:luDept(r.dept),days:{},cnt:0,amt:0}; o.days[d]=(o.days[d]||0)+1; o.cnt++; o.amt+=(r.price||LUNCH_PRICE); });
+      const o=by[key]=by[key]||{grp:grp,name:r.emp_name,eid:r.employee_id,dept:luEmpDept(r.employee_id,r.dept),days:{},cnt:0,amt:0}; o.days[d]=(o.days[d]||0)+1; o.cnt++; o.amt+=(r.price||LUNCH_PRICE); });
     const g=await SB.from('lunch_guest_orders').select('order_date,company,qty,price,emp_name,meal_type').eq('status','주문').gte('order_date',lunchMonth2+'-01').lte('order_date',lunchMonth2+'-'+p2(last)).order('order_date').limit(1000); luMonGuest=g.data||[];
     luMonGuest.forEach(r=>{ const grp=r.meal_type==='석식'?'석식손님':'손님중식', key=grp+'|'+r.company, d=+String(r.order_date).slice(8,10);
       const o=by[key]=by[key]||{grp:grp,name:r.company,dept:'손님',days:{},cnt:0,amt:0,guest:true}; o.days[d]=(o.days[d]||0)+r.qty; o.cnt+=r.qty; o.amt+=r.qty*(r.price||LUNCH_PRICE); });
@@ -7460,7 +7478,7 @@ async function lunchMonRender(){
 function lunchMonDraw(){
   const a=lunchMonth2.split('-'), y=+a[0], m=+a[1], last=new Date(Date.UTC(y,m,0)).getUTCDate();
   const k=luSortKey, dir=luSortAsc?1:-1;
-  const srt=arr=>arr.slice().sort((p,q)=>{ const x=p[k], z=q[k]; return (k==='dept'?luDeptCmp(x,z):typeof x==='number'?x-z:String(x).localeCompare(String(z)))*dir||String(p.name).localeCompare(String(q.name)); });
+  const srt=arr=>arr.slice().sort((p,q)=>{ const x=p[k], z=q[k]; return (k==='dept'?luDeptCmp(x,z):typeof x==='number'?x-z:String(x).localeCompare(String(z)))*dir||(k==='dept'?luMemCmp(p.eid,q.eid):0)||String(p.name).localeCompare(String(q.name)); });
   const ic=key=>(!luSortRaw&&k===key)?`<span class="sort-icon">${luSortAsc?'↑':'↓'}</span>`:'';
   const wrapW=(document.querySelector('#lu-p-mon .lu-tblwrap')||{}).clientWidth||0, FIX=74+36+90+90+52+96+80+70;
   const dayW=Math.max(36,Math.floor((wrapW-2-FIX)/last));   // V20261201-01: 「12/31」이 들어가게 최소 36px   // V20261125-11: 한 달이 화면 폭에 다 보이게
@@ -7544,7 +7562,7 @@ async function lunchMonExcel(){
   let r=5; const T={me:{c:0,a:0,d:new Array(last+1).fill(0)},co:{c:0,a:0,d:new Array(last+1).fill(0)}};
   const money=(row,c0,cnt,amt,o)=>{ const sup=Math.round(amt/1.1); [cnt,amt,sup,amt-sup].forEach((v,k)=>{ const c=row.getCell(c0+k); c.value=v; c.numFmt='#,##0'; c.alignment={horizontal:k===0?'center':'right',vertical:'middle'}; c.font=fnt(o); }); };
   LU_GRP.forEach(gp=>{
-    const rows=luMonRows.filter(x=>x.grp===gp).sort((p,q)=>luDeptCmp(p.dept,q.dept)||String(p.name).localeCompare(String(q.name))); if(!rows.length) return;
+    const rows=luMonRows.filter(x=>x.grp===gp).sort((p,q)=>luDeptCmp(p.dept,q.dept)||luMemCmp(p.eid,q.eid)||String(p.name).localeCompare(String(q.name))); if(!rows.length) return;
     const r0=r, TT=gp==='개인중식'?T.me:T.co, sd=new Array(last+1).fill(0); let sc=0, sa=0;
     rows.forEach((x,i)=>{
       const row=ws.getRow(r), inRun=i<rows.length-1&&rows[i+1].dept===x.dept;
