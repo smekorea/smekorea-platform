@@ -3791,6 +3791,7 @@ window.SMERP_I18N_DICT={
 "재검사 실패":["Recheck failed","重新检查失败"],
 "재검토":["Re-review","重新审核"],
 "국내CFO":["Domestic CFO","国内CFO"],
+"재경팀":["Finance Team","财经组"],
 "재고":["Stock","库存"],
 "재고 데이터를 불러오지 못했습니다":["Could not load stock data","无法加载库存数据"],
 "재고 브리핑":["Stock Briefing","库存简报"],
