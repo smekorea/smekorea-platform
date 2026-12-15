@@ -1536,7 +1536,8 @@ td.center .al-pline{justify-content:center;}
       <label class="trs-lb">메이커<input type="text" id="trs-maker" list="trs-maker-list" placeholder="메이커명" style="width:150px;" onkeydown="if(event.key==='Enter')runTradeSearch()"></label>
       <datalist id="trs-maker-list"></datalist>
       <label class="trs-lb">품번<span class="trs-ac-box"><input type="text" id="trs-pn" placeholder="품목코드·LG품번·메이커품번" style="width:200px;" autocomplete="off" oninput="trsPnInput()" onkeydown="trsPnKey(event)" onblur="setTimeout(trsPnHide,150)"><div id="trs-pn-ac" class="trs-ac" style="display:none;"></div></span><span class="trs-tip" title="기간은 회계 귀속월(년·월) 기준입니다.&#10;메이커는 동일메이커 표기를 묶은 대표명으로 찾습니다.&#10;품번은 품목코드와 품명 및 규격(LG품번·메이커품번 포함)에서 부분 일치로 찾습니다. 2글자부터 자동완성 목록이 나옵니다.&#10;조건 없이 긴 기간을 조회하면 시간이 걸릴 수 있습니다.">ⓘ</span></label>
-      <label class="trs-lb"><span id="trs-partner-lb">공급처</span><input type="text" id="trs-partner" placeholder="거래처명" style="width:150px;" onkeydown="if(event.key==='Enter')runTradeSearch()"></label>
+      <label class="trs-lb"><span id="trs-partner-lb">공급처</span><input type="text" id="trs-partner" list="trs-partner-list" placeholder="거래처명" style="width:150px;" onkeydown="if(event.key==='Enter')runTradeSearch()"></label>
+      <datalist id="trs-partner-list"></datalist>
       <button class="up-btn up-btn-primary" id="trs-run-btn" onclick="runTradeSearch()">🔍 조회</button>
       <button class="up-btn up-btn-secondary" onclick="downloadTradeSearch()">⬇ 엑셀 다운로드</button>
       <button class="up-btn up-btn-secondary" onclick="resetTradeSearch()">초기화</button>
@@ -4384,9 +4385,29 @@ async function initTradeSearch(){
     (us.data||[]).forEach(r=>{ if(r.brand) names.add(map.get(r.brand)||r.brand); });
     document.getElementById('trs-maker-list').innerHTML=[...names].sort((a,b)=>a.localeCompare(b)).map(n=>`<option value="${_trsEsc(n)}">`).join('');
   }catch(e){ /* 자동완성 실패해도 검색은 가능 */ }
+  trsLoadPartners();
+}
+// (V20261215-04) 공급처·매출처 자동완성 — 거래처 정보(partners) 이름·별칭, 매입=매입처·매입매출처 / 매출=매출처·매입매출처 (구분 미지정 포함)
+let _trsPartners=null;
+async function trsLoadPartners(){
+  if(!_trsPartners){
+    try{
+      const {data}=await sbFetchAll(()=>sb.from('partners').select('id,name,alias1,alias2,type,is_active,entity').eq('entity','KOREA').order('name').order('id'));
+      _trsPartners=(data||[]).filter(p=>p.is_active!==false);
+    }catch(e){ _trsPartners=[]; }
+  }
+  trsFillPartnerList();
+}
+function trsFillPartnerList(){
+  const el=document.getElementById('trs-partner-list'); if(!el||!_trsPartners) return;
+  const want = document.getElementById('trs-type').value==='purchase' ? '매입처' : '매출처';
+  const names=new Set();
+  _trsPartners.filter(p=>!p.type||p.type===want||p.type==='매입매출처').forEach(p=>[p.name,p.alias1,p.alias2].forEach(n=>{ if(n&&String(n).trim()) names.add(String(n).trim()); }));
+  el.innerHTML=[...names].sort((a,b)=>a.localeCompare(b,'ko')).map(n=>`<option value="${_trsEsc(n)}">`).join('');
 }
 function trsTypeChange(){
   document.getElementById('trs-partner-lb').textContent = document.getElementById('trs-type').value==='purchase' ? '공급처' : '매출처';
+  trsFillPartnerList();
 }
 function resetTradeSearch(){
   ['trs-maker','trs-pn','trs-partner'].forEach(id=>document.getElementById(id).value='');
