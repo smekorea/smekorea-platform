@@ -535,11 +535,17 @@ function itemList(q){
     .slice(0,20).map(i=>({label:i.item_code+(i.maker_pn?'  ·  '+i.maker_pn:''),sub:[i.lg_pn?'LG '+i.lg_pn:'',i.description,i.brand].filter(Boolean).join(' · '),i}));
 }
 // 붙여넣기 등: 품번이 아니면 메이커품번·LG품번으로 찾아 품번으로 바꿈
+// 품목코드 → 그대로 / 메이커품번·LG품번 → 품목코드로 변환
+// V20261215: 메이커품번·LG품번이 품목코드 여러 개에 걸리면 첫 번째를 고르지 않고 null (RESOLVE_MULTI에 후보) — 품목코드로 입력해야 함
+let RESOLVE_MULTI=null;
 function resolveItem(code){
-  code=String(code||'').trim();if(!code)return null;if(IBYCODE[code])return IBYCODE[code];
+  RESOLVE_MULTI=null;code=String(code||'').trim();if(!code)return null;if(IBYCODE[code])return IBYCODE[code];
   const u=code.toUpperCase();
-  return ITEMS.find(i=>(i.maker_pn||'').toUpperCase().split(' / ').includes(u))||ITEMS.find(i=>(i.lg_pn||'').toUpperCase().split(' / ').includes(u))||null;
+  for(const k of ['maker_pn','lg_pn']){const m=ITEMS.filter(i=>(i[k]||'').toUpperCase().split(' / ').includes(u));
+    if(m.length===1)return m[0];if(m.length>1){RESOLVE_MULTI=m.map(i=>i.item_code);return null;}}
+  return null;
 }
+function resolveErr(ic){return RESOLVE_MULTI?'품목코드 여러 개에 걸림 「'+ic+'」 ('+RESOLVE_MULTI.slice(0,4).join(', ')+(RESOLVE_MULTI.length>4?' 외':'')+') — 품목코드로 입력':'품목을 찾을 수 없음 「'+ic+'」';}
 function pnOf(l){const it=IBYCODE[l.item_code]||{};return {maker_pn:l.maker_pn||it.maker_pn||'',lg_pn:l.lg_pn||it.lg_pn||''};}
 
 /* ── 기준정보 ── */
@@ -735,7 +741,7 @@ async function bulkProcess(raw,src){
     const pv=String(g('pcode')).trim()||String(g('pname')).trim();
     const p=findPartnerAny(g('pcode'))||findPartnerAny(g('pname'));
     if(!pv)er('거래처 없음');else if(!p){er('등록되지 않은 거래처 「'+pv+'」');missP.add((String(g('pname')).trim()||pv)+'|'+(tp==='매출'?'매출처':'매입처'));}
-    const ic=String(g('item')).trim();const it=resolveItem(ic);if(!ic)er('품목코드 없음');else if(!it)er('품목을 찾을 수 없음 「'+ic+'」');
+    const ic=String(g('item')).trim();const it=resolveItem(ic);if(!ic)er('품목코드 없음');else if(!it)er(resolveErr(ic));
     const q=cellNum(g('qty'));if(q===''||q===null||q===0)er('수량 오류 「'+g('qty')+'」');
     const pr=cellNum(g('price'));if(pr===null)er('단가 형식 오류 「'+g('price')+'」');
     const vt=vatFromCell(g('vat'),M.ectype!=null?g('ectype'):null);if(!vt)er('과세구분은 과세/영세/면세 「'+(M.ectype!=null?g('ectype'):g('vat'))+'」');
@@ -1231,10 +1237,13 @@ function applyPaste(){
   const txt=document.getElementById('pasteTxt').value;
   const rows=txt.split(/\r?\n/).map(r=>r.split('\t')).filter(c=>c[0]&&c[0].trim());
   if(curLines.length===1&&!curLines[0].item_code)curLines=[];
-  rows.forEach(c=>{const it=resolveItem(c[0])||{};const code=it.item_code||c[0].trim();
+  // V20261215: 품목을 못 찾거나 품목코드 여러 개에 걸리는 줄은 넣지 않고 알림
+  const badP=[];
+  rows.forEach(c=>{const it0=resolveItem(c[0]);if(!it0){badP.push(resolveErr(c[0].trim()));return;}const it=it0;const code=it.item_code;
     const l={id:null,_kind:kindOf(code),line_no:curLines.length+1,item_code:code,description:it.description||'',spec:it.spec||null,brand:it.brand||null,maker_pn:it.maker_pn||null,lg_pn:it.lg_pn||null,qty:num(c[1]),unit_price:num(c[2]),supply_amt:0,vat_amt:0,note:null,trade_kind:'일반'};
     recalcLine(l);curLines.push(l);});
   document.getElementById('pasteOv').classList.remove('on');document.getElementById('pasteTxt').value='';
+  if(badP.length)alert('다음 줄은 넣지 않았습니다 ('+badP.length+'줄)\n'+badP.slice(0,15).join('\n')+(badP.length>15?'\n…':''));
   fillLastPrices();renderSlip();
 }
 async function saveSlip(showMsg){
@@ -1428,7 +1437,7 @@ let INVCMP={};   // slip_id → {text}
 function openInvCmp(){syncHead();const ic=curSlip.id&&INVCMP[curSlip.id];document.getElementById('invTxt').value=ic?ic.text:'';document.getElementById('invRes').innerHTML='';document.getElementById('invSum').textContent='';document.getElementById('invApplyBtn').style.display='none';document.getElementById('invOv').classList.add('on');if(ic)invCmpShow();else document.getElementById('invTxt').focus();}
 function invCmpRun(text){
   const inv={},bad=[];
-  String(text||'').split(/\r?\n/).map(r=>r.split('\t')).filter(c=>c[0]&&c[0].trim()).forEach(c=>{const it=resolveItem(c[0]);if(!it){bad.push(c[0].trim());return;}
+  String(text||'').split(/\r?\n/).map(r=>r.split('\t')).filter(c=>c[0]&&c[0].trim()).forEach(c=>{const it=resolveItem(c[0]);if(!it){bad.push(c[0].trim()+(RESOLVE_MULTI?'(품목코드 여러 개)':''));return;}
     const k=it.item_code;if(!inv[k])inv[k]={q:0,p:null};inv[k].q+=num(c[1]);if(c[2]!=null&&String(c[2]).trim()!=='')inv[k].p=num(c[2]);});
   const sl={};curLines.filter(l=>l.item_code).forEach(l=>{if(!sl[l.item_code])sl[l.item_code]={q:0,p:num(l.unit_price),id:l.id};sl[l.item_code].q+=num(l.qty);});
   const rows=[...new Set(Object.keys(sl).concat(Object.keys(inv)))].map(code=>{const a=sl[code]||{q:0,p:null},b=inv[code]||{q:0,p:null};
