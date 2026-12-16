@@ -50,7 +50,9 @@
           var r=await of(BASE+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{apikey:PUB,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:s.refresh_token})});
           if(r.ok){var j=await r.json();
             if(j&&j.access_token){if(!j.expires_at&&j.expires_in)j.expires_at=Math.floor(Date.now()/1000)+j.expires_in;localStorage.setItem(KEY,JSON.stringify(j));return j.access_token;}}
-          else{var cur=ses();if(cur&&cur.access_token!==s.access_token)return cur.access_token;} // 다른 탭·supabase-js가 먼저 새로 받은 경우
+          else{var cur=ses();if(cur&&cur.access_token!==s.access_token)return cur.access_token; // 다른 탭·supabase-js가 먼저 새로 받은 경우
+            // (V20261216-01) 새로 받기 거절(만료·사용중지 계정) → 지난 토큰을 계속 붙이면 모든 요청이 401 → 지움
+            if(r.status>=400&&r.status<500){try{localStorage.removeItem(KEY);}catch(e){}return null;}}
         }catch(e){}
         return s.access_token;
       })();
@@ -66,10 +68,13 @@
     try{var p=a.slice(7).split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(atob(p)).role==='anon';}catch(e){return false;}
   }
 
+  // (V20261216-01) 로그인 전에 쓰는 함수(법인·이름 목록 등)는 공용 키로만 — 이 PC에 남은 다른 사람의 지난 토큰을 붙이지 않음
+  var PRE_LOGIN=/\/rest\/v1\/rpc\/(app_entity_modes|app_login_names|app_me|app_logout|i18n_log_missing|smerp_dict_json|smerp_dict_mark|smerp_dict_ver)(\?|$)/;
+
   window.fetch=async function(input,init){
     try{
       var url=typeof input==='string'?input:(input&&input.url)||'';
-      if(url.indexOf(BASE)===0&&url.indexOf('/rest/v1/')>0){
+      if(url.indexOf(BASE)===0&&url.indexOf('/rest/v1/')>0&&!PRE_LOGIN.test(url)&&!(isIndex()&&!ls('sme_token'))){
         var src=(init&&init.headers)||(typeof input!=='string'&&input.headers)||{};
         var h=new Headers(src);
         var a=h.get('Authorization')||'';
