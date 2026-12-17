@@ -444,7 +444,7 @@ tr.dragging{opacity:.45;}
 /* (V20261210) 품목 마스터 — 검색 분리·칼럼 선택·리사이즈 */
 .itm-search{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-bottom:10px;}
 .itm-search .is-g{display:flex;flex-direction:column;gap:3px;}
-.itm-search .is-g label{font-size:11px;color:var(--muted);}
+.itm-search .is-g label{font-size:12px;color:#111827;font-weight:700;}
 .itm-search input,.itm-search select{height:34px;border:1.5px solid var(--border);border-radius:2px;padding:0 9px;font-size:13px;color:var(--text);background:var(--bg-sub);outline:none;font-family:'Noto Sans KR',sans-serif;}
 .itm-search input:focus,.itm-search select:focus{border-color:var(--accent);background:#fff;}
 .itm-search .is-cnt{font-size:12px;color:var(--muted);margin-left:auto;align-self:center;}
@@ -560,13 +560,14 @@ td.center .al-pline{justify-content:center;}
 
   <!-- 검색 (V20261210 항목별 분리) -->
   <div class="itm-search" style="position:relative;">
-    <div class="is-g"><label>브랜드</label><select id="items-maker-filter" onchange="itmBrandChanged()" style="min-width:130px;"><option value="">전체 브랜드</option></select></div>
+    <div class="is-g"><label>MAKER</label><input id="items-maker-filter" list="items-maker-list" placeholder="전체 메이커" autocomplete="off" oninput="itmBrandInput()" onchange="itmBrandChanged()" style="width:140px;"><datalist id="items-maker-list"></datalist></div>
     <div class="is-g"><label>메이커품번 (보조 포함)</label><input id="is-mkpn" placeholder="예) RC-98TRJ" oninput="itmSearch()" style="width:150px;"></div>
     <div class="is-g"><label>LG품번</label><input id="is-lg" placeholder="예) EBC6347" oninput="itmSearch()" style="width:130px;"></div>
     <div class="is-g"><label>ERP품목코드</label><input id="is-ic" placeholder="예) 3000-17" oninput="itmSearch()" style="width:120px;"></div>
     <div class="is-g"><label>품명·규격</label><input id="is-desc" placeholder="예) 0805 J급 1kΩ" oninput="itmSearch()" style="width:170px;"></div>
     <div class="is-g"><label>그룹키·형명</label><input id="is-grp" placeholder="예) RC80" oninput="itmSearch()" style="width:100px;"></div>
     <div class="is-g"><label>MOQ</label><select id="is-moq" onchange="itmSearch()"><option value="">전체</option><option value="y">등록</option><option value="n">미등록</option></select></div>
+    <div class="is-g"><label>BOX MOQ</label><select id="is-boxmoq" onchange="itmSearch()"><option value="">전체</option><option value="y">등록</option><option value="n">미등록</option></select></div>
     <button class="up-btn up-btn-secondary" onclick="itmSearchReset()" style="height:34px;">↺ 초기화</button>
     <button class="up-btn up-btn-secondary" onclick="itmColPanel()" style="height:34px;">⚙ 칼럼</button>
     <span class="is-cnt" id="is-cnt"></span>
@@ -2049,7 +2050,9 @@ const ITM_COLS = [
 const ITM_VIEW_KEY='al_items_view_v1', ITM_W_KEY='al_items_w_v1';
 function itmLS(k){ try{ return JSON.parse(localStorage.getItem(k)||'{}')||{}; }catch(e){ return {}; } }
 function itmLSset(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
-function itmBrandKey(){ return document.getElementById('items-maker-filter').value || '(전체)'; }
+// (V20261217-03) MAKER 입력창 — 등록된 메이커명과 정확히 같으면(대소문자 무시) 그 메이커, 아니면 null
+function itmBrandExact(){ const v=(document.getElementById('items-maker-filter').value||'').trim().toUpperCase(); if(!v) return null; return [...new Set(_itemsData.map(r=>r.brand).filter(Boolean))].find(b=>String(b).toUpperCase()===v)||null; }
+function itmBrandKey(){ return itmBrandExact() || '(전체)'; }
 // 브랜드 필터별 보기 설정 {hidden:[...], merge:{lg,ic}} — 저장값이 없으면 빈 칼럼 자동 숨김
 function itmView(){ const all=itmLS(ITM_VIEW_KEY); return all[itmBrandKey()]||null; }
 function itmEmptyCol(c,rows){
@@ -2141,10 +2144,7 @@ async function loadItemsData() {
   document.getElementById('items-count').textContent = `(${_itemsData.length.toLocaleString()}건)`;
 
   const brands = [...new Set(_itemsData.map(r=>r.brand).filter(Boolean))].sort((a,b)=>a.localeCompare(b));
-  const mf = document.getElementById('items-maker-filter');
-  const cur = mf.value;
-  mf.innerHTML = '<option value="">전체 브랜드</option>' + brands.map(b=>`<option value="${itmEsc(b)}">${itmEsc(b)}</option>`).join('');
-  if (cur && brands.includes(cur)) mf.value = cur;
+  document.getElementById('items-maker-list').innerHTML = brands.map(b=>`<option value="${itmEsc(b)}"></option>`).join('');
 
   filterItems();
 }
@@ -2152,18 +2152,20 @@ async function loadItemsData() {
 let _itmTimer=null;
 function itmSearch(){ clearTimeout(_itmTimer); _itmTimer=setTimeout(filterItems,150); }
 function itmBrandChanged(){ itmColPanelClose(); filterItems(); }
+function itmBrandInput(){ itmColPanelClose(); itmSearch(); }
 function itmSearchReset(){
   ['is-mkpn','is-lg','is-ic','is-desc','is-grp'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('is-moq').value='';
+  document.getElementById('is-boxmoq').value='';
   filterItems();
 }
 function filterItems() {
   const g = id => (document.getElementById(id)?.value||'').trim().toLowerCase();
-  const mk = document.getElementById('items-maker-filter').value;
-  const qPn=g('is-mkpn'), qLg=g('is-lg'), qIc=g('is-ic'), qDesc=g('is-desc'), qGrp=g('is-grp'), qMoq=document.getElementById('is-moq').value;
+  const mkExact = itmBrandExact(), mkPart = g('items-maker-filter');
+  const qPn=g('is-mkpn'), qLg=g('is-lg'), qIc=g('is-ic'), qDesc=g('is-desc'), qGrp=g('is-grp'), qMoq=document.getElementById('is-moq').value, qBox=document.getElementById('is-boxmoq').value;
   const has = (v,q) => String(v||'').toLowerCase().includes(q);
   _itemsFiltered = _itemsData.filter(r => {
-    if (mk && r.brand !== mk) return false;
+    if (mkExact ? r.brand !== mkExact : (mkPart && !has(r.brand,mkPart))) return false;
     if (qPn && !(has(r.maker_pn,qPn)||has(r.sub_maker_pn,qPn))) return false;
     if (qLg && !r.lg_pns.some(v=>has(v,qLg))) return false;
     if (qIc && !r.item_codes.some(v=>has(v,qIc))) return false;
@@ -2171,6 +2173,8 @@ function filterItems() {
     if (qGrp && !(has(r.group_key,qGrp)||has(r.series,qGrp))) return false;
     if (qMoq==='y' && r.moq==null) return false;
     if (qMoq==='n' && r.moq!=null) return false;
+    if (qBox==='y' && r.box_moq==null) return false;
+    if (qBox==='n' && r.box_moq!=null) return false;
     return true;
   });
   const cnt=document.getElementById('is-cnt');
