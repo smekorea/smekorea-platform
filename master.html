@@ -382,6 +382,7 @@ body{background:var(--bg);color:var(--text);font-family:'Noto Sans KR',sans-seri
 .modal-row.triple{grid-template-columns:1fr 1fr 1fr;}
 .form-group{display:flex;flex-direction:column;gap:4px;}
 .form-group.full{grid-column:1/-1;}
+#partnersModal .pm-miss{background:#FFF4CC!important;border-color:#E3C766!important;}
 .form-group label{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.5px;}
 .form-group label .req{color:var(--accent);}
 .form-group input,.form-group select{padding:9px 12px;border:1.5px solid var(--border);border-radius:2px;font-family:'Noto Sans KR',sans-serif;font-size:14px;color:var(--text);background:var(--bg-sub);outline:none;}
@@ -1236,15 +1237,6 @@ td.center .al-pline{justify-content:center;}
       <div class="modal-row">
         <div class="form-group"><label>이메일</label><input id="pm-email"></div>
         <div class="form-group"><label>거래 통화</label><select id="pm-currency"><option value="">(법인 기본)</option><option>KRW</option><option>USD</option><option>CNY</option><option>THB</option><option>INR</option></select></div>
-      </div>
-      <div class="form-group full"><label>명세서 표시 칸 <span style="font-weight:400;color:var(--muted);font-size:11px;">(일자·품명·수량·단가·금액은 항상 표시)</span></label>
-        <div id="pm-stmtcols" style="display:flex;gap:12px;flex-wrap:wrap;font-size:13px;">
-          <label style="font-weight:400"><input type="checkbox" value="item_code"> 품번</label>
-          <label style="font-weight:400"><input type="checkbox" value="maker_pn"> 메이커품번</label>
-          <label style="font-weight:400"><input type="checkbox" value="lg_pn"> LG품번</label>
-          <label style="font-weight:400"><input type="checkbox" value="spec"> 규격</label>
-          <label style="font-weight:400"><input type="checkbox" value="brand"> 브랜드</label>
-        </div>
       </div>
       <div style="border-top:1px solid var(--border);margin:6px 0 10px;padding-top:10px;font-size:12.5px;font-weight:700;color:var(--text);">📄 계약 정보</div>
       <div class="modal-row">
@@ -3202,21 +3194,17 @@ function openPartnersEditModal(id){
 /* 거래명세서 정보 (partners 확장 컬럼) */
 const PM_STMT_MAP=[['pm-pcode','partner_code'],['pm-bizno','biz_no'],['pm-ceo','ceo'],['pm-biztype','biz_type'],['pm-bizitem','biz_item'],
   ['pm-address','address'],['pm-tel','tel'],['pm-fax','fax'],['pm-contact','contact_person'],['pm-mobile','mobile'],['pm-email','email']];
-const PM_STMT_DEFAULT='item_code,description,spec,brand';
 function _setPartnersStmtForm(r){
   document.getElementById('pm-export').checked=!!(r&&r.is_export);
   document.getElementById('pm-entity').value=(r&&r.entity)||(PARTNER_ONLY?MY_ENTITY:'KOREA');
   document.getElementById('pm-entity').disabled=PARTNER_ONLY&&MY_ENTITY!=='KOREA';
   PM_STMT_MAP.forEach(([id,k])=>{document.getElementById(id).value=(r&&r[k])||'';});
   _setSelectKeep('pm-currency',(r&&r.currency)||'');
-  const cols=String((r&&r.stmt_cols)||PM_STMT_DEFAULT).split(',');
-  document.querySelectorAll('#pm-stmtcols input').forEach(x=>x.checked=cols.includes(x.value));
 }
 function _getPartnersStmtForm(){
   const o={is_export:document.getElementById('pm-export').checked,entity:document.getElementById('pm-entity').value||'KOREA',currency:document.getElementById('pm-currency').value||null};
   PM_STMT_MAP.forEach(([id,k])=>{o[k]=document.getElementById(id).value.trim()||null;});
-  const cols=['description'].concat([...document.querySelectorAll('#pm-stmtcols input:checked')].map(x=>x.value));
-  o.stmt_cols=cols.join(',');
+  // V20261218-06 명세서 표시 칸(stmt_cols)은 여기서 다루지 않음 — 거래명세서 미리보기 「거래처 기본 저장」에서만 저장, 비어 있으면 기본
   return o;
 }
 /* ── V20261217-04 신규업체 등록 양식 붙여넣기 · 매입처 적용 메이커(maker_partner_map) ── */
@@ -3237,6 +3225,7 @@ async function pmLoadKnownMakers(){
 const _pmStd=v=>{const u=String(v||'').trim().replace(/\s+/g,' ').toUpperCase();return (_pmMkKnown&&_pmMkKnown.get(u))||u;};
 function pmMakerRender(){
   _pmEl('pm-maker-chips').innerHTML=_pmMk.map((m,i)=>`<span><b>${_pe(m)}</b> <a href="javascript:void(0)" onclick="pmMakerRemove(${i})" style="color:#B91C1C;text-decoration:none;">✕</a></span>`).join('');
+  pmMark();
 }
 function pmMakerRemove(i){
   if(_pmMkOrig.some(o=>o.name===_pmMk[i])&&!confirm('정말 삭제하시겠습니까?')) return;
@@ -3245,9 +3234,9 @@ function pmMakerRemove(i){
 function pmMakerAdd(txt){ String(txt||'').split(/[,，、;\n]+/).map(_pmStd).filter(Boolean).forEach(m=>{if(!_pmMk.includes(m))_pmMk.push(m);}); pmMakerRender(); }
 function pmMakerCommit(){ const el=_pmEl('pm-maker'); if(el.value.trim()) pmMakerAdd(el.value); el.value=''; }
 function pmMakerInput(){ if(/[,，、;]/.test(_pmEl('pm-maker').value)) pmMakerCommit(); }
-function pmMakerToggle(){ _pmEl('pm-maker-row').style.display=_pmIsBuy()?'':'none'; }
+function pmMakerToggle(){ _pmEl('pm-maker-row').style.display=_pmIsBuy()?'':'none'; pmMark(); }
 async function pmFormInit(id){
-  const seq=++_pmMkSeq;
+  const seq=++_pmMkSeq; _pmBadIds=[];
   _pmEl('pm-paste-box').style.display=id?'none':'';
   _pmEl('pm-paste').value=''; _pmEl('pm-paste').style.display='none'; _pmEl('pm-paste-msg').style.display='none';
   _pmEl('pm-maker').value=''; _pmMk=[]; _pmMkOrig=[]; _pmMkReady=!id; pmMakerRender(); pmMakerToggle();
@@ -3259,18 +3248,25 @@ async function pmFormInit(id){
   _pmMkOrig=(data||[]).map(r=>({id:r.id,name:_pmStd(r.maker_name)}));
   _pmMk=[...new Set(_pmMkOrig.map(o=>o.name).concat(_pmMk))]; _pmMkReady=true; pmMakerRender();
 }
-// 신규 등록 필수 항목 중 빈 항목 (양식의 * 항목)
-function pmMissing(){
-  const v=id=>_pmEl(id).value.trim(), m=[];
-  if(!v('pm-name')) m.push('이름');
-  if(!v('pm-country')) m.push('국가');
-  if((!v('pm-country')||_countryKo(v('pm-country'))==='한국')&&!v('pm-bizno')) m.push('사업자번호');
-  if(!v('pm-terms')) m.push('결제조건');
-  if(!v('pm-closing')) m.push('마감방식');
-  if(!v('pm-currency')) m.push('거래 통화');
-  if(!v('pm-manager')) m.push('담당자');
+// 필수 항목 중 빈 항목 [입력칸 id, 이름] (양식의 * 항목)
+function pmMissingIds(){
+  const v=id=>_pmEl(id).value.trim(), m=[], ck=(id,lb)=>{if(!v(id))m.push([id,lb]);};
+  ck('pm-name','이름'); ck('pm-country','국가');
+  if(!v('pm-country')||_countryKo(v('pm-country'))==='한국') ck('pm-bizno','사업자번호');
+  ck('pm-terms','결제조건'); ck('pm-closing','마감방식'); ck('pm-currency','거래 통화'); ck('pm-manager','담당자');
   return m;
 }
+const pmMissing=()=>pmMissingIds().map(x=>x[1]);
+// 빠진 칸 아이보리색 표시 — 값을 넣으면 바로 없어짐. _pmBadIds: 양식 값이 목록에 없어 비워 둔 칸
+let _pmBadIds=[];
+function pmMark(){
+  document.querySelectorAll('#partnersModal .pm-miss').forEach(e=>e.classList.remove('pm-miss'));
+  if(!PM_HQ) return;
+  const ids=pmMissingIds().map(x=>x[0]).concat(['pm-type'].concat(_pmBadIds).filter(id=>!_pmEl(id).value));
+  if(_pmIsBuy()&&_pmMkReady&&!_pmMk.length&&!_pmEl('pm-maker').value.trim()) ids.push('pm-maker');
+  ids.forEach(id=>_pmEl(id).classList.add('pm-miss'));
+}
+['input','change'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target.closest&&e.target.closest('#partnersModal'))pmMark();}));
 function pmSaveCheck(id){
   if(!PM_HQ) return true;
   pmMakerCommit();
@@ -3318,10 +3314,10 @@ function pmPasteApply(){
   const el=_pmEl('pm-paste'); if(!el.value.trim()) return;
   const o=pmReadForm(el.value), msg=_pmEl('pm-paste-msg'); msg.style.display='';
   if(!('name' in o)||!('type' in o)){ msg.innerHTML='<b style="color:#B91C1C;">신규업체 등록 양식이 아닙니다.</b> <span>양식의 표 전체를 제목까지 복사해 주세요.</span>'; return; }
-  const bad=[], has=k=>k in o;
+  const bad=[], has=k=>k in o; _pmBadIds=[];
   const set=(k,id)=>{ if(has(k)) _pmEl(id).value=o[k]; };
   const pick=(k,id,lb,val)=>{ if(!has(k)) return; const v=val===undefined?o[k]:val, s=_pmEl(id);
-    if(v&&![...s.options].some(x=>x.value===v)){ bad.push(lb+' 「'+o[k]+'」'); s.value=''; } else s.value=v; };
+    if(v&&![...s.options].some(x=>x.value===v)){ bad.push(lb+' 「'+o[k]+'」'); _pmBadIds.push(id); s.value=''; } else s.value=v; };
   if(o.name) _pmEl('pm-name').value=o.name.replace(/㈜\s*/g,'(주)').toUpperCase();
   if(o.type) pick('type','pm-type','구분');
   set('biz','pm-bizno'); set('ceo','pm-ceo'); set('email','pm-email'); set('btype','pm-biztype'); set('bitem','pm-bizitem');
@@ -3332,14 +3328,14 @@ function pmPasteApply(){
   pick('currency','pm-currency','거래 통화',has('currency')?o.currency.toUpperCase():undefined);
   pick('manager','pm-manager','담당자');
   if(has('signed')) _pmEl('pm-c-signed').value=o.signed==='체결'?'true':'false';
-  if(has('cdate')){ const d=o.cdate.match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D*$/); _pmEl('pm-c-date').value=d?d[1]+'-'+d[2].padStart(2,'0')+'-'+d[3].padStart(2,'0'):''; if(o.cdate&&!_pmEl('pm-c-date').value) bad.push('체결일자 「'+o.cdate+'」'); }
+  if(has('cdate')){ const d=o.cdate.match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})\D*$/); _pmEl('pm-c-date').value=d?d[1]+'-'+d[2].padStart(2,'0')+'-'+d[3].padStart(2,'0'):''; if(o.cdate&&!_pmEl('pm-c-date').value) { bad.push('체결일자 「'+o.cdate+'」'); _pmBadIds.push('pm-c-date'); } }
   pmMakerToggle(); _pmEl('pm-maker').value=''; _pmMk=[]; pmMakerAdd(_pmIsBuy()?o.maker:'');
   const miss=pmMissing(); if(!o.type) miss.unshift('구분'); if(_pmIsBuy()&&!_pmMk.length) miss.push('적용 메이커');
   const unk=_pmMkKnown?_pmMk.filter(m=>!_pmMkKnown.has(m.toUpperCase())):[];
   const ln=(a,b)=>`<div><b style="color:#B91C1C;">${a}</b> <span>${_pe(b.join(', '))}</span></div>`;
   msg.innerHTML='<div><b>양식 내용을 채웠습니다.</b> <span>확인 후 저장해 주세요.</span></div>'
     +(miss.length?ln('비어 있는 필수 항목:',miss):'')+(bad.length?ln('목록에 없어 비워 둔 항목:',bad):'')+(unk.length?ln('메이커관리에 없는 메이커:',unk):'');
-  el.value=''; el.style.display='none';
+  el.value=''; el.style.display='none'; pmMark();
 }
 function closePartnersModal(){document.getElementById('partnersModal').classList.remove('show');}
 
