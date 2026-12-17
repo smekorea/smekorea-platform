@@ -1547,7 +1547,7 @@ body.m-legend-on #cat-legend{display:flex;}
   <div class="memo-pop">
     <div class="memo-pop-head"><span id="memo-pop-title"></span><button class="memo-pop-x" onclick="closeMemoPop()">✕</button></div>
     <div class="memo-pop-add">
-      <textarea id="memo-pop-input" rows="1" placeholder="메모를 입력하고 Enter" title="줄바꿈: Shift+Enter" data-i18n-title="줄바꿈: Shift+Enter" oninput="memoAutoH(this)" onkeydown="if(memoEnter(event))addDateMemo()" onpaste="memoPaste(event,'date')"></textarea>
+      <textarea id="memo-pop-input" rows="1" placeholder="메모를 입력하고 Enter" title="줄바꿈: ↓ 또는 Shift+Enter" data-i18n-title="줄바꿈: ↓ 또는 Shift+Enter" oninput="memoAutoH(this)" onkeydown="if(memoEnter(event))addDateMemo()" onpaste="memoPaste(event,'date')"></textarea>
       <button class="mp-imp-btn" id="memo-pop-imp" onclick="toggleMemoNewImp()" title="중요 메모로 입력" data-i18n-title="중요 메모로 입력">★ <span data-i18n="중요">중요</span></button>
       <button onclick="addDateMemo()" data-i18n="추가">추가</button>
     </div>
@@ -3596,6 +3596,35 @@ function stripSorted(scope){
 }
 /* V20261218-01: 메모 입력 공통 — Enter=저장, Shift+Enter=줄바꿈(기본 동작), 한글 조합 중 무시 */
 function memoEnter(ev){ if(ev.key!=='Enter'||ev.shiftKey||ev.isComposing) return false; ev.preventDefault(); return true; }
+/* V20261218-02: 메모 입력칸 마지막 줄에서 ↓ = 줄바꿈 (상무님 C안, Shift+Enter 도 유지)
+   · 위쪽 줄에서는 커서 이동 그대로, 빈 칸·이미 빈 마지막 줄이면 무시(빈 줄이 쌓이지 않게)
+   · 한글 조합 중 ↓ 는 글자가 확정된 뒤 처리, 중국어 등 후보 선택 중(조합 계속)이면 무시 */
+const MEMO_TA='textarea[id^="ts-new-text-"],textarea.ts-edit,#memo-pop-input,textarea.mp-edit';
+let memoComposing=false;
+document.addEventListener('compositionstart',()=>{memoComposing=true;},true);
+document.addEventListener('compositionend',()=>{memoComposing=false;},true);
+function memoOnLastLine(el){   // 폭 때문에 접힌 줄까지 따져 커서가 맨 아랫줄인지
+  const v=el.value, pos=el.selectionEnd; if(v.indexOf('\n',pos)>=0) return false; if(pos===v.length) return true;
+  const cs=getComputedStyle(el), m=document.createElement('div');
+  m.style.cssText='position:absolute;visibility:hidden;left:-9999px;top:0;white-space:pre-wrap;overflow-wrap:break-word;';
+  m.style.width=(el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight))+'px';
+  ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing'].forEach(k=>{ m.style[k]=cs[k]; });
+  document.body.appendChild(m); m.textContent=v+'\u200b'; const full=m.offsetHeight; m.textContent=v.slice(0,pos)+'\u200b'; const cur=m.offsetHeight; m.remove();
+  return cur>=full;
+}
+function memoDownBreak(el){
+  if(el.selectionStart!==el.selectionEnd||!el.value.trim()||!memoOnLastLine(el)) return false;
+  if(/\n[ \t]*$/.test(el.value)) return true;
+  el.setSelectionRange(el.value.length,el.value.length);
+  if(!document.execCommand('insertText',false,'\n')){ el.value+='\n'; memoAutoH(el); }
+  el.scrollTop=el.scrollHeight; return true;
+}
+document.addEventListener('keydown',ev=>{
+  if((ev.key!=='ArrowDown'&&ev.code!=='ArrowDown')||ev.shiftKey||ev.ctrlKey||ev.altKey||ev.metaKey) return;
+  const el=ev.target; if(!el||!el.matches||!el.matches(MEMO_TA)) return;
+  if(ev.isComposing||ev.keyCode===229){ setTimeout(()=>{ if(!memoComposing&&document.activeElement===el) memoDownBreak(el); },60); return; }
+  if(memoDownBreak(el)) ev.preventDefault();
+});
 function memoAutoH(el){   // 줄 수에 맞춰 입력칸 높이 (최대 160px, 넘으면 스크롤)
   if(!el) return; el.style.height=''; el.style.overflowY='';
   if(!el.value||!el.clientHeight) return;
@@ -3709,7 +3738,7 @@ function todoSectionHtml(scope,withHead){
   }
   html+=`<div class="ts-body">
     <div class="ts-add">
-      <textarea id="ts-new-text-${scope}" rows="1" title="${escapeHtml(t('줄바꿈: Shift+Enter'))}" oninput="memoAutoH(this)" placeholder="${active.length+1}. ${escapeHtml(t(scope==='team'?'팀 메모를 입력하고 Enter':'할 일을 입력하고 Enter'))}" onkeydown="if(memoEnter(event))addStripTodo('${scope}')" onpaste="memoPaste(event,'${scope}')"></textarea>
+      <textarea id="ts-new-text-${scope}" rows="1" title="${escapeHtml(t('줄바꿈: ↓ 또는 Shift+Enter'))}" oninput="memoAutoH(this)" placeholder="${active.length+1}. ${escapeHtml(t(scope==='team'?'팀 메모를 입력하고 Enter':'할 일을 입력하고 Enter'))}" onkeydown="if(memoEnter(event))addStripTodo('${scope}')" onpaste="memoPaste(event,'${scope}')"></textarea>
       <select id="ts-new-pri-${scope}"><option value="0">${t('우선도: 상')}</option><option value="1" selected>${t('우선도: 중')}</option><option value="2">${t('우선도: 하')}</option></select>
       <button onclick="addStripTodo('${scope}')">${t('추가')}</button>
     </div><div class="ts-grid">`;
@@ -3728,7 +3757,7 @@ function todoSectionHtml(scope,withHead){
         <span class="ts-grip" title="${escapeHtml(t('끌어서 순서 변경'))}">⋮⋮</span>
         <span class="ts-no">${i+1}.</span>
         ${editing
-          ? `<textarea class="ts-edit" id="ts-edit-${id}" rows="1" title="${escapeHtml(t('줄바꿈: Shift+Enter'))}" oninput="memoAutoH(this)" onkeydown="if(memoEnter(event))saveStripEdit('${id}');else if(event.key==='Escape'&&!event.isComposing){event.stopPropagation();cancelStripEdit();}" onblur="stripEditBlur(this,'${id}')">${escapeHtml(stripTitle(td))}</textarea>`
+          ? `<textarea class="ts-edit" id="ts-edit-${id}" rows="1" title="${escapeHtml(t('줄바꿈: ↓ 또는 Shift+Enter'))}" oninput="memoAutoH(this)" onkeydown="if(memoEnter(event))saveStripEdit('${id}');else if(event.key==='Escape'&&!event.isComposing){event.stopPropagation();cancelStripEdit();}" onblur="stripEditBlur(this,'${id}')">${escapeHtml(stripTitle(td))}</textarea>`
           : `<span class="ts-title${ml}" title="${escapeHtml(stripTitle(td))}" onclick="todoTitleClick('${id}')">${escapeHtml(stripTitle(td))}</span>`}
       </div>
       ${editing?`<div class="ts-bot">
@@ -4034,7 +4063,7 @@ function renderMemoPop(){
     const id=String(mm.id), done=mm.status==='done';
     if(!done) no++;
     const txt=memoEditId===id
-      ? `<textarea class="mp-edit" id="mp-edit-${id}" rows="1" title="${escapeHtml(t('줄바꿈: Shift+Enter'))}" oninput="memoAutoH(this)" onkeydown="if(memoEnter(event))saveMemoEdit('${id}');else if(event.key==='Escape'){memoEditId=null;renderMemoPop();}" onblur="saveMemoEdit('${id}')">${escapeHtml(mm.text)}</textarea><button class="mp-edit-imp${mm.pri===0?' on':''}" onmousedown="event.preventDefault()" onclick="toggleMemoImpEdit('${id}',this)" title="${escapeHtml(t('중요 표시'))}">★ ${t('중요')}</button>`
+      ? `<textarea class="mp-edit" id="mp-edit-${id}" rows="1" title="${escapeHtml(t('줄바꿈: ↓ 또는 Shift+Enter'))}" oninput="memoAutoH(this)" onkeydown="if(memoEnter(event))saveMemoEdit('${id}');else if(event.key==='Escape'){memoEditId=null;renderMemoPop();}" onblur="saveMemoEdit('${id}')">${escapeHtml(mm.text)}</textarea><button class="mp-edit-imp${mm.pri===0?' on':''}" onmousedown="event.preventDefault()" onclick="toggleMemoImpEdit('${id}',this)" title="${escapeHtml(t('중요 표시'))}">★ ${t('중요')}</button>`
       : `<span class="mp-text" title="${escapeHtml(t('눌러서 수정'))}" onclick="editMemo('${id}')">${escapeHtml(mm.text)}</span>`;
     const imp=mm.pri===0&&!done;
     return `<div class="mp-row${done?' done':''}${imp?' imp':''}">
@@ -7728,7 +7757,7 @@ const I18N_T = {
 "할 일":{zh:"待办",en:"To-do"},
 "접기":{zh:"收起",en:"Collapse"},
 "펼치기":{zh:"展开",en:"Expand"},
-"줄바꿈: Shift+Enter":{zh:"换行：Shift+Enter",en:"New line: Shift+Enter"},
+"줄바꿈: ↓ 또는 Shift+Enter":{zh:"换行：↓ 或 Shift+Enter",en:"New line: ↓ or Shift+Enter"},
 "할 일을 입력하고 Enter":{zh:"输入待办后按Enter",en:"Type a to-do and press Enter"},
 "최근 메모":{zh:"最近备注",en:"Last note"},
 "업무일지 전환됨":{zh:"已转为工作日志",en:"Moved to work log"},
