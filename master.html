@@ -382,6 +382,7 @@ body{background:var(--bg);color:var(--text);font-family:'Noto Sans KR',sans-seri
 .modal-row.triple{grid-template-columns:1fr 1fr 1fr;}
 .form-group{display:flex;flex-direction:column;gap:4px;}
 .form-group.full{grid-column:1/-1;}
+#partnersModal .pm-dup{background:#FDE2E2!important;border-color:#B91C1C!important;}
 #partnersModal .pm-miss{background:#FFF4CC!important;border-color:#E3C766!important;}
 .form-group label{font-size:11px;font-weight:700;color:var(--muted);letter-spacing:.5px;}
 .form-group label .req{color:var(--accent);}
@@ -1219,6 +1220,7 @@ td.center .al-pline{justify-content:center;}
       </div>
       <div class="modal-row">
         <div class="form-group"><label>사업자번호</label><input id="pm-bizno" placeholder="000-00-00000"></div>
+        <div class="form-group full" id="pm-dup-msg" style="display:none;font-size:12.5px;line-height:1.6;color:#111827;order:-1;"></div>
         <div class="form-group"><label>대표자</label><input id="pm-ceo"></div>
       </div>
       <div class="modal-row">
@@ -3236,7 +3238,7 @@ function pmMakerCommit(){ const el=_pmEl('pm-maker'); if(el.value.trim()) pmMake
 function pmMakerInput(){ if(/[,，、;]/.test(_pmEl('pm-maker').value)) pmMakerCommit(); }
 function pmMakerToggle(){ _pmEl('pm-maker-row').style.display=_pmIsBuy()?'':'none'; pmMark(); }
 async function pmFormInit(id){
-  const seq=++_pmMkSeq; _pmBadIds=[];
+  const seq=++_pmMkSeq; _pmBadIds=[]; _pmDupSrv={k:'',rows:[]};
   _pmEl('pm-paste-box').style.display=id?'none':'';
   _pmEl('pm-paste').value=''; _pmEl('pm-paste').style.display='none'; _pmEl('pm-paste-msg').style.display='none';
   _pmEl('pm-maker').value=''; _pmMk=[]; _pmMkOrig=[]; _pmMkReady=!id; pmMakerRender(); pmMakerToggle();
@@ -3261,12 +3263,65 @@ const pmMissing=()=>pmMissingIds().map(x=>x[1]);
 let _pmBadIds=[];
 function pmMark(){
   document.querySelectorAll('#partnersModal .pm-miss').forEach(e=>e.classList.remove('pm-miss'));
+  pmDupMark();
   if(!PM_HQ) return;
   const ids=pmMissingIds().map(x=>x[0]).concat(['pm-type'].concat(_pmBadIds).filter(id=>!_pmEl(id).value));
   if(_pmIsBuy()&&_pmMkReady&&!_pmMk.length&&!_pmEl('pm-maker').value.trim()) ids.push('pm-maker');
   ids.forEach(id=>_pmEl(id).classList.add('pm-miss'));
 }
 ['input','change'].forEach(ev=>document.addEventListener(ev,e=>{if(e.target.closest&&e.target.closest('#partnersModal'))pmMark();}));
+/* ── V20261218-07 사업자번호 중복 확인 — 같은 법인, 하이픈·띄어쓰기 무시. 화면 목록으로 바로 보고 DB로 한 번 더 확인 ── */
+let _pmDupSrv={k:'',rows:[]}, _pmDupT=null;
+const _pmBz=v=>{const k=String(v||'').replace(/[^0-9A-Za-z]/g,'').toUpperCase();return k.length>=5?k:'';};
+const _pmEnt=()=>(PARTNER_ONLY&&MY_ENTITY!=='KOREA')?MY_ENTITY:(_pmEl('pm-entity').value||'KOREA');
+async function pmDupFetch(bz,ent){   // 저장 형식이 달라도 찾도록 글자 사이에 % — 결과는 다시 정확히 비교
+  const {data,error}=await sb.from('partners').select('id,name,type,entity,biz_no,is_active,sales_manager').eq('entity',ent).ilike('biz_no','%'+bz.split('').join('%')+'%').limit(50);
+  if(error) return null;
+  return (data||[]).filter(r=>(r.entity||'KOREA')===ent&&_pmBz(r.biz_no)===bz);
+}
+function pmDupRows(){
+  const bz=_pmBz(_pmEl('pm-bizno').value), ent=_pmEnt(), id=String(_pmEl('pm-id').value||'');
+  if(!bz) return [];
+  const m=new Map(); (_partnersData||[]).filter(r=>(r.entity||'KOREA')===ent&&_pmBz(r.biz_no)===bz).concat(_pmDupSrv.k===ent+bz?_pmDupSrv.rows:[]).forEach(r=>m.set(String(r.id),r));
+  m.delete(id); return [...m.values()];
+}
+// 국내 사업자번호가 10자리가 아닌지 (국가가 비어 있으면 숫자·하이픈만 있을 때)
+function pmBizBadLen(){
+  const v=_pmEl('pm-bizno').value.trim(), c=_pmEl('pm-country').value.trim();
+  return !!v&&(c?_countryKo(c)==='한국':/^[\d\s-]+$/.test(v))&&(v.replace(/\D/g,'').length!==10||/[A-Za-z]/.test(v));
+}
+function pmDupMark(){
+  const el=_pmEl('pm-bizno'), box=_pmEl('pm-dup-msg'), rows=pmDupRows(), bad=pmBizBadLen();
+  el.classList.toggle('pm-dup',!!rows.length||bad);
+  box.style.display=rows.length||bad?'':'none';
+  box.innerHTML=(rows.length?'<div><b style="color:#B91C1C;">이미 등록된 사업자번호입니다.</b></div>'+rows.slice(0,5).map(r=>`<div><b class="no-i18n">${_pe(r.name)}</b> · <span>${_pe(r.type||'구분 없음')}</span> · <span>${r.is_active!==false?'활성':'비활성'}</span>${r.sales_manager?` · <span>담당</span> <span class="no-i18n">${_pe(r.sales_manager)}</span>`:''} <a href="javascript:void(0)" onclick="pmDupOpen(${Number(r.id)})" style="color:#1A56DB;font-weight:700;margin-left:6px;">기존 거래처 열기</a></div>`).join(''):'')
+    +(bad?'<div><b style="color:#B91C1C;">사업자번호가 10자리가 아닙니다.</b> <span>사업자등록증을 확인해 주세요.</span></div>':'');
+  const bz=_pmBz(el.value), ent=_pmEnt(), k=ent+bz;
+  if(bz.length>=10&&_pmDupSrv.k!==k){ clearTimeout(_pmDupT); _pmDupT=setTimeout(async()=>{
+    const r=await pmDupFetch(bz,ent); if(!r||_pmBz(el.value)!==bz||_pmEnt()!==ent) return; _pmDupSrv={k,rows:r}; pmDupMark(); },300); }
+}
+async function pmDupOpen(id){
+  if(!_pmEl('pm-id').value&&!confirm('작성 중인 내용은 저장되지 않습니다. 기존 거래처를 여시겠습니까?')) return;
+  if(!_partnersData.some(r=>Number(r.id)===id)) await loadPartnersData();
+  const r=_partnersData.find(x=>Number(x.id)===id); if(r) openPartnersEditModal(r.id);
+}
+// 저장 직전 확인 — true면 저장 진행
+async function pmDupSaveCheck(id,name){
+  const bz=_pmBz(_pmEl('pm-bizno').value), ent=_pmEnt();
+  if(bz){ const r=await pmDupFetch(bz,ent); if(r) _pmDupSrv={k:ent+bz,rows:r}; pmDupMark();
+    const dup=pmDupRows();
+    if(dup.length){
+      const ls=dup.slice(0,5).map(x=>'· '+x.name+' ('+x.biz_no+')'+(x.is_active===false?' [비활성]':'')).join('\n');
+      if(!id){ alert('이미 등록된 사업자번호라 새로 등록할 수 없습니다.\n\n'+ls+'\n\n기존 거래처를 열어 수정해 주세요. 비활성 거래처는 활성으로, 매입·매출을 함께 하면 구분을 「매입매출처」로 바꾸면 됩니다.'); _pmEl('pm-bizno').scrollIntoView({block:'center'}); return false; }
+      if(!confirm('사업자번호가 같은 거래처가 있습니다.\n\n'+ls+'\n\n그래도 저장하시겠습니까?')) return false;
+    } }
+  if(!id&&pmBizBadLen()&&!confirm('사업자번호가 10자리가 아닙니다. 사업자등록증을 확인해 주세요.\n\n그대로 저장하시겠습니까?')) return false;
+  const k=v=>String(v||'').replace(/\s/g,'').toLowerCase(), others=_partnersData.filter(x=>String(x.id)!==String(id));
+  if(others.some(x=>String(x.name||'').trim()===name)){ alert('같은 이름의 거래처가 이미 있습니다: '+name); return false; }
+  const nm=others.filter(x=>(x.entity||'KOREA')===ent&&k(x.name)===k(name));
+  if(nm.length&&!confirm('이름이 같은 거래처가 이미 있습니다.\n\n'+nm.slice(0,5).map(x=>'· '+x.name+(x.biz_no?' ('+x.biz_no+')':'')).join('\n')+'\n\n그래도 저장하시겠습니까?')) return false;
+  return true;
+}
 function pmSaveCheck(id){
   if(!PM_HQ) return true;
   pmMakerCommit();
@@ -3333,7 +3388,8 @@ function pmPasteApply(){
   const miss=pmMissing(); if(!o.type) miss.unshift('구분'); if(_pmIsBuy()&&!_pmMk.length) miss.push('적용 메이커');
   const unk=_pmMkKnown?_pmMk.filter(m=>!_pmMkKnown.has(m.toUpperCase())):[];
   const ln=(a,b)=>`<div><b style="color:#B91C1C;">${a}</b> <span>${_pe(b.join(', '))}</span></div>`;
-  msg.innerHTML='<div><b>양식 내용을 채웠습니다.</b> <span>확인 후 저장해 주세요.</span></div>'
+  const dupN=pmDupRows().map(r=>r.name);
+  msg.innerHTML=(dupN.length?ln('이미 등록된 사업자번호입니다:',dupN):'')+'<div><b>양식 내용을 채웠습니다.</b> <span>확인 후 저장해 주세요.</span></div>'
     +(miss.length?ln('비어 있는 필수 항목:',miss):'')+(bad.length?ln('목록에 없어 비워 둔 항목:',bad):'')+(unk.length?ln('메이커관리에 없는 메이커:',unk):'');
   el.value=''; el.style.display='none'; pmMark();
 }
@@ -3470,11 +3526,7 @@ async function savePartnersModal() {
   if(PARTNER_ONLY&&MY_ENTITY!=='KOREA') payload.entity=MY_ENTITY;
   // v2026-11-09 — 통화 「(법인 기본)」이면 법인 기본 통화로 저장 (DB에서 통화 빈칸 불가)
   if(!payload.currency) payload.currency=((typeof _entInfo!=='undefined'&&_entInfo||[]).find(x=>x.entity===(payload.entity||'KOREA'))||{}).default_currency||'KRW';
-  // 중복 확인: 같은 법인 안에 이름 또는 사업자번호가 같은 거래처
-  const nm=name.replace(/\s/g,'').toLowerCase(), bz=String(payload.biz_no||'').replace(/[^0-9A-Za-z]/g,'').toUpperCase();
-  const dup=_partnersData.filter(x=>String(x.id)!==String(id)&&(x.entity||'KOREA')===(payload.entity||'KOREA')&&
-    (String(x.name||'').replace(/\s/g,'').toLowerCase()===nm||(bz&&String(x.biz_no||'').replace(/[^0-9A-Za-z]/g,'').toUpperCase()===bz)));
-  if(dup.length&&!confirm('이름 또는 사업자번호가 같은 거래처가 이미 있습니다.\n\n'+dup.slice(0,5).map(x=>'· '+x.name+(x.biz_no?' ('+x.biz_no+')':'')).join('\n')+'\n\n그래도 저장하시겠습니까?')) return;
+  if(!(await pmDupSaveCheck(id,name))) return;
   payload.updated_by=MY_NAME||null;
   let error, savedId=id?Number(id):null;
   if(id){ ({error}=await sb.from('partners').update(payload).eq('id',id)); }
