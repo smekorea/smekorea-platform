@@ -144,6 +144,11 @@
   }
   function parseQr(raw, maker) {
     const m = makerRow(maker) || {};
+    // (V20261217-02) 공용 해석기 — LG품번·메이커품번·무시 항목, 4칸 이상 체계 지원. LG품번이 있으면 LG품번 기준
+    if (window.SMERP_BARCODE) {
+      const q = SMERP_BARCODE.parse(raw, m.qr_sep, m.qr_order);
+      return q ? { pn: q.LGPN || q.PN || q.MPN, pnAlt: q.MPN && (q.LGPN || q.PN) ? q.MPN : null, lot: q.LOT, qty: q.QTY } : null;
+    }
     const sep = m.qr_sep || '!';
     const order = String(m.qr_order || 'PN,QTY,LOT').toUpperCase().split(',').map(x => x.trim());
     const parts = String(raw).split(sep);
@@ -259,7 +264,7 @@
     raw = String(raw || '').trim(); if (!raw || !LI.cur) return;
     const q = parseQr(raw, LI.cur.maker);
     if (!q) { lastCard(false, `<b>QR 형식 불일치</b> · ${esc(raw)}<br>기준정보 › LOT관리 적용업체의 QR 규칙을 확인하거나 예외 수기입력을 쓰세요.`); return; }
-    const info = resolvePn(q.pn);
+    const info = resolvePn(q.pn) || (q.pnAlt ? resolvePn(q.pnAlt) : null);
     if (!info) { lastCard(false, `<b>품목체계표에 없는 품번</b> · ${esc(q.pn)}<br>기준정보 › 품목 마스터에 먼저 등록해주세요.`); return; }
     const res = await saveInScan(Object.assign(info, { lot: q.lot, qty: q.qty }), raw, 'QR', null);
     if (res.err) { lastCard(false, `<b>저장 실패</b> · ${esc(res.err)}`); return; }
