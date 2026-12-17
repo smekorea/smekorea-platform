@@ -949,7 +949,8 @@ td.center .al-pline{justify-content:center;}
       <button class="big-btn big-btn-p" onclick="openPartnersAddModal()">＋ 거래처 추가</button>
       <label class="big-btn" style="cursor:pointer;">엑셀 업로드<input type="file" accept=".xlsx,.xls" id="partnersFileInput" onchange="loadPartnersExcel(event)" style="display:none;"></label>
       <button class="big-btn" onclick="downloadPartnersData()">현재 데이터 다운로드</button>
-      <button class="big-btn" onclick="downloadPartnersTemplate()">양식 다운로드</button>
+      <button class="big-btn" id="btnPartnersBulkForm" onclick="downloadPartnersTemplate()" title="엑셀 업로드용 — 여러 거래처를 한 번에 등록·갱신할 때">일괄 업로드 양식</button>
+      <button class="big-btn" onclick="downloadPartnerForm(this)" title="품의·등록용 — 작성 후 거래처 추가의 「양식 붙여넣기」에 붙여넣기">신규업체 등록 양식</button>
     </div>
     <div class="big-bd">
     <details class="big-info"><summary>이름은 재고·매입매출 자료의 브랜드명과 같아야 매칭됩니다 · 엑셀 업로드는 이름 기준 갱신/추가 <span class="big-more">자세히</span></summary>
@@ -1143,6 +1144,7 @@ td.center .al-pline{justify-content:center;}
       <div id="pm-paste-box" style="border:1px solid var(--border);border-left:4px solid var(--point);background:#F6F8FB;padding:10px 12px;">
         <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
           <button type="button" class="up-btn up-btn-primary" onclick="pmPasteToggle()">양식 붙여넣기</button>
+          <button type="button" class="up-btn up-btn-secondary" onclick="downloadPartnerForm(this)">양식 다운로드</button>
           <span style="font-size:12px;color:#111827;">신규업체 등록 양식(엑셀)의 표를 복사해 붙여넣으면 아래 칸이 채워집니다.</span>
         </div>
         <textarea id="pm-paste" rows="3" placeholder="엑셀 표를 복사(Ctrl+C)한 뒤 여기에 붙여넣기(Ctrl+V)" oninput="pmPasteApply()" style="display:none;width:100%;box-sizing:border-box;margin-top:8px;padding:8px 10px;border:1px solid var(--border);border-radius:2px;font-family:'Noto Sans KR',sans-serif;font-size:12px;"></textarea>
@@ -3564,6 +3566,38 @@ async function downloadPartnersData(){
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'거래처정보');
   XLSX.writeFile(wb,'SME_거래처정보.xlsx');
 }
+/* V20261218-05 신규업체 등록 양식 — new_partner_form.xlsx(빈 양식)의 「담당자 목록」 시트를 현재 직원 명단으로 채워 내려받음.
+   엑셀 서식·선택 목록을 그대로 두려고 시트 XML의 4번째 줄만 바꿔 씀. 양식 제목을 바꾸면 PM_FORM_LB도 같이 수정 */
+function _loadJsZip(){
+  if(window.JSZip) return Promise.resolve();
+  return new Promise((ok,no)=>{const e=document.createElement('script');e.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';e.onload=()=>ok();e.onerror=()=>no(new Error('JSZip'));document.head.appendChild(e);});
+}
+async function buildPartnerForm(){
+  const [res]=await Promise.all([fetch('new_partner_form.xlsx?v=1'),_loadJsZip(),_empData.length?null:loadEmpData()]);
+  if(!res.ok) throw new Error('HTTP '+res.status);
+  const ent=PM_HQ?'KOREA':MY_ENTITY, byDept=new Map();
+  _empData.filter(e=>e.active!==false&&(e.entity||'KOREA')===ent&&e.name&&e.dept&&e.dept!=='대표이사')
+    .forEach(e=>{const d=String(e.dept).trim();if(!byDept.has(d))byDept.set(d,[]);byDept.get(d).push(String(e.name).trim());});
+  const emps=[], depts=[...byDept.keys()]; depts.forEach(d=>byDept.get(d).forEach(n=>emps.push([d,n])));
+  if(!emps.length) throw new Error('직원 명단 없음');
+  const zip=await JSZip.loadAsync(await res.arrayBuffer()), path='xl/worksheets/sheet2.xml';
+  let x=await zip.file(path).async('string');
+  const m=x.match(/<row r="4"[^>]*>[\s\S]*?<\/row>/), st=m&&(m[0].match(/ s="(\d+)"/)||[])[1];
+  if(!m) throw new Error('양식 구조');
+  const cell=(a,v)=>`<c r="${a}"${st?` s="${st}"`:''} t="inlineStr"><is><t>${_pe(v)}</t></is></c>`;
+  const rows=emps.map(([d,n],i)=>{const r=i+4;return `<row r="${r}">${cell('A'+r,d)}${cell('B'+r,n)}${depts[i]?cell('D'+r,depts[i]):''}</row>`;}).join('');
+  x=x.replace(m[0],()=>rows).replace(/<dimension ref="[^"]*"\/>/,`<dimension ref="A1:D${emps.length+3}"/>`);
+  zip.file(path,x);
+  return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+async function downloadPartnerForm(btn){
+  if(btn) btn.disabled=true;
+  try{
+    const url=URL.createObjectURL(await buildPartnerForm()), a=document.createElement('a');
+    a.href=url; a.download='신규업체 등록 양식.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),5000);
+  }catch(e){ console.error(e); alert('양식을 내려받지 못했습니다. 새로고침 후 다시 시도해 주세요.'); }
+  if(btn) btn.disabled=false;
+}
 function downloadPartnersTemplate(){
   const ws=XLSX.utils.aoa_to_sheet([
     ['업체명','alias1','alias2','type','국가','마감방식','결제조건','계약체결유무','체결일자','계약체결기간','체결중요내용','note'],
@@ -3572,7 +3606,7 @@ function downloadPartnersTemplate(){
     ['㈜예시상사','','','매입처','한국','당월말','60일현금','체결','2026-01-01','3년계약 1년자동연장','단가 연 1회 협의','']
   ]);
   const wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'거래처정보');
-  XLSX.writeFile(wb,'SME_거래처정보_양식.xlsx');
+  XLSX.writeFile(wb,'SME_거래처_일괄업로드_양식.xlsx');
 }
 
 // ── brand_stock_rule 관리 ──
@@ -6453,6 +6487,7 @@ function applyPartnerOnlyUI(){
   document.querySelectorAll('#adminTabBar .tab-group').forEach(g=>{if(![...g.querySelectorAll('.tab-btn')].some(keep))g.style.display='none';});
   const se=document.getElementById('secEnt');if(se)se.style.display='none';
   const up=document.getElementById('partnersFileInput');if(up&&up.closest('label'))up.closest('label').style.display='none';
+  const bf=document.getElementById('btnPartnersBulkForm');if(bf)bf.style.display='none';
   const pe=document.getElementById('pf-entity');if(pe&&MY_ENTITY!=='KOREA'){pe.value=MY_ENTITY;pe.disabled=true;}
   const tp=document.getElementById('tab-partners');
   if(tp&&!document.getElementById('poNotice')){const n=document.createElement('div');n.id='poNotice';
