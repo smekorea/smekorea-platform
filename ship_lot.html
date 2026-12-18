@@ -1346,7 +1346,7 @@
   let lotManualMakerLoaded = false;
   async function ensureLotManualMakers() {
     if (lotManualMakerLoaded) return;
-    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&lot_manual_required=eq.true&outbound_scan=eq.true&select=maker');
+    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&lot_active=not.is.false&lot_manual_required=eq.true&outbound_scan=eq.true&select=maker');
     lotManualMakerSet = new Set((Array.isArray(rows) ? rows : []).map(r => r.maker));
     lotManualMakerLoaded = true;
   }
@@ -1356,17 +1356,35 @@
   //    이제 출고 적용 메이커의 체계로 차례로 해석해 품목체계표에 있는 품번이 나오는 체계를 쓴다. 매칭 기준은 LG품번.
   let outQrRules = [];
   let outQrRulesLoaded = false;
+  let readModeByMaker = {};   // (V20261218-08) 메이커(대문자) -> BOTH / QR / BARCODE
   async function ensureOutQrRules() {
     if (outQrRulesLoaded) return;
-    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&outbound_scan=eq.true&select=maker,qr_sep,qr_order,lot_manual_required');
+    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&lot_active=not.is.false&outbound_scan=eq.true&select=maker,qr_sep,qr_order,qr_rules,read_mode,lot_manual_required');
     if (!Array.isArray(rows)) return;   // 조회 실패 시 다음 스캔에 다시 시도 (그동안은 예전 방식)
-    const def = (window.SMERP_BARCODE ? SMERP_BARCODE.DEFAULT_SEP + '|' + SMERP_BARCODE.DEFAULT_ORDER : '!|PN,QTY,LOT');
-    const seen = new Set();
-    outQrRules = rows.filter(r => !r.lot_manual_required && r.qr_sep && r.qr_order)
-      .map(r => ({ maker: r.maker, sep: r.qr_sep, order: String(r.qr_order).toUpperCase().replace(/\s/g, '') }))
-      .filter(r => { const k = r.sep + '|' + r.order; if (seen.has(k)) return false; seen.add(k); return true; })
-      .sort((a, b) => ((a.sep + '|' + a.order) === def ? 1 : 0) - ((b.sep + '|' + b.order) === def ? 1 : 0));   // 기본 체계(!·PN,QTY,LOT)는 마지막
+    const B = window.SMERP_BARCODE;
+    const isDef = r => r.seps.length === 1 && r.seps[0] === '!' && r.order === 'PN,QTY,LOT';
+    const seen = new Set(), list = [];
+    readModeByMaker = {};
+    rows.forEach(m => {
+      readModeByMaker[String(m.maker || '').toUpperCase()] = B ? B.readModeOf(m) : 'BOTH';
+      if (m.lot_manual_required || !B) return;
+      B.rulesOf(m).forEach(r => {
+        const k = r.seps.join('\u0001') + '|' + r.order;
+        if (seen.has(k)) return; seen.add(k);
+        list.push({ maker: m.maker, seps: r.seps, order: r.order });
+      });
+    });
+    outQrRules = list.sort((x, y) => (isDef(x) ? 1 : 0) - (isDef(y) ? 1 : 0));   // 기본 체계(!·PN,QTY,LOT)는 마지막
     outQrRulesLoaded = true;
+  }
+  // (V20261218-08) 읽기 방식 — 그 품번 메이커가 QR만/바코드만이면 다른 쪽 스캔은 막음 (라벨에 둘 다 있을 때 이중 반영 방지)
+  function readModeBlock(pn, kind) {
+    const mid = lgPnToMakerId[(pn || '').trim()];
+    if (mid === undefined) return null;
+    const mode = readModeByMaker[String(makerIdToBrand[mid] || '').toUpperCase()] || 'BOTH';
+    if (kind === 'QR' && mode === 'BARCODE') return '이 메이커는 바코드만 읽습니다';
+    if (kind === 'BARCODE' && mode === 'QR') return '이 메이커는 QR만 읽습니다';
+    return null;
   }
   // 메이커품번 → maker_pn_id (대소문자 무시)
   let makerPnUpperToId = null;
@@ -1391,11 +1409,11 @@
   function parseOutboundQr(raw) {
     if (!window.SMERP_BARCODE) return null;
     for (const r of outQrRules) {
-      if (raw.indexOf(r.sep) < 0) continue;
-      const q = SMERP_BARCODE.parse(raw, r.sep, r.order);
+      if (!r.seps.some(sp => raw.indexOf(sp) >= 0)) continue;
+      const q = SMERP_BARCODE.parseRule(raw, r);
       if (!q) continue;
       const pn = pickScanLgPn(q);
-      if (pn) return { pn, qty: q.QTY, lot: q.LOT, rule: r };
+      if (pn) return { pn, qty: q.QTY, qtyRaw: q.QTY_RAW, lot: q.LOT, rule: r };
     }
     return null;
   }
@@ -1434,10 +1452,11 @@
   let makerIdToItemCodes = {}; // maker_pn_id -> Set(item_code)
   let makerIdToMakerPn = {};   // maker_pn_id -> maker_pn(표시용)
   let makerIdToDescription = {}; // maker_pn_id -> description(품명 및 규격, 스캔결과내역 품명 컬럼용)
+  let makerIdToBrand = {};       // maker_pn_id -> brand (V20261218-08 메이커별 읽기 방식 판단용)
 
   function invalidateMpnMasterCache() {
     mpnMasterLoaded = false;
-    lgPnToMakerId = {}; makerIdToLgPns = {}; makerIdToItemCodes = {}; makerIdToMakerPn = {}; makerIdToDescription = {};
+    lgPnToMakerId = {}; makerIdToLgPns = {}; makerIdToItemCodes = {}; makerIdToMakerPn = {}; makerIdToDescription = {}; makerIdToBrand = {};
     makerPnUpperToId = null;
   }
 
@@ -1446,13 +1465,13 @@
     try {
       let pg = 0, masters = [];
       while (true) {
-        const chunk = await sbGet('maker_pn_master', `select=id,maker_pn,description&order=id&limit=1000&offset=${pg*1000}`);
+        const chunk = await sbGet('maker_pn_master', `select=id,maker_pn,description,brand&order=id&limit=1000&offset=${pg*1000}`);
         if (!Array.isArray(chunk) || chunk.length === 0) break;
         masters = masters.concat(chunk);
         if (chunk.length < 1000) break;
         pg++;
       }
-      masters.forEach(m => { makerIdToMakerPn[m.id] = m.maker_pn; makerIdToDescription[m.id] = m.description || '-'; });
+      masters.forEach(m => { makerIdToMakerPn[m.id] = m.maker_pn; makerIdToDescription[m.id] = m.description || '-'; makerIdToBrand[m.id] = m.brand || ''; });
 
       let pg2 = 0, lgAll = [];
       while (true) {
@@ -2876,6 +2895,12 @@
         lot = parts.slice(2).join('!');
       }
       const origin = detectOrigin(lotPart);
+      const modeMsgQ = readModeBlock(pn, 'QR');   // (V20261218-08) 바코드만 읽는 메이커
+      if (modeMsgQ) {
+        finishScan('qr', false, modeMsgQ, `${raw} — 수량 반영 안 됨`);
+        renderItemList(); updateProgress(); renderScanResultList();
+        return;
+      }
       const item = findItemByLgPn(pn);
       const itemCode = item ? item.item_code : null;
       const overScan = itemCode ? isAlreadyFulfilled(itemCode, qty) : false;
@@ -2923,6 +2948,12 @@
 
       if (m) {
         const pn = m.pn, qty = m.qty;
+        const modeMsgB = readModeBlock(pn, 'BARCODE');   // (V20261218-08) QR만 읽는 메이커
+        if (modeMsgB) {
+          finishScan('barcode', false, modeMsgB, `${raw} — 수량 반영 안 됨`);
+          renderItemList(); updateProgress(); renderScanResultList();
+          return;
+        }
         const item = findItemByLgPn(pn);
         const itemCode = item ? item.item_code : null;
         document.getElementById('slotBarcodeVal').textContent = `품번:${raw} / LOT:대기중`;
@@ -4006,7 +4037,7 @@
   initColResize('scanResultTable', 'shiplot_scanresult_col_v2');
   loadSnd();
 </script>
-<script src="smerp-barcode.js?v=1"></script>
-<script src="ship_lot_in.js?v=2"></script>
+<script src="smerp-barcode.js?v=2"></script>
+<script src="ship_lot_in.js?v=3"></script>
 </body>
 </html>
