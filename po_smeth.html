@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <script src="smerp-session.js?v=2"></script>
 <script src="i18n.js?v=20261119e"></script>
+<script src="smerp-pager.js?v=1"></script>
 <script src="smerp-auth.js?v=3" data-screen="po"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SMETH — PO 입력/조회</title>
@@ -131,11 +132,6 @@
 .po-actbtn{padding:3px 9px;border-radius:2px;border:1px solid var(--border);background:#fff;font-size:11px;font-weight:700;cursor:pointer;font-family:'Noto Sans KR',sans-serif;margin:0 1px;}
 .po-actbtn.edit{color:var(--point);border-color:var(--border);}
 .po-actbtn.cancel{color:var(--accent);border-color:var(--accent);}
-.pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
-.page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
-.page-btn:hover{border-color:var(--accent2);color:var(--accent2);}
-.page-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff;}
-.page-btn:disabled{opacity:.3;cursor:default;}
 </style>
 <script src="smerp-fullscreen.js?v=1" defer></script>
 </head>
@@ -289,7 +285,7 @@
   </div>
   <div class="content">
     <div class="table-header">
-      <div style="font-size:13px;font-weight:700;"><span data-i18n="PO 목록">PO 목록</span> <span id="listCount" style="font-size:11px;color:var(--muted);font-family:'Noto Sans KR',sans-serif;"></span></div>
+      <div style="font-size:13px;font-weight:700;"><span data-i18n="PO 목록">PO 목록</span> <span id="listCount" style="font-size:11px;color:var(--muted);font-family:'Noto Sans KR',sans-serif;"></span><span id="listRowsSlot"></span></div>
       <div style="display:flex;gap:8px;align-items:center;">
         <div style="display:flex;gap:8px;align-items:center;font-size:11px;color:var(--muted);">
           <span><span style="display:inline-block;width:10px;height:10px;background:#fff;border:1px solid var(--border);border-radius:0;margin-right:3px;"></span><span data-i18n="출하완료">출하완료</span></span>
@@ -308,7 +304,7 @@
       <span style="font-size:13px;font-family:'Noto Sans KR',sans-serif;"><span data-i18n="출하수량">출하수량</span> <b id="gs-sum-shipped" style="color:var(--point);font-size:14px;">—</b></span>
       <span style="font-size:13px;font-family:'Noto Sans KR',sans-serif;"><span data-i18n="잔량">잔량</span> <b id="gs-sum-remain" style="color:var(--accent);font-size:14px;">—</b></span>
     </div>
-    <div class="table-wrap">
+    <div class="table-wrap" id="listWrap">
       <table id="listTable">
         <thead><tr>
           <th style="cursor:pointer;" onclick="sortList('type')"><span data-i18n="구분">구분</span> <span id="gs-sort-type"></span><div class="col-resizer"></div></th>
@@ -910,7 +906,6 @@ async function submitManual(){
 let listData=[],ddData={pono:[],maker:[],mkpn:[],lgpn:[],erp:[]};
 let makerLeadMap={};
 let listSortKey='etd', listSortAsc=true, listSortRaw=true;
-const LIST_PAGE_SIZE=10;
 let listPage=1;
 
 function sortList(key){
@@ -1224,10 +1219,11 @@ function renderList(){
     return;
   }
   document.getElementById('excelBtn').style.display='flex';
-  const listTotalPages=Math.ceil(sorted.length/LIST_PAGE_SIZE)||1;
+  const pageSize=SmerpPager.size('po_smeth',sorted.length);
+  const listTotalPages=Math.ceil(sorted.length/pageSize)||1;
   if(listPage>listTotalPages) listPage=listTotalPages;
   if(listPage<1) listPage=1;
-  const pageRows=sorted.slice((listPage-1)*LIST_PAGE_SIZE, listPage*LIST_PAGE_SIZE);
+  const pageRows=sorted.slice((listPage-1)*pageSize, listPage*pageSize);
   document.getElementById('listBody').innerHTML=pageRows.map(r=>{
     let rowBg='';
     rowBg='background:#fff;';
@@ -1273,21 +1269,10 @@ function renderList(){
       <td style="text-align:center;white-space:nowrap;">${poActionBtns(r)}</td>
     </tr>`;
   }).join('');
-  renderListPagination(listTotalPages);
+  SmerpPager.render({key:'po_smeth',total:sorted.length,page:listPage,go:goListPage,box:'listPagination',slot:'listRowsSlot',wrap:'#listWrap',fit:true});
   initColResize('listTable','smeth_col_v1');
 }
 function goListPage(p){ listPage=p; renderList(); }
-function renderListPagination(totalPages){
-  const pg=document.getElementById('listPagination'); if(!pg) return;
-  if(totalPages<=1){ pg.innerHTML=''; return; }
-  let h=`<button class="page-btn" onclick="goListPage(${listPage-1})" ${listPage===1?'disabled':''}>‹</button>`;
-  const s=Math.max(1,listPage-2), e=Math.min(totalPages,listPage+2);
-  if(s>1) h+=`<button class="page-btn" onclick="goListPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
-  for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===listPage?'active':''}" onclick="goListPage(${i})">${i}</button>`;
-  if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goListPage(${totalPages})">${totalPages}</button>`;
-  h+=`<button class="page-btn" onclick="goListPage(${listPage+1})" ${listPage===totalPages?'disabled':''}>›</button>`;
-  pg.innerHTML=h;
-}
 function exportExcel(){
   if(!listData.length){showToast(t('⚠ 먼저 조회해주세요'),'warn');return;}
   const h=[t('구분'),t('주문일자'),'PO No.','LG P/N','Maker P/N','ERP','Maker',t('주문수량'),t('출하수량'),t('잔량'),t('ETD요청'),t('Maker L/T(일)'),t('납기조건'),t('본사출하일'),t('운송'),t('출하현황')];
