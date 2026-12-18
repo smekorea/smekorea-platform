@@ -55,7 +55,7 @@
 
   // ── 시작: DB 적용 여부 확인 ─────────────────────────────────────────────
   async function init() {
-    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&select=id,maker,inbound_lot_required,outbound_scan,lot_manual_required,fifo_check,purchase_slip_mode,qr_sep,qr_order');
+    const rows = await sbGet('scan_required_makers', 'is_active=eq.true&lot_active=not.is.false&select=id,maker,inbound_lot_required,outbound_scan,lot_manual_required,fifo_check,purchase_slip_mode,qr_sep,qr_order,qr_rules');   // (V20261218-08) 대기(등록만) 메이커 제외
     if (!ok(rows)) { LI.dbReady = false; return; }          // 컬럼 없음 = DB 미적용 → 기존 화면 그대로
     LI.dbReady = true;
     setMakers(rows);
@@ -146,7 +146,9 @@
     const m = makerRow(maker) || {};
     // (V20261217-02) 공용 해석기 — LG품번·메이커품번·무시 항목, 4칸 이상 체계 지원. LG품번이 있으면 LG품번 기준
     if (window.SMERP_BARCODE) {
-      const q = SMERP_BARCODE.parse(raw, m.qr_sep, m.qr_order);
+      // (V20261218-08) 체계 여러 개·구분자 여러 개 — 차례로 시도
+      let q = null;
+      for (const r of SMERP_BARCODE.rulesOf(m)) { q = SMERP_BARCODE.parseRule(raw, r); if (q) break; }
       return q ? { pn: q.LGPN || q.PN || q.MPN, pnAlt: q.MPN && (q.LGPN || q.PN) ? q.MPN : null, lot: q.LOT, qty: q.QTY } : null;
     }
     const sep = m.qr_sep || '!';
