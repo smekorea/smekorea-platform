@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <script src="smerp-session.js?v=2"></script>
 <script src="i18n.js?v=20261119e"></script>
+<script src="smerp-pager.js?v=1"></script>
 <script src="smerp-auth.js?v=3" data-screen="shiplot"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SMEKOREA 출하LOT관리 프로세스</title>
@@ -464,11 +465,6 @@
   .toast.show{transform:translateX(-50%) translateY(0);}
   .toast.error{background:#e02424;}
 
-  .pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
-  .page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
-  .page-btn:hover{border-color:var(--accent);color:var(--accent);}
-  .page-btn.active{background:var(--accent);border-color:var(--accent);color:#fff;}
-  .page-btn:disabled{opacity:.3;cursor:default;}
 </style>
 <style id="lotx-style">
 /* ══ 입출고LOT관리 — 출하LOT관리/입고LOT관리 전환 (준비본, DB 적용 후에만 보임 · 메이커 설정은 기준정보 › LOT관리 적용업체) ══ */
@@ -813,6 +809,7 @@
     <button class="btn btn-primary" style="width:auto;padding:8px 16px;" onclick="loadHistory()">🔍 조회</button>
     <button class="btn btn-ghost" onclick="exportHistoryExcel()">⬇ 엑셀</button>
     <button class="btn btn-ghost" style="color:var(--accent);border-color:rgba(200,0,30,0.3);" onclick="deleteSelectedHistory()">🗑 선택 삭제 (<span id="histSelCount">0</span>)</button>
+    <span id="histRowsSlot"></span>
     </div>
   </div>
   <div class="hist-table-wrap">
@@ -3461,7 +3458,6 @@
   // ══ 체크이력 ══
   let historyResults = [];
   let histSelectedIds = new Set();
-  const HIST_PAGE_SIZE = 10;
   let _histPage = 1;
   async function loadHistory() {
     histSelectedIds = new Set();
@@ -3564,27 +3560,17 @@
   }
 
   function goHistPage(p){ _histPage=p; renderHistoryTable(); }
-  function renderHistPagination(totalPages){
-    const pg=document.getElementById('histPagination'); if(!pg) return;
-    if(totalPages<=1){ pg.innerHTML=''; return; }
-    let h=`<button class="page-btn" onclick="goHistPage(${_histPage-1})" ${_histPage===1?'disabled':''}>‹</button>`;
-    const s=Math.max(1,_histPage-2), e=Math.min(totalPages,_histPage+2);
-    if(s>1) h+=`<button class="page-btn" onclick="goHistPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
-    for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===_histPage?'active':''}" onclick="goHistPage(${i})">${i}</button>`;
-    if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goHistPage(${totalPages})">${totalPages}</button>`;
-    h+=`<button class="page-btn" onclick="goHistPage(${_histPage+1})" ${_histPage===totalPages?'disabled':''}>›</button>`;
-    pg.innerHTML=h;
-  }
   function renderHistoryTable() {
     if (historyResults.length === 0) {
       document.getElementById('histTbody').innerHTML = '<tr><td colspan="14" style="text-align:center;padding:20px;color:var(--muted);">조회 결과가 없습니다</td></tr>';
       document.getElementById('histPagination').innerHTML = '';
       return;
     }
-    const totalPages = Math.ceil(historyResults.length/HIST_PAGE_SIZE)||1;
+    const pageSize = SmerpPager.size('ship_lot_hist', historyResults.length);
+    const totalPages = Math.ceil(historyResults.length/pageSize)||1;
     if(_histPage>totalPages) _histPage=totalPages;
     if(_histPage<1) _histPage=1;
-    const pageRows = historyResults.slice((_histPage-1)*HIST_PAGE_SIZE, _histPage*HIST_PAGE_SIZE);
+    const pageRows = historyResults.slice((_histPage-1)*pageSize, _histPage*pageSize);
     document.getElementById('histTbody').innerHTML = pageRows.map(r => {
       const typeTag = r.scan_type==='QR' ? '<span class="tag-scan tag-qr">QR</span>'
         : r.scan_type==='바코드1_품번' ? '<span class="tag-scan tag-b1">품번</span>'
@@ -3619,7 +3605,7 @@
         <td>${r.scanned_by||'-'}</td>
       </tr>`;
     }).join('');
-    renderHistPagination(totalPages);
+    SmerpPager.render({key:'ship_lot_hist',total:historyResults.length,page:_histPage,go:goHistPage,box:'histPagination',slot:'histRowsSlot',wrap:'#tab-history .hist-table-wrap',fit:true});
   }
   function updateHistSelCount() {
     document.getElementById('histSelCount').textContent = histSelectedIds.size;

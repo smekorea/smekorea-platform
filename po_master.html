@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <script src="smerp-session.js?v=2"></script>
 <script src="i18n.js?v=20261119e"></script>
+<script src="smerp-pager.js?v=1"></script>
 <script src="smerp-auth.js?v=3" data-screen="po"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SMEKOREA — PO Master</title>
@@ -349,11 +350,8 @@
   .toast.show{transform:translateX(-50%) translateY(0);}
   .toast.error{background:var(--accent);}
   .toast.warn{background:var(--amber);}
-  .pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
-  .page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
-  .page-btn:hover{border-color:var(--accent2);color:var(--accent2);}
-  .page-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff;}
-  .page-btn:disabled{opacity:.3;cursor:default;}
+  /* 휴대폰: 표가 눌리지 않게 화면 높이 고정 해제 */
+  @media(max-width:768px){#mainLayout{height:auto!important;}#poWrap{flex:none!important;max-height:60vh;}}
 </style>
 <script src="smerp-fullscreen.js?v=1" defer></script>
 </head>
@@ -590,7 +588,7 @@
 <div class="table-section" style="flex:1;min-height:0;display:flex;flex-direction:column;padding:12px 28px 0;">
   <div class="table-header">
     <div>
-      <div class="table-title">PO 목록 <span class="table-count" id="tableCount"></span></div>
+      <div class="table-title">PO 목록 <span class="table-count" id="tableCount"></span><span id="poRowsSlot"></span></div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;">
       <button class="btn-excel" onclick="exportExcel()">⬇ 엑셀 다운로드</button>
@@ -606,7 +604,7 @@
     <span style="font-size:13px;font-family:'Noto Sans KR',sans-serif;">잔량 <b id="pm-sum-remain" style="color:var(--accent);font-size:14px;">—</b></span>
   </div>
 
-  <div class="table-wrap" style="flex:1;min-height:0;overflow:auto;">
+  <div class="table-wrap" id="poWrap" style="flex:1;min-height:0;overflow:auto;">
     <table id="poTable">
       <thead>
         <tr>
@@ -632,8 +630,8 @@
         <tr><td colspan="16" class="loading">조회 버튼을 눌러 PO 목록을 불러오세요</td></tr>
       </tbody>
     </table>
-    <div class="pagination" id="poPagination"></div>
   </div>
+  <div id="poPagination"></div>
 </div>
 
 <!-- 상세 패널 (하단 고정) -->
@@ -850,7 +848,6 @@
   const PO_SORT_KEYS = ['type','entity','date','pono','mkpn','maker','lgpn',
                         'qty','shipped','remain','etd','eta','mode','resp','hqdate','mkcommit'];
   const PO_NUMKEYS   = ['qty','shipped','remain'];
-  const PO_PAGE_SIZE = 10;
   let poPage = 1;
 
   function sortPO(key){   // v: 3단계 정렬 — 1회 오름차순(기존 기본) → 2회 내림차순 → 3회 원래대로(etd 오름차순)
@@ -1169,11 +1166,12 @@
       return;
     }
 
-    const poTotalPages = Math.ceil(data.length/PO_PAGE_SIZE) || 1;
+    const pageSize = SmerpPager.size('po_master', data.length);
+    const poTotalPages = Math.ceil(data.length/pageSize) || 1;
     if (poPage > poTotalPages) poPage = poTotalPages;
     if (poPage < 1) poPage = 1;
-    const poStartIdx = (poPage-1)*PO_PAGE_SIZE;
-    const pageRows = data.slice(poStartIdx, poStartIdx+PO_PAGE_SIZE);
+    const poStartIdx = (poPage-1)*pageSize;
+    const pageRows = data.slice(poStartIdx, poStartIdx+pageSize);
 
     body.innerHTML = pageRows.map((r, pi) => {
       const i = poStartIdx + pi;
@@ -1221,21 +1219,10 @@
         <td class="td-mono">${r.mkcommit||'—'}</td>
       </tr>`;
     }).join('');
-    renderPoPagination(poTotalPages);
+    SmerpPager.render({key:'po_master',total:data.length,page:poPage,go:goPoPage,box:'poPagination',slot:'poRowsSlot',wrap:'#poWrap'});
     initColResize('poTable','pm_col_v2');
   }
   function goPoPage(p){ poPage=p; renderTable(filteredData); }
-  function renderPoPagination(totalPages){
-    const pg=document.getElementById('poPagination'); if(!pg) return;
-    if(totalPages<=1){ pg.innerHTML=''; return; }
-    let h=`<button class="page-btn" onclick="goPoPage(${poPage-1})" ${poPage===1?'disabled':''}>‹</button>`;
-    const s=Math.max(1,poPage-2), e=Math.min(totalPages,poPage+2);
-    if(s>1) h+=`<button class="page-btn" onclick="goPoPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
-    for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===poPage?'active':''}" onclick="goPoPage(${i})">${i}</button>`;
-    if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goPoPage(${totalPages})">${totalPages}</button>`;
-    h+=`<button class="page-btn" onclick="goPoPage(${poPage+1})" ${poPage===totalPages?'disabled':''}>›</button>`;
-    pg.innerHTML=h;
-  }
 
   // ── 출하현황 텍스트 ──
   function getResponsibilityBadge(resp, excess_qty) {

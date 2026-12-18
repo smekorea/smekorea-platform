@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <script src="smerp-session.js?v=2"></script>
 <script src="i18n.js?v=20261119e"></script>
+<script src="smerp-pager.js?v=1"></script>
 <script src="smerp-auth.js?v=3" data-screen="ship"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>SMEKOREA 출하관리</title>
@@ -192,9 +193,9 @@
   .past-toggle:hover{background:var(--bg-sub);}
   .past-arrow{display:inline-block;width:14px;font-size:10px;color:#b91c1c;}
   .past-hint{margin-left:8px;font-size:11px;font-weight:700;color:var(--accent);}
-  .past-wrap{overflow-x:auto;}
+  .past-wrap{overflow:auto;max-height:45vh;}
   .past-table{table-layout:fixed;border-collapse:collapse;font-size:12px;font-family:'Noto Sans KR',sans-serif;}
-  .past-table th{position:relative;user-select:none;background:#f1f5f9;color:#111827;font-weight:700;text-align:left;padding:6px 8px;border:1px solid #e8edf5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .past-table th{position:sticky;top:0;z-index:2;user-select:none;background:#f1f5f9;color:#111827;font-weight:700;text-align:left;padding:6px 8px;border:1px solid #e8edf5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .past-table th.sortable{cursor:pointer;}
   .past-table th.sortable:hover{background:rgba(26,86,219,.06);}
   .past-table .sort-icon{margin-left:3px;font-size:10px;color:var(--accent);}
@@ -394,11 +395,6 @@
   @keyframes spin{to{transform:rotate(360deg)}}
   @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
   @keyframes fadeIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
-  .pagination{display:flex;align-items:center;justify-content:center;gap:4px;padding:14px;}
-  .page-btn{width:30px;height:30px;border:1px solid var(--border);border-radius:5px;background:var(--surface);color:var(--muted);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .13s;}
-  .page-btn:hover{border-color:var(--accent2);color:var(--accent2);}
-  .page-btn.active{background:var(--accent2);border-color:var(--accent2);color:#fff;}
-  .page-btn:disabled{opacity:.3;cursor:default;}
 </style>
 <link rel="stylesheet" href="smerp-mobile.css?v=1">
 <script src="smerp-mobile.js?v=1" defer></script>
@@ -517,7 +513,7 @@
 </div>
 
 <div class="sec-label past-toggle" id="pastLabel" style="display:none;" onclick="togglePast()" title="클릭하여 펼치기/접기"><span class="past-arrow" id="pastArrow">▶</span><div class="dot" style="background:#b91c1c"></div>지난 미완료 출하 (최근 30일) · 출하완료를 누락한 건 — 완료 처리해야 매출전표를 확정할 수 있습니다 <span class="count-badge" id="pastCount" style="margin-left:6px;">0건</span><span class="past-hint" id="pastHint">펼치기</span></div>
-<div class="past-section" id="pastSection" style="display:none;"><div class="past-wrap" id="pastList"></div><div class="pagination" id="pastPagination"></div></div>
+<div class="past-section" id="pastSection" style="display:none;"><div id="pastRowsSlot" style="text-align:right;margin-bottom:6px;"></div><div class="past-wrap" id="pastList"></div><div class="pagination" id="pastPagination"></div></div>
 
 <div class="sec-label"><div class="dot" style="background:var(--accent3)"></div>이번주 출하 일정 · 클릭하면 우측에 상세 표시</div>
 <div class="week-grid-section">
@@ -1136,7 +1132,6 @@
 
   // 리스트 + 접기/펼치기 (기본 접힘, 펼침 상태는 브라우저에 기억)
   let pastRows = [], pastSortKey = 'ship_date', pastSortAsc = true, pastSortRaw = true;
-  const PAST_PAGE_SIZE = 10;
   let pastPage = 1;
   const PAST_OPEN_KEY = 'ship_past_open';
   const PAST_COLW_KEY = 'ship_past_colw_v1';
@@ -1188,10 +1183,11 @@
       const c = va.localeCompare(vb, 'ko', { numeric:true });
       return pastSortAsc ? c : -c;
     });
-    const pastTotalPages = Math.ceil(sortedRows.length/PAST_PAGE_SIZE) || 1;
+    const pageSize = SmerpPager.size('shipment_past', sortedRows.length);
+    const pastTotalPages = Math.ceil(sortedRows.length/pageSize) || 1;
     if (pastPage > pastTotalPages) pastPage = pastTotalPages;
     if (pastPage < 1) pastPage = 1;
-    const rows = sortedRows.slice((pastPage-1)*PAST_PAGE_SIZE, pastPage*PAST_PAGE_SIZE);
+    const rows = sortedRows.slice((pastPage-1)*pageSize, pastPage*pageSize);
     const head = PAST_COLS.map((c, i) => {
       const icon = (!pastSortRaw && pastSortKey === c.key) ? `<span class="sort-icon">${pastSortAsc ? '↑' : '↓'}</span>` : '';
       return `<th class="${c.key === '_act' ? '' : 'sortable'}" style="width:${widths[i]}px" onclick="sortPast('${c.key}')">${c.label}${icon}<span class="col-resizer" onclick="event.stopPropagation()"></span></th>`;
@@ -1219,20 +1215,9 @@
     const total = widths.reduce((s, w) => s + w, 0);
     box.innerHTML = `<table class="past-table" id="pastTable" style="width:${total}px"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
     initColResize(document.getElementById('pastTable'));
-    renderPastPagination(pastTotalPages);
+    SmerpPager.render({key:'shipment_past',total:sortedRows.length,page:pastPage,go:goPastPage,box:'pastPagination',slot:'pastRowsSlot',wrap:'#pastList',fit:true});
   }
   function goPastPage(p){ pastPage=p; renderPastTable(); }
-  function renderPastPagination(totalPages){
-    const pg=document.getElementById('pastPagination'); if(!pg) return;
-    if(totalPages<=1){ pg.innerHTML=''; return; }
-    let h=`<button class="page-btn" onclick="goPastPage(${pastPage-1})" ${pastPage===1?'disabled':''}>‹</button>`;
-    const s=Math.max(1,pastPage-2), e=Math.min(totalPages,pastPage+2);
-    if(s>1) h+=`<button class="page-btn" onclick="goPastPage(1)">1</button>${s>2?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}`;
-    for(let i=s;i<=e;i++) h+=`<button class="page-btn ${i===pastPage?'active':''}" onclick="goPastPage(${i})">${i}</button>`;
-    if(e<totalPages) h+=`${e<totalPages-1?'<span style="padding:0 4px;color:var(--muted);">…</span>':''}<button class="page-btn" onclick="goPastPage(${totalPages})">${totalPages}</button>`;
-    h+=`<button class="page-btn" onclick="goPastPage(${pastPage+1})" ${pastPage===totalPages?'disabled':''}>›</button>`;
-    pg.innerHTML=h;
-  }
   // 독립 컬럼 리사이즈 — 드래그한 컬럼만 변경, 표 너비 = 컬럼 합
   function initColResize(table) {
     if (!table) return;
