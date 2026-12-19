@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<script src="smerp-session.js?v=2"></script>
+<script src="i18n.js?v=20261119e"></script>
+<script src="smerp-pager.js?v=1"></script>
+<script src="smerp-auth.js?v=3" data-screen="matproc"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>통합 자재관리 프로세스 | SMERP</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="smerp-mobile.css?v=1">
+<script src="smerp-mobile.js?v=1" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<link rel="stylesheet" href="smerp-ui.css?v=20261213">
+<style>
+/* material_process.html v1.0 (V20261219-02) — 통합 자재관리 프로세스 1단계(조회 전용)
+   수요예측 → 발주 → 미입고 잔량 → 입고 → 출고 → 재고 → 다시 수요예측
+   자료: DB 함수 mat_process_data() 한 번 호출(권한 matproc 확인). 파일에는 수량·금액을 넣지 않음(공개 저장소)
+   입력 칸은 계산해 보기용 — 저장은 2단계. 스마트전자 창고별 관리는 창고 확정 후 3단계 */
+:root{color-scheme:light;--pt:#1B3A6B;--ptd:#142C52;--pb:#EDF1F7;--sub:#EEF0F3;--ln:#C7CCD4;--ll:#DFE3E8;--tx:#1E2225;--ts:#565C64;--rd:#B3261E;--am:#8A6116;--gr:#2E6B4F;--br:#C8001E}
+*{box-sizing:border-box;margin:0;min-width:0}
+body{background:#fff;color:var(--tx);font:13px/1.5 'Noto Sans KR',sans-serif;overflow-x:clip}
+.w{max-width:1800px;margin:auto;padding:0 16px 40px}
+button,select,input{font:inherit;font-size:12.5px;color:var(--tx);border:1px solid var(--ln);border-radius:2px;background:#fff;padding:5px 10px}
+button{cursor:pointer;text-align:center}button:hover{border-color:var(--pt);color:var(--pt)}
+:focus-visible{outline:2px solid var(--pt);outline-offset:1px}
+.p{background:var(--pt);color:#fff;border-color:var(--pt)}.p:hover{background:var(--ptd);color:#fff}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+.top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:11px 2px;border-bottom:2px solid var(--pt)}
+.tag{background:var(--br);color:#fff;font-weight:700;font-size:14px;padding:4px 9px;border-radius:2px}
+h1{font-size:17px;font-weight:700}.cy{color:var(--ts);font-size:12px}.sp{flex:1}
+.smp{font-size:12px;padding:8px 11px;border:1px solid var(--ln);background:var(--sub);margin:10px 0;line-height:1.7}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:9px 10px;border:1px solid var(--ln);background:var(--sub)}
+.ctl label{font-size:12px;color:var(--ts);display:inline-flex;gap:6px;align-items:center}
+.tabs{display:flex;overflow-x:auto;border-bottom:1px solid var(--ln);margin-top:8px}
+.tabs button{border:0;border-bottom:2px solid transparent;padding:11px 17px;font-size:14px;font-weight:500;white-space:nowrap;flex:none}
+.tabs .on{color:var(--pt);font-weight:700;border-color:var(--pt)}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:22px;margin:16px 0 6px}
+.st{position:relative;text-align:left;padding:11px 13px;border:1px solid var(--ln);display:block}
+.st b{display:block;font-size:14px;color:var(--pt)}.st strong{display:block;font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}.st small{font-size:12px;color:var(--ts)}
+.st:not(:last-child)::after{content:"→";position:absolute;right:-18px;top:38%;color:var(--pt);font-size:15px}
+.loop{font-size:12px;color:var(--ts);border:1px solid var(--pt);border-top:0;height:14px;margin:0 60px 24px;position:relative}.loop span{position:absolute;left:50%;transform:translateX(-50%);top:4px;background:#fff;padding:0 10px;white-space:nowrap}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:24px}h2{font-size:14.5px;margin:14px 0 7px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 8px}.bar .sp{min-width:0}
+.sum{font-size:13px}.sum b{font-variant-numeric:tabular-nums}
+.tw{border:1px solid var(--ln);overflow:auto;max-height:560px}
+table{border-collapse:collapse;font-size:12px;table-layout:fixed}
+th{position:sticky;top:0;z-index:2;background:var(--sub);text-align:center;vertical-align:middle;padding:7px 8px;font-weight:500;border-bottom:2px solid #98A0AB;border-right:1px solid var(--ln);cursor:pointer;user-select:none;line-height:1.35}
+th i{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize}
+td{padding:6px 8px;border-bottom:1px solid var(--ll);border-right:1px solid #e8edf5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#111827}
+tr:nth-child(even) td{background:#f8f9fa}tr:hover td{background:var(--pb)}
+.n{text-align:right;font-variant-numeric:tabular-nums}.c{text-align:center}.r{color:var(--rd);font-weight:500}.a{color:var(--am);font-weight:500}.g{color:var(--gr)}.s{color:var(--ts)}
+td input{width:100%;text-align:right;padding:3px 5px}td .bad{border-color:var(--rd);background:#fdf1f0}
+.pg{display:flex;flex-wrap:wrap;gap:4px;align-items:center;justify-content:center;margin:9px 0}.pg button{min-width:30px;padding:4px 7px}
+.note{font-size:12px;color:var(--ts);margin:8px 0;max-width:110ch;line-height:1.7}
+.drop{border:1px dashed #98A0AB;padding:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:6px 0}
+svg{width:100%;height:230px;display:block}svg text{font-size:12px;fill:var(--tx)}
+
+.tw table{border-collapse:separate;border-spacing:0}.gr td{position:sticky;top:0;z-index:3;height:30px;padding:4px 8px;text-align:center;font-weight:700;font-size:12.5px;border-right:2px solid #98A0AB}
+.tw thead th{top:30px;height:34px;white-space:nowrap}.to td{position:sticky;top:64px;z-index:2;background:#fffbe6!important;font-weight:700;border-bottom:2px solid #98A0AB}td.e,th.e{border-right:2px solid #98A0AB}
+tbody td{background:#fff}.fx{position:sticky}thead .fx{z-index:5!important}tbody .fx{z-index:1}.wt{color:#9a6b00;background:#fff8e5;padding:1px 6px;font-size:12px}.hold{border:1px solid var(--rd);background:#fdf1f0;padding:9px 12px;margin:12px 0 4px;font-size:13px}.hold button{margin-left:8px}
+@media(max-width:700px){tbody .fx,thead .fx{left:auto!important}}
+
+.nav{display:flex;flex-wrap:wrap;gap:6px}.ctl label{max-width:100%}.ctl select{max-width:100%}.nav button{font-size:11.5px;color:var(--ts)}.nav .hm{background:var(--pt);border-color:var(--pt);color:#fff}
+.pgw>div{max-width:100%}.pgw{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px;margin:4px 0}.ld{padding:60px 0;text-align:center;color:var(--ts);font-size:14px}
+</style>
+</head>
+<body><div class="w">
+<div class="top"><span class="tag">SME</span><h1>통합 자재관리 프로세스</h1><span class="cy">수요예측 → 발주 → 미입고 잔량 → 입고 → 출고 → 재고</span><span class="sp"></span>
+<div class="nav" data-perm="v"><button id="rl">↻ 새로 불러오기</button><button id="nw" title="SMERP 메인을 새 탭으로 엽니다 (현재 화면 유지)">⧉ 새창열기</button><button id="bk">← 뒤로</button><button id="hm" class="hm">⌂ 홈</button></div></div>
+<div data-perm="v" id="app"><div class="ld" id="ld">자료를 불러오는 중입니다. 10초 정도 걸릴 수 있습니다.</div>
+<div id="bd" style="display:none"><div class="smp" id="inf"></div>
+<div class="ctl"><label>법인 <select id="ent"><option value="KR">본사</option><option value="TH">SMETH (태국)</option></select></label><label>메이커 <select id="mk" style="max-width:190px"></select></label><label>매출처 <select id="cu" style="max-width:190px"></select></label><label>매입처 <select id="su" style="max-width:170px"></select></label><label>품번 <input id="q" placeholder="메이커품번·LG품번" style="width:150px"></label></div>
+<div class="tabs" id="tabs" role="tablist"></div><main id="m"></main></div></div></div>
+<script>
+'use strict';
+function boot(KD){
+const $=s=>document.querySelector(s),E=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const f=v=>Math.round(v).toLocaleString('ko-KR'),man=v=>v>=1e8?(v/1e8).toFixed(2)+'억':f(v/1e4)+'만';
+
+const n=(g,t,v,w,x)=>({g,t,v,w:w||88,k:'n',s:1,...x});
+const pct=v=>v==null?'<span class="s">-</span>':`<span class="${Math.abs(v)>30?'r':''}">${v>=.5?'+':''}${Math.abs(v)<.5?0:v.toFixed(0)}%</span>`;
+
+const BL='#DCE5F2',TL='#D5EBEE',SA='#F1E7D5',SB='#F8F3E9',GN='#DDECE4',PU='#E6DDF0',GY='#EEF0F3';
+const sum=(a,g)=>a.reduce((x,y)=>x+g(y),0);
+let S={tab:'sum',mk:'',cu:'',su:'',q:'',ent:'KR',fl:'',sk:null,asc:false,fix:true,ym:'s',wh:'',kf:{},ku:'',pgs:{}},W={},PQ=[];
+const LW='matproc_w_v1';try{W=JSON.parse(localStorage.getItem(LW)||'{}')||{}}catch(e){}
+const round=(i,q)=>{if(q<=0)return[0,''];let r=q,w='';if(i.moq){r=Math.ceil(q/i.moq)*i.moq;if(r>q+.5)w='MOQ'}else{r=Math.ceil(q);w='MOQ 없음'}
+ if(i.box){const x=r%i.box;if(x&&x/i.box>=.8){r=r-x+i.box;w='BOX'}}return[r,w]};
+function tbl(C,R,key,opt={}){const si=S.sk&&S.sk[0]===key?S.sk[1]:opt.sort?C.findIndex(c=>c.t.startsWith(opt.sort)):null;if(si!=null&&si>=0&&C[si]){const g=C[si].v,a=S.sk&&S.sk[0]===key?S.asc:false;R=[...R].sort((x,y)=>{const p=g(x)??-1e9,q=g(y)??-1e9;return(typeof p==='number'&&typeof q==='number'?p-q:String(p).localeCompare(String(q)))*(a?1:-1)})}
+ const by=SmerpPager.size('matproc_'+key,R.length),N=Math.max(1,Math.ceil(R.length/by)),pg=Math.min(S.pgs[key]||1,N);PQ.push({key,total:R.length,pg});
+ const w=C.map((c,i)=>W[key+i]||c.w),fz=S.fix&&!opt.nofix?3:0,lf=[0,w[0],w[0]+w[1]];
+ const G=[];C.forEach((c,i)=>{const l=G[G.length-1];if(l&&l[0]===c.g[0])l[2]++;else G.push([c.g[0],c.g[1],1])});const X=[];{let c=0,x=0;for(const g of G){X.push(x);for(let j=0;j<g[2];j++)x+=w[c++]}}const en=new Set();G.reduce((a,g)=>(en.add(a+g[2]-1),a+g[2]),0);
+ const cls=(c,i)=>`${c.k==='n'||c.k==='p'?'n':c.k||''} ${en.has(i)?'e':''} ${i<fz?'fx':''}`,ls=i=>i<fz?`left:${lf[i]}px`:'';
+ const cell=(c,r)=>{const v=c.v(r);return c.h?c.h(v,r):typeof v==='number'?f(v):E(v)};
+ return`<div class="tw"><table data-k="${key}" style="width:${sum(w,x=>x)}px"><colgroup>${w.map(x=>`<col style="width:${x}px">`).join('')}</colgroup><thead><tr class="gr">${G.map((g,i)=>`<td colspan="${g[2]}" class="${i===0&&fz?'fx':''}" data-x="${X[i]}" data-g="${g[0]}" style="background:${g[1]};${i===0&&fz?'left:0':''}"><span style="${fz&&i&&w.slice(G.slice(0,i).reduce((a,x)=>a+x[2],0)).slice(0,g[2]).reduce((a,x)=>a+x,0)>900?`position:sticky;display:inline-block;left:${lf[2]+w[2]+12}px`:""}">${g[0]}</span></td>`).join('')}</tr><tr>${C.map((c,i)=>`<th data-s="${i}" class="${en.has(i)?'e':''} ${i<fz?'fx':''}" style="background:${c.g[1]};${ls(i)}">${c.t}${si===i?((S.sk&&S.sk[0]===key&&S.asc)?' ↑':' ↓'):''}<i></i></th>`).join('')}</tr>${opt.nosum?'':`<tr class="to">${C.map((c,i)=>`<td class="${cls(c,i)}" style="${ls(i)}">${i===(opt.lab??1)?'합계':c.s?f(sum(R,r=>c.v(r)||0)):''}</td>`).join('')}</tr>`}</thead><tbody>${R.slice((pg-1)*by,pg*by).map(r=>`<tr>${C.map((c,i)=>`<td class="${cls(c,i)} ${c.r&&c.r(r)?'r':''}" style="${ls(i)}">${cell(c,r)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${C.length}" class="c s">해당하는 품번이 없습니다</td></tr>`}</tbody></table></div>
+ <div class="pgw"><div id="pb_${key}"></div><span class="s">${f(R.length)}건</span><span id="ps_${key}"></span></div>`}
+
+const seg=(id,A,v)=>A.map(a=>`<button data-set="${id}" data-v="${a[0]}" class="${String(a[0])===String(v)?'p':''}">${a[1]}</button>`).join('');
+const fixb=()=>`<button id="fx" class="${S.fix?'p':''}">품번 칸 고정</button>`;
+const ds=v=>{const d=new Date(v);return`${String(d.getFullYear()).slice(2)}.${d.getMonth()+1}.${d.getDate()}`};
+const KT=[['sum','① 종합'],['det','② 상세'],['dem','③ 수요예측'],['ord','④ 발주'],['opn','⑤ 미입고 잔량'],['io','⑥ 입고·출고'],['inv','⑦ 재고'],['sma','⑧ 스마트전자'],['psi','PSI 분석'],['map','품번 매칭']];
+// a: 판매 24개월, b: 매입 12개월 — 둘 다 마지막 달 = L(판매 자료의 마지막 달). 예측 f: L 다음 달부터 13개월
+const L0=KD.L,Y0=Math.floor(L0/12),mo=x=>(x%12+12)%12+1+'월',ym=x=>String(Math.floor(x/12)).slice(2)+'.'+mo(x),nOf=v=>+v.slice(0,4)*12+ +v.slice(5,7)-1,SLn=KD.SL?nOf(KD.SL):L0;
+const KM=Array.from({length:13},(_,m)=>mo(L0+1+m));
+const NOW=Date.now(),EL=Math.max(0,(NOW-new Date(Y0,L0%12+1,1).getTime())/864e5/30);
+const dense=(j,a,b)=>{const r=[];for(let i=a;i<b;i++)r.push(j?.[i]||0);return r};
+const alias={'테크샤인':'TECHSHINE','CHEMTROS':'켐트로스'},rule={};for(const[b,m]of KD.rules||[])rule[b.toUpperCase()]=+m;
+const isS=/^GSMEIN/i,isC=/^SME\(TIANJIN\)/i,CN=KD.C.map(x=>x||'(이름 없음)'),SN=KD.S.map(x=>x||'(이름 없음)');
+const KR=KD.K.map(r=>{const[k,b,pn,ic,lg,moq,box,lt,std,ty,hq,ha,amt,cs,ss,bp,sm,ls,lo,cp]=r,mk=b||'(메이커 없음)';
+ const i={k,mk,pn:pn||ic||'',ic:ic||'',lg:lg||'',u:k[0]==='i',moq:moq||0,box:box||0,lt:lt||0,tg:std?std/30:rule[mk.toUpperCase()]??rule[(alias[mk]||'').toUpperCase()]??null,t:ty||'',hq:hq??null,ha:ha||0,amt:amt||0,bp:bp||0,sj:sm,ls,lo,cp};
+ i.cs=(cs||[]).map(c=>[c[0],c[1],...dense(c[2],0,24)]);i.ss=(ss||[]).map(c=>[c[0],...dense(c[1],12,24)]);return i});
+const add=(A,o,n)=>{const r=Array(n).fill(0);for(const x of A)for(let j=0;j<n;j++)r[j]+=x[o+j];return r};
+let PF=1e9,PM=0;for(const i of KR)for(const x of i.lo||[]){const v=nOf(x[1]);PF=Math.min(PF,v);PM=Math.max(PM,v)}
+const POM=new Set(KR.filter(i=>i.lo).map(i=>i.mk));
+for(const i of KR){i.a=add(i.cs,2,24);i.s=i.a.slice(12);i.b=add(i.ss,1,12);i.p=i.b.slice(9);i.c=i.cs.length?CN[i.cs[0][0]]+(i.cs.length>1?` 외 ${i.cs.length-1}곳`:''):'';i.sp=i.ss.length?SN[i.ss[0][0]]+(i.ss.length>1?` 외 ${i.ss.length-1}곳`:''):'';
+ i.po=i.lo||POM.has(i.mk)?{}:null;for(const x of i.lo||[]){const v=nOf(x[1]);i.po[v]=(i.po[v]||0)+x[2]}
+ i.ex={GSMEIN:i.cs.find(c=>isS.test(CN[c[0]])),SMECN:i.cs.find(c=>isC.test(CN[c[0]]))}}
+const av=(a,b,c)=>{let v=0;for(let j=b;j<c;j++)v+=a[j];return v/(c-b)};
+const g0f=(a,m)=>Math.max(0,(a[m%12]+av(a,6,12))/2);
+// 참고 예측: 전년 같은 달과 최근 6개월 평균의 중간. 법인 PO가 있는 달은 그 법인 몫을 PO로 바꿈
+const kref=i=>KM.map((_,m)=>{let v=g0f(i.s,m);const P={};for(const[e,y,q]of i.cp||[])if(nOf(y)===L0+1+m)P[e]=(P[e]||0)+q;for(const e in P)v+=P[e]-(i.ex[e]?g0f(i.ex[e].slice(14),m):0);return Math.max(0,v)});
+const poAt=(i,x)=>i.po?.[x]||0;
+const kk=(i,x)=>i.k+'|'+x;
+function kcalc(i){const r=kref(i),f=r.map((v,m)=>S.kf[kk(i,'f'+m)]??v),a=av(f,0,5),po=i.po,late=po?Math.max(0,sum(Object.entries(po),([x,q])=>+x<=L0?q:0)-sum(i.b,(_=>{let j=0;return q=>L0-11+j++>=PF?q:0})())):null,fu=po?sum(Object.entries(po),([x,q])=>+x>L0?q:0):0,open=po?late+fu:null,o={i,r,f,a,late,open};
+ o.mon=i.hq&&a?i.hq/a:null;o.std=i.tg!=null?a*i.tg:null;o.over=o.std!=null&&i.hq!=null?i.hq-o.std:null;
+ const s12=av(i.s,0,12),s3=av(i.s,9,12),p3=av(i.p,0,3),z=i.s.filter(x=>x<=0).length;o.s12=s12;o.s3=s3;o.p3=p3;
+ o.dj=s12<=0?'사용 없음':s3<=0?'출하 중단':z>=6?'간헐 출하':s3>s12*1.3?'증가':s3<s12*.7?'감소':'안정';
+ o.ij=p3<=0&&s3<=0?'움직임 없음':p3>s3*1.3?'입고 과다':p3<s3*.7?'출고 초과':'균형';
+ o.st=i.hq==null||i.hq<=0?(a>0?'재고 기록 없음':'사용 없음'):!a?'사용 없음':i.tg==null?'기준 없음':o.mon<i.tg*.7?'부족':o.mon>i.tg*1.3?'과잉':'적정';
+ o.why=o.st==='부족'?(po?(open>0?'입고 대기 확인':'발주 필요'):'발주 정보 없음'):o.st==='과잉'?(s3<s12*.7?'출고 감소':p3>s3*1.3?'입고 과다':'기존 재고 누적'):o.st==='사용 없음'&&i.hq>0?'장기 미출고':'';
+ o.up=i.hq>0?i.ha/i.hq:0;o.exa=o.st==='과잉'?o.over*o.up:o.st==='사용 없음'&&i.hq>0?i.ha:0;
+ if(i.lt&&i.tg!=null&&po){let h=EL+i.lt/30+i.tg,t=0,m=0;while(h>0){const x=Math.min(1,h);t+=(f[m]??a)*x;h-=x;m++}o.need=round(i,Math.max(0,t-(i.hq||0)-open))[0]}else o.need=null;
+ o.q=S.kf[kk(i,'o')]??null;o.eta=i.lt?NOW+i.lt*864e5:null;
+ // 예상 재고 7개월 (발주 정보가 있는 품번만)
+ if(po){let x=i.hq||0;const am=o.eta?(d=>d.getFullYear()*12+d.getMonth()-L0-1)(new Date(o.eta)):99;o.pj=[0,1,2,3,4,5,6].map(m=>{x+=(m===0?late:0)+poAt(i,L0+1+m)+(m===am&&o.q?o.q:0)-f[m];return x});const k=o.pj.findIndex(v=>v<-.5);o.sm=k<0?'':KM[k]}else{o.pj=null;o.sm=null}
+ o.os=o.need==null?(po?'기준정보 부족':'발주 정보 없음'):o.need>0?'발주 검토':'추가 발주 없음';
+ o.oc=o.q==null?'':!i.moq?'MOQ 없음':o.q%i.moq?'MOQ 안 맞음':i.box&&o.q%i.box/i.box>=.8?'BOX 올림 권장':o.need!=null&&o.q>o.need*1.3?'참고량보다 많음':o.need>0&&o.q<o.need*.7?'참고량보다 적음':'정상';
+ if(S.cu!==''){const c=i.cs.find(c=>c[0]===+S.cu);o.ca=c?c.slice(2):Array(24).fill(0)}if(S.su!==''){const c=i.ss.find(c=>c[0]===+S.su);o.sb=c?c.slice(1):Array(12).fill(0)}
+ return o}
+const A=o=>o.ca||o.i.a,Bq=o=>o.sb||o.i.b;
+const klist=()=>{const q=S.q.trim().toUpperCase();return KR.filter(i=>(!S.mk||i.mk===S.mk)&&(S.cu===''||i.cs.some(c=>c[0]===+S.cu))&&(S.su===''||i.ss.some(c=>c[0]===+S.su))&&(!q||(i.pn+' '+(i.lg||'')+' '+i.ic).toUpperCase().includes(q))).map(kcalc)};
+const kup=U=>{let n=0;for(const[p,q]of U){const i=KR.find(i=>i.pn===p||(i.lg||'').split(', ').includes(p));if(i){S.kf[kk(i,'o')]=q;n++}}S.ku=`${U.length}줄 중 ${n}줄을 발주 수량에 넣었습니다.`+(n<U.length?` 품번을 찾지 못한 줄 ${U.length-n}건.`:'')};
+const W8='<span class="wt">입력</span>',RD=['부족','발주 검토','입고 과다','출하 중단','MOQ 안 맞음','MOQ 없음','발주 정보 없음'],AM=['과잉','증가','감소','출고 초과','간헐 출하','BOX 올림 권장','참고량보다 많음','참고량보다 적음','기준정보 부족'],GR=['적정','안정','균형','정상','추가 발주 없음'];
+const kt=v=>`<span class="${RD.includes(v)?'r':AM.includes(v)?'a':GR.includes(v)?'g':'s'}">${v}</span>`;
+const KB=[{g:['품번',GY],t:'메이커',v:o=>o.i.mk,w:96},{g:['품번',GY],t:'메이커품번',v:o=>o.i.pn,w:150},{g:['품번',GY],t:'LG품번',v:o=>o.i.lg||'',w:118}];
+const inp=(o,k,v,w)=>{const K=kk(o.i,k),e=S.kf[K]!=null;return`<input data-kf="${E(K)}" value="${v==null?'':f(v)}" placeholder="입력" inputmode="numeric" aria-label="${E(o.i.pn)} ${w}" ${e?'style="background:#fff3c4;font-weight:700"':''}>`};
+const nz=(g,t,v,w,x)=>n(g,t,v,w,{h:v=>v==null?W8:f(v),...x}),dash=v=>v==null?'-':f(v),cc=(g,t,v,w,x)=>({g,t,v,w,k:'c',h:kt,...x});
+const yr=S=>Array.from({length:12},(_,j)=>j);
+function KC(){const Y=S.ym==='y',YY=String(Y0).slice(2),PY=String(Y0-1).slice(2),aAt=(o,x)=>{const j=x-L0+23;return j<0||j>23?null:A(o)[j]},bAt=(o,x)=>{const j=x-L0+11;return j<0||j>11?null:Bq(o)[j]},cu=S.cu!==''?' · '+CN[S.cu]:'',su=S.su!==''?' · '+SN[S.su]:'',g0=['기준정보',GY],g1=[(Y?'출하 실적 '+PY+'년':'출하 실적')+cu,BL],g2=['수요예측'+(cu?cu+' 몫':''),SA],g3=['발주',GN],g4=['미입고 잔량',PU],g5=['입고'+(Y?' '+YY+'년':'')+su,BL],g6=['출고'+(Y?' '+YY+'년':'')+cu,SB],g7=['재고',TL],P=o=>o.i.po,fm=Y?KM.map((_,m)=>m):[0,1,2,3,4],yl=m=>ym(L0+1+m);
+ const fc=m=>S.cu!==''?n(g2,(Y?yl(m):KM[m])+' 예측',o=>g0f(o.ca.slice(12),m),106):n(g2,(Y?yl(m):KM[m])+' 예측',o=>o.f[m],106,{h:(v,o)=>inp(o,'f'+m,v,KM[m]+' 예측')});
+ const reg=m=>L0+1+m<=PM?nz(g3,(Y?yl(m):KM[m])+' 등록',o=>P(o)?poAt(o.i,L0+1+m):null):n(g3,yl(m)+' 등록',o=>null,88,{h:()=>'-'});
+ return{기준정보:[{g:g0,t:'구분',v:o=>o.i.t,w:70,k:'c'},{g:g0,t:'주 매출처',v:o=>o.i.c,w:210},{g:g0,t:'주 매입처',v:o=>o.i.sp,w:170},{...n(g0,'MOQ',o=>o.i.moq||null,66),s:0,h:v=>v?f(v):W8},{...n(g0,'BOX',o=>o.i.box||null,78),s:0,h:v=>v?f(v):W8},{...n(g0,'리드타임(일)',o=>o.i.lt||null,88),s:0,h:v=>v?f(v):W8},{g:g0,t:'담당자 창고',v:()=>'',w:92,k:'c',h:()=>'<span class="wt">준비 중</span>'}],
+ '출하 실적':[...(Y?yr().map(m=>n(g1,m+1+'월',o=>aAt(o,(Y0-1)*12+m))):[0,1,2,3,4].map(m=>n(g1,'전년 '+KM[m],o=>A(o)[12+m],92))),n(g1,'최근 3개월 평균',o=>av(A(o),21,24),112),n(g1,'최근 6개월 평균',o=>av(A(o),18,24),112),n(g1,'12개월 평균',o=>av(A(o),12,24),100),cc(g1,'출하 추세',o=>o.dj,88)],
+ 수요예측:[n(g2,'고객 PO 합계',o=>o.i.cp?sum(o.i.cp,c=>c[2]):null,104,{h:v=>v==null?W8:f(v)}),{...n(g2,'고객 포캐스트',o=>S.kf[kk(o.i,'fc')]??null,112),h:(v,o)=>inp(o,'fc',v,'포캐스트')},...fm.map(fc)],
+ 발주:[...(Y?KM.map((_,m)=>reg(m)):[0,1,2].map(reg)),n(g3,'이번 발주 참고량',o=>o.need,120,{h:v=>v==null?'-':`<b>${f(v)}</b>`}),{...n(g3,'이번 발주 수량',o=>o.q,116),h:(v,o)=>inp(o,'o',v,'발주 수량')},cc(g3,'발주 검토',o=>o.os,108)],
+ '미입고 잔량':[nz(g4,mo(L0)+' 이월',o=>o.late),nz(g4,mo(L0+1)+' 이후',o=>P(o)?o.open-o.late:null),nz(g4,'합계',o=>o.open,96)],
+ 입고:Y?yr().map(m=>n(g5,m+1+'월',o=>bAt(o,Y0*12+m),88,{h:dash})):[2,1,0].map(d=>n(g5,mo(L0-d),o=>bAt(o,L0-d))),
+ 출고:Y?yr().map(m=>n(g6,m+1+'월',o=>aAt(o,Y0*12+m),88,{h:dash})):[2,1,0].map(d=>n(g6,mo(L0-d),o=>aAt(o,L0-d))),
+ 재고:[...(Y?yr().filter(m=>Math.floor(SLn/12)*12+m<SLn).map(m=>n(g7,m+1+'월 말',o=>o.i.sj?.[Math.floor(SLn/12)*12+m-L0+23]??null,88,{h:dash})):[]),n(g7,mo(SLn)+' 말 재고',o=>o.i.hq,104,{h:dash}),n(g7,'재고 금액(원)',o=>o.i.ha,112),...(Y?[0,1,2,3,4,5,6].map(m=>n(g7,yl(m)+' 말 예상',o=>o.pj?o.pj[m]:null,104,{s:0,h:dash,r:o=>o.pj&&o.pj[m]<0})):[]),{g:g7,t:'재고 개월 수',v:o=>o.mon,w:96,k:'n',h:v=>v==null?'-':v.toFixed(1)},{g:g7,t:'적정 개월 수',v:o=>o.i.tg??null,w:96,k:'n',h:v=>v==null?W8:v.toFixed(2).replace(/0$/,'')},n(g7,'적정재고 대비',o=>['부족','과잉','적정'].includes(o.st)?o.over:null,108,{s:0,r:o=>o.over<0,h:v=>v==null?'-':(v>0?'+':'')+f(v)}),cc(g7,'판정',o=>o.st,104),{g:g7,t:'점검할 곳',v:o=>o.why,w:120}]}}
+const flat=(...k)=>{const c=KC();return[...KB,...(k.length?k:Object.keys(c)).flatMap(x=>c[x].map(y=>y.k==='n'?{...y,w:Math.max(y.w,108)}:y))]};
+const ksum=L=>{const g={};for(const o of L){const k=o.st==='과잉'||o.st==='부족'||o.why?o.st+'|'+(o.why||'-'):null;if(!k)continue;const r=g[k]??={k:k.split('|'),n:0,a:0,x:0};r.n++;r.a+=o.i.ha;r.x+=o.exa}return Object.values(g)};
+const kcause=L=>tbl([{g:['문제',GY],t:'판정',v:r=>r.k[0],w:100,k:'c',h:kt},{g:['문제',GY],t:'점검할 곳',v:r=>r.k[1],w:150},n(['규모',TL],'품번 수',r=>r.n,90),n(['규모',TL],'재고 금액(원)',r=>r.a,140),n(['규모',TL],'적정 초과 금액(원)',r=>r.x,150),{g:['뜻',SA],t:'보는 방법',v:r=>({'출고 감소':'최근 3개월 출하가 12개월 평균보다 30% 넘게 줄었습니다','입고 과다':'최근 3개월 매입이 출하보다 30% 넘게 많습니다','기존 재고 누적':'최근 입출고는 비슷하고 전부터 쌓인 재고입니다','장기 미출고':'12개월 동안 출하가 없거나 앞으로 예측이 없습니다','입고 대기 확인':'발주는 되어 있으니 입고 일정을 확인합니다','발주 필요':'남은 발주가 없습니다','발주 정보 없음':'발주 정보가 등록되지 않아 판단할 수 없습니다'}[r.k[1]]||''),w:390}],ksum(L),'kz',{nofix:1,lab:1,sort:'적정 초과 금액'});
+const fb=(L,k,N,extra='')=>`<div class="bar">${seg('fl',[['','전체 '+f(L.length)],...N.map(s=>[s,s+' '+f(L.filter(o=>o[k]===s).length)])],S.fl)}${fixb()}${extra}</div>`,fx=(L,k)=>S.fl?L.filter(o=>o[k]===S.fl):L;
+const how=t=>`<p class="note" style="margin:10px 0 4px"><b>이 단계에서 할 일:</b> ${t}</p>`,ymb=()=>`<span class="sum">월 표시 ${seg('ym',[['s','최근·앞으로 몇 달'],['y','1~12월 모두']],S.ym)}</span>`;
+const WH=(KD.wh||[]).map(x=>[String(x[0]),x[1]]).filter(w=>KR.some(i=>i.mk==='SMART'&&(i.ls?.[w[0]]||(i.lo||[]).some(x=>String(x[0])===w[0])))),WP=WH.filter(w=>KR.some(i=>(i.lo||[]).some(x=>String(x[0])===w[0])));
+const KV={
+sum(L){const N=L.length,c=g=>L.filter(g).length,T0=sum(L,o=>o.i.amt),am=g=>T0?sum(L.filter(g),o=>o.i.amt)/T0*100:0,n0=x=>f(x)+'품번';
+ const D=[['dem','수요예측',n0(c(o=>['증가','감소','출하 중단'].includes(o.dj))),'출하 추세가 달라진 품번',''],['ord','발주',n0(c(o=>o.os==='발주 검토')),'추가 발주를 검토할 품번','발주 검토'],['opn','미입고 잔량',n0(c(o=>o.late>0)),'지난 발주 중 덜 들어온 품번',''],['io','입고·출고',n0(c(o=>o.ij==='입고 과다')),'출하보다 매입이 많은 품번','입고 과다'],['inv','재고 과잉',man(sum(L,o=>o.exa))+'원','적정 기준을 넘는 금액','과잉'],['inv','재고 부족',n0(c(o=>o.st==='부족')),'적정 기준보다 적은 품번','부족']];
+ const R=[['기준정보','메이커품번 연결','자동',o=>!o.i.u,'연결 안 된 품번을 품번마스터에 추가'],['기준정보','MOQ·리드타임','담당자 입력',o=>o.i.lt&&o.i.moq,'스마트전자 외 메이커 등록'],['기준정보','적정재고 개월 수','담당자 입력',o=>o.i.tg!=null,'비어 있는 메이커 기준 정하기'],['수요예측','출하 실적','자동',o=>o.s12>0,'이카운트 판매 자료 연결'],['수요예측','고객 PO','담당자 입력',o=>o.i.cp,'국내 고객 PO 등록 방법 정하기 (법인 PO는 자동)'],['수요예측','고객 포캐스트','담당자 입력',()=>0,'받는 고객부터 입력'],['발주','발주 정보','담당자 입력',o=>o.i.po,'스마트전자 외 메이커 발주서 업로드'],['입고·출고','매입·판매','자동',o=>o.s12>0||sum(o.i.b,x=>x)>0,'월 마감 자료에서 매일 자료로'],['재고','월말 재고','자동',o=>o.i.hq!=null,'재고 기록 없는 품번이 직송인지 확인'],['재고','담당자별 창고','준비 중',()=>0,'창고가 정해지면 스마트전자 탭부터 적용']].map(r=>({r,n:c(r[3]),p:am(r[3])}));
+ return`<div class="cards">${D.map(a=>`<button class="st" data-set="tab" data-v="${a[0]}" ${a[4]?`data-f="${a[4]}"`:''}><b>${a[1]}</b><strong>${a[2]}</strong><small>${a[3]}</small></button>`).join('')}</div><div class="loop"><span>재고 결과가 다음 달 수요예측과 발주로 돌아갑니다</span></div>
+ <h2>어디서 문제가 되는가</h2>${kcause(L)}<h2>단계별 자료 준비 현황</h2>${tbl([{g:['항목',GY],t:'단계',v:x=>x.r[0],w:100},{g:['항목',GY],t:'자료',v:x=>x.r[1],w:150},{g:['항목',GY],t:'방법',v:x=>x.r[2],w:110,k:'c',h:v=>v==='자동'?'<span class="g">자동</span>':`<span class="wt">${v}</span>`},{...n(['준비 정도',TL],'준비된 품번',x=>x.n,100),s:0},{g:['준비 정도',TL],t:'판매금액 기준',v:x=>x.p,w:110,k:'n',h:v=>v.toFixed(0)+'%'},{g:['다음에 할 일',SA],t:'내용',v:x=>x.r[4],w:380}],R,'ky',{nofix:1,nosum:1})}<p class="note">${f(N)}품번, 최근 12개월 판매 ${f(T0/1e8)}억원 기준입니다.</p>`},
+det(L){const c=KC();
+ return`${fb(L,'st',['부족','적정','과잉','사용 없음','기준 없음','재고 기록 없음'])}<div class="bar"><span class="sum">항목으로 이동 ${Object.keys(c).map(x=>`<button data-jump="${x}">${x}</button>`).join('')}</span><span class="sp"></span>${ymb()}</div>${tbl(flat(),fx(L,'st'),S.ym==='y'?'k1y':'k1',{sort:'12개월 평균'})}
+ <p class="note"><span class="wt">입력</span> 은 아직 자료가 없어 담당자가 채울 칸입니다. 예측 수량에는 참고값이 들어 있고, 담당자가 고치면 노란색이 됩니다. 매출처나 매입처를 고르면 출하·예측·출고 또는 입고는 그 거래처 몫만 나오고, 발주와 재고는 품번 전체입니다.</p>`},
+dem(L){const c=KC(),g=['추세',GN],M={};for(const i of new Set(L.map(o=>o.i)))for(const x of i.cs){if(S.cu!==''&&x[0]!==+S.cu)continue;const q=sum(x.slice(14),y=>y),u=q>0?x[1]/q:0,r=M[x[0]]??={c:x[0],n:0,a:0,s3:0};r.n++;r.a+=x[1];r.s3+=(x[23]+x[24]+x[25])*u}
+ return how('고객 PO와 포캐스트를 넣고, 실적을 보며 앞으로 몇 달의 예측 수량을 정합니다.')+`${fb(L,'dj',['증가','감소','출하 중단','간헐 출하','안정','사용 없음'])}<div class="bar">${ymb()}</div>${tbl([...KB,{...cc(g,'출하 추세',o=>o.dj,88)},{g,t:'최근 3개월 변화',v:o=>o.s12>0?(o.s3/o.s12-1)*100:null,w:112,k:'n',h:pct},...flat('출하 실적','수요예측').slice(3).filter(x=>x.t!=='출하 추세')],fx(L,'dj'),'k5'+S.ym,{sort:'12개월 평균'})}
+ <p class="note">추세는 최근 3개월 평균을 12개월 평균과 비교해 ±30%를 넘으면 증가·감소로 봅니다. 12개월 중 6개월 넘게 출하가 없으면 간헐 출하입니다.<br>예측 참고값 = 전년 같은 달과 최근 6개월 평균의 중간입니다. 법인 PO가 있는 달은 그 법인 몫을 PO 수량으로 바꿉니다.</p>
+ <h2>매출처별 추세</h2>${tbl([{g:['매출처',GY],t:'매출처',v:r=>CN[r.c],w:290},n(['최근 12개월',BL],'품번 수',r=>r.n,90),n(['최근 12개월',BL],'판매금액(원)',r=>r.a,140),n(['최근 12개월',BL],'월평균(원)',r=>r.a/12,130),n(['최근 3개월',SA],'월평균(원, 추정)',r=>r.s3/3,140),{g:['최근 3개월',SA],t:'변화',v:r=>r.a>0?(r.s3*4/r.a-1)*100:null,w:90,k:'n',h:pct}],Object.values(M).filter(r=>r.a>0),'k6',{nofix:1,lab:0,sort:'판매금액'})}`},
+ord(L){const c=KC(),g=['판단',SA],q=['이번 발주',GN],U=L.filter(o=>o.q!=null);
+ return how('예측과 리드타임을 보고 몇 개월치를 발주할지 정해 수량을 입력하거나 발주서를 올립니다.')+`${fb(L,'os',['발주 검토','추가 발주 없음','기준정보 부족','발주 정보 없음'],`<span class="sp"></span><span class="sum">입력한 발주 <b>${f(U.length)}</b>품번 · <b>${f(sum(U,o=>o.q*(o.i.bp||0)))}</b>원</span>`)}
+ ${tbl([...KB,cc(g,'발주 검토',o=>o.os,112),{...n(g,'리드타임(일)',o=>o.i.lt||null,88),s:0,h:v=>v?f(v):W8},n(g,'월평균 예측',o=>o.a,100),n(g,mo(SLn)+' 말 재고',o=>o.i.hq,106,{h:dash}),nz(g,'미입고 잔량',o=>o.open,106),{g,t:'재고+잔량 개월 수',v:o=>o.open!=null&&o.a?((o.i.hq||0)+o.open)/o.a:null,w:118,k:'n',h:v=>v==null?'-':v.toFixed(1)},cc(g,'부족 예상 월',o=>o.sm==null?'-':o.sm||'없음',96,{h:v=>v==='-'||v==='없음'?`<span class="s">${v}</span>`:`<span class="r">${v}</span>`}),{...n(q,'MOQ',o=>o.i.moq||null,66),s:0,h:v=>v?f(v):W8},{...n(q,'BOX',o=>o.i.box||null,78),s:0,h:v=>v?f(v):W8},n(q,'참고량',o=>o.need,106,{h:v=>v==null?'-':`<b>${f(v)}</b>`}),{...n(q,'발주 수량',o=>o.q,116),h:(v,o)=>inp(o,'o',v,'발주 수량')},cc(q,'점검',o=>o.oc,116),n(q,'금액(원)',o=>o.q*(o.i.bp||0),110),cc(q,'입고 예상일',o=>o.q&&o.eta?ds(o.eta):'',90,{h:v=>v})],fx(L,'os'),'k7',{sort:'참고량'})}
+ <p class="note">참고량 = 리드타임과 적정 개월 수 동안 쓸 수량 − 재고 − 미입고 잔량을 MOQ·BOX로 올린 수량입니다. 자동발주가 아니라 담당자가 정할 때 보는 숫자입니다. 부족 예상 월은 등록된 발주만 들어온다고 볼 때 재고가 떨어지는 달이고, 발주 수량을 넣으면 다시 계산합니다.</p>
+ <h2>발주서 올리기</h2><div class="drop"><input type="file" id="up" accept=".xlsx,.xls,.csv" aria-label="발주서 파일"><span class="s">${S.ku||'첫 줄에 「품번」과 「수량」 칸이 있으면 「발주 수량」에 들어갑니다.'}</span></div>`},
+opn(L){const Q=L.filter(o=>o.open>0),a=['미입고 잔량',PU],M={};for(const o of L){const r=M[o.i.mk]??={mk:o.i.mk,n:0,y:0,l:0,o:0,a:0};r.n++;if(o.i.po){r.y++;r.l+=o.late;r.o+=o.open;r.a+=o.open*(o.i.bp||0)}}
+ return how('발주한 수량 중 안 들어온 것을 확인하고, 늦어지는 품번은 매입처에 일정을 확인합니다.')+`<div class="bar">${seg('fl',[['','잔량 있는 품번 '+f(Q.length)],['late',mo(L0)+' 이월 '+f(Q.filter(o=>o.late>0).length)]],S.fl)}${fixb()}</div>${tbl([...KB,n(a,mo(L0)+' 이월',o=>o.late,108,{r:o=>o.late>0}),...[0,1,2,3,4,5].filter(m=>L0+1+m<=PM).map(m=>n(a,ym(L0+1+m),o=>poAt(o.i,L0+1+m),108)),n(a,'합계',o=>o.open,116),n(a,'금액(원)',o=>o.open*(o.i.bp||0),116),n(['비교',TL],mo(SLn)+' 말 재고',o=>o.i.hq,110,{h:dash}),n(['비교',TL],'월평균 예측',o=>o.a,106),cc(['비교',TL],'부족 예상 월',o=>o.sm||'없음',96,{h:v=>v==='없음'?`<span class="s">${v}</span>`:`<span class="r">${v}</span>`})],S.fl==='late'?Q.filter(o=>o.late>0):Q,'k2',{sort:S.fl==='late'?mo(L0)+' 이월':'합계'})}<p class="note">${mo(L0)} 이월은 ${ym(PF)}부터 ${ym(L0)}까지 등록된 발주에서 같은 기간 매입을 뺀 추정입니다.</p>
+ <h2>메이커별</h2>${tbl([{g:['메이커',GY],t:'메이커',v:r=>r.mk,w:170},n(['메이커',GY],'품번 수',r=>r.n,90),cc(['발주 정보',SA],'등록',r=>r.y?'있음':'없음',90,{h:v=>v==='있음'?'<span class="g">있음</span>':'<span class="wt">입력</span>'}),n(a,mo(L0)+' 이월',r=>r.l,120),n(a,'합계',r=>r.o,130),n(a,'금액(원)',r=>r.a,130)],Object.values(M),'k8',{nofix:1,lab:0,sort:'품번 수'})}`},
+io(L){const g=['최근 3개월 평균',GN];return how('입고와 출고가 맞물리는지 보고, 한쪽으로 치우친 품번의 원인을 확인합니다.')+`${fb(L,'ij',['입고 과다','출고 초과','균형','움직임 없음'])}<div class="bar">${ymb()}</div>${tbl([...KB,cc(g,'상태',o=>o.ij,94),n(g,'입고',o=>o.p3,104),n(g,'출고',o=>o.s3,104),n(g,'차이',o=>o.p3-o.s3,104),n(g,'차이 금액(원)',o=>(o.p3-o.s3)*(o.i.bp||0),112),...flat('입고','출고').slice(3)],fx(L,'ij'),'k9'+S.ym,{sort:'차이 금액'})}<p class="note">입고 과다는 최근 3개월 매입이 출하보다 30% 넘게 많은 품번, 출고 초과는 30% 넘게 적은 품번입니다. 금액은 최근 매입단가로 계산했습니다.</p>`},
+inv(L){return how('적정재고와 비교해 과잉·부족의 원인을 찾고, 그 결과를 다음 수요예측과 발주에 반영합니다.')+`<h2>어디서 문제가 되는가</h2>${kcause(L)}<h2>품번별</h2>${fb(L,'st',['부족','적정','과잉','사용 없음','기준 없음','재고 기록 없음'])}<div class="bar">${ymb()}</div>${tbl([...flat('재고'),n(['금액',SA],'적정 초과 금액(원)',o=>o.exa,130)],fx(L,'st'),'k3'+S.ym,{sort:'적정 초과 금액'})}<p class="note">재고 개월 수가 적정 개월 수의 ±30% 안이면 적정입니다. 1~12월 모두를 고르면 올해 월말 재고와, 발주 정보가 있는 품번의 앞으로 7개월 예상 재고가 나옵니다.</p>`},
+sma(L){const Z=L.filter(o=>o.i.mk==='SMART'),w=S.wh,ls=(o,k)=>o.i.ls?.[k]||0,lo=(o,k,y)=>sum((o.i.lo||[]).filter(x=>String(x[0])===k&&(!y||nOf(x[1])===y)),x=>x[2]),W9='<span class="wt">창고 확정 후</span>',wt=(g,t)=>({g,t,v:()=>'',w:104,k:'c',h:()=>W9}),h=[`창고별 재고 (${mo(nOf(KD.CL))} 재고조사)`,TL],p=[`창고별 발주 (${ym(PF)}~${ym(PM)})`,GN],t=['합산',SA];
+ const R=w?Z.filter(o=>ls(o,w)||lo(o,w)):Z;const C=w?[...KB,wt(['수요예측',SA],'이 창고 출하 실적'),wt(['수요예측',SA],'예측 수량'),...Array.from({length:Math.min(6,PM-PF+1)},(_,j)=>PM-Math.min(6,PM-PF+1)+1+j).map(x=>n(['발주',GN],ym(x)+' 등록',o=>lo(o,w,x),104)),wt(['발주',GN],'이번 발주'),wt(['입고·출고',BL],'입고'),wt(['입고·출고',BL],'출고'),n(['재고',TL],mo(nOf(KD.CL))+' 말 재고',o=>ls(o,w),112),n(['재고',TL],'다른 창고 재고',o=>sum(WH,x=>x[0]===w?0:ls(o,x[0])),116),wt(['재고',TL],'판정')]
+ :[...KB,...WH.map(x=>n(h,x[1],o=>ls(o,x[0]),108)),n(h,'합계',o=>sum(WH,x=>ls(o,x[0])),116),...WP.map(x=>n(p,x[1],o=>lo(o,x[0]),108)),n(t,'미입고 잔량',o=>o.open,116),n(t,mo(SLn)+' 말 재고',o=>o.i.hq,116,{h:dash}),n(t,'월평균 예측',o=>o.a,108),cc(t,'판정',o=>o.st,104),cc(t,'발주 검토',o=>o.os,112)];
+ return how('담당자는 자기 창고의 수요예측과 발주를 관리하고, 합산에서 창고 간 여유분과 MOQ·BOX를 확인한 뒤 발주를 확정합니다.')+`<div class="hold">창고와 매출처 연결이 아직 정해지지 않아 <b>틀만 만든 상태</b>입니다. 창고 이름은 재고조사의 것을 그대로 썼고, 정해지면 출하·예측·판정 칸이 채워집니다.</div><div class="bar">${seg('wh',[['','합산'],...WH],w)}${fixb()}</div>${tbl(C,R,'ks'+(w?'w':''),{sort:w?mo(nOf(KD.CL))+' 말 재고':'합계'})}`},
+psi(){return'<p class="note" style="font-size:14px;margin-top:20px">PSI는 수요예측을 돕는 정보 중 하나입니다. 지금 PSI를 주는 고객은 태국문성이라, 위에서 법인을 SMETH로 바꾸면 안내가 나옵니다. 활용 방법은 이후 단계에서 정합니다.</p>'},
+map(L){const Q=L.filter(o=>o.i.u);return`<p class="sum">메이커품번에 연결된 품번 <b>${f(L.length-Q.length)}</b> · 연결 안 된 품번 <b class="r">${f(Q.length)}</b></p>${tbl([{g:['연결 안 된 품목',GY],t:'메이커',v:o=>o.i.mk,w:130},{g:['연결 안 된 품목',GY],t:'ERP코드',v:o=>o.i.ic,w:110},{g:['연결 안 된 품목',GY],t:'품명',v:o=>o.i.pn,w:300},{g:['연결 안 된 품목',GY],t:'주 매출처',v:o=>o.i.c,w:240},n(['규모',TL],'12개월 판매(원)',o=>o.i.amt,130),n(['규모',TL],'재고 금액(원)',o=>o.i.ha,120)],Q,'k4',{nofix:1,sort:'12개월 판매'})}`}};
+
+$('#inf').innerHTML=`판매 자료 <b>${ym(L0)}</b>까지, 재고 <b>${ym(SLn)}</b> 말, 발주 ${PM?`<b>${ym(PF)}~${ym(PM)}</b> 등록분`:'없음'} 기준입니다. <b>「입력」</b>은 담당자가 채울 자리입니다. <b style="color:var(--rd)">지금은 조회 단계라 입력한 값이 저장되지 않습니다.</b>`+(SLn<L0?' <b>재고 자료가 판매 자료보다 이전 달입니다.</b>':'');
+{const a={},b={},c={};for(const i of KR){c[i.mk]=(c[i.mk]||0)+i.amt;for(const x of i.cs)a[x[0]]=(a[x[0]]||0)+x[1];for(const x of i.ss)b[x[0]]=(b[x[0]]||0)+sum(x.slice(1),y=>y)*i.bp}
+const op=(g,N)=>'<option value="">전체</option>'+Object.keys(g).sort((x,y)=>g[y]-g[x]).map(x=>`<option value="${E(x)}">${E(N?N[x]:x)}</option>`).join('');$('#cu').innerHTML=op(a,CN);$('#su').innerHTML=op(b,SN);$('#mk').innerHTML=op(c)}
+function draw(){if(!KV[S.tab])S.tab='sum';for(const k of['ent','mk','cu','su'])$('#'+k).value=S[k];if($('#q').value!==S.q)$('#q').value=S.q;
+ const th=S.ent==='TH';$('#tabs').innerHTML=th?'':KT.map(x=>`<button role="tab" aria-selected="${x[0]===S.tab}" data-set="tab" data-v="${x[0]}" class="${x[0]===S.tab?'on':''}">${x[1]}</button>`).join('');
+ if(th){$('#m').innerHTML='<p class="note" style="font-size:14px;margin-top:20px">SMETH는 문성 PSI와 1월 선적 요청이 있어야 계산됩니다. 이 자료는 아직 SMERP에 없어, 2단계에서 파일 올리기와 저장을 만든 뒤 여기에 나옵니다.</p>';return}
+ const old={};document.querySelectorAll('.tw table[data-k]').forEach(x=>old[x.dataset.k]=x.parentNode.scrollLeft);PQ=[];$('#m').innerHTML=KV[S.tab](klist());document.querySelectorAll('.tw table[data-k]').forEach(x=>{if(old[x.dataset.k])x.parentNode.scrollLeft=old[x.dataset.k]});
+ for(const x of PQ)SmerpPager.render({key:'matproc_'+x.key,total:x.total,page:x.pg,go:p=>{S.pgs[x.key]=p;draw()},box:'pb_'+x.key,slot:x.total>30?'ps_'+x.key:'-'})}
+const set=(k,v)=>{if(k==='tab'&&v!==S.tab||k==='ent'){S.fl='';S.sk=null}S[k]=v;S.pgs={};draw()};
+for(const k of['ent','mk','cu','su'])$('#'+k).onchange=e=>set(k,e.target.value);$('#q').oninput=e=>set('q',e.target.value);
+let dr=0;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-set]'),h=e.target.closest('th[data-s]');
+ if(b){set(b.dataset.set,b.dataset.v);if(b.dataset.f){S.fl=b.dataset.f;draw()}}
+ else if(h){if(dr||e.target.tagName==='I'){dr=0;return}const k=h.closest('table').dataset.k,i=+h.dataset.s;S.asc=S.sk&&S.sk[0]===k&&S.sk[1]===i?!S.asc:false;S.sk=[k,i];S.pgs[k]=1;draw()}
+ else if(e.target.dataset&&e.target.dataset.jump){const w=$('.tw'),g=[...w.querySelectorAll('.gr td')].find(x=>x.dataset.g.startsWith(e.target.dataset.jump));if(g)w.scrollLeft=+g.dataset.x-(S.fix&&innerWidth>700?[0,1,2].reduce((a,j)=>a+parseInt(w.querySelectorAll('col')[j].style.width),0):0)}
+ else if(e.target.id==='fx'){S.fix=!S.fix;draw()}});
+document.addEventListener('change',e=>{const x=e.target;
+ if(x.dataset&&x.dataset.kf){const v=parseInt(x.value.replace(/[^\d]/g,''),10);if(isNaN(v))delete S.kf[x.dataset.kf];else S.kf[x.dataset.kf]=v;draw()}
+ else if(x.id==='up'&&x.files[0]){const s=document.querySelector('.drop .s');x.files[0].arrayBuffer().then(b=>{const wb=XLSX.read(b),A=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});const r=A.findIndex(y=>y.some(c=>/품번|P\/?N|PART/i.test(c))&&y.some(c=>/수량|Q.?TY/i.test(c)));if(r<0){s.textContent='「품번」과 「수량」 칸을 찾지 못했습니다. 첫 시트의 제목 줄을 확인해 주세요.';return}const a=A[r].findIndex(c=>/품번|P\/?N|PART/i.test(c)),q=A[r].findIndex(c=>/수량|Q.?TY/i.test(c));kup(A.slice(r+1).filter(y=>y[a]).map(y=>[String(y[a]).trim(),Number(String(y[q]??0).replace(/,/g,''))||0]));draw()}).catch(()=>{s.textContent='파일을 읽지 못했습니다. 엑셀 또는 CSV 파일인지 확인해 주세요.'})}});
+document.addEventListener('pointerdown',e=>{if(e.target.tagName!=='I'||!e.target.closest('th'))return;const th=e.target.parentNode,tb=th.closest('table'),n=+th.dataset.s,c=tb.querySelectorAll('col')[n],x=e.clientX,w=parseInt(c.style.width),tw=parseInt(tb.style.width);e.preventDefault();
+ const mv=v=>{const z=Math.max(45,w+v.clientX-x);dr=1;c.style.width=z+'px';tb.style.width=tw+z-w+'px';W[tb.dataset.k+n]=z},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);try{localStorage.setItem(LW,JSON.stringify(W))}catch(e){}setTimeout(()=>{dr=0;draw()},0)};addEventListener('pointermove',mv);addEventListener('pointerup',up)});
+$('#ld').style.display='none';$('#bd').style.display='';draw();window.__t={KR,klist,kup,S};
+}
+(function(){
+ const g=i=>document.getElementById(i);
+ g('rl').onclick=()=>location.reload();g('bk').onclick=()=>{if(history.length>1)history.back();else location.href='index.html'};g('hm').onclick=()=>{location.href='index.html'};
+ g('nw').onclick=()=>{const w=window.open('index.html','_blank');if(!w)alert('팝업이 차단되어 새 탭을 열 수 없습니다.\n주소창의 팝업 차단 아이콘에서 허용해주세요.')};
+ const sb=supabase.createClient('https://muxuhrbsbrstmrrvlupw.supabase.co','sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb');
+ sb.rpc('mat_process_data').then(({data,error})=>{
+  if(error){g('ld').textContent='자료를 불러오지 못했습니다. 「새로 불러오기」를 눌러 주세요. ('+error.message+')';return}
+  if(!data||!data.allowed){g('ld').textContent='이 화면을 볼 권한이 없습니다.';return}
+  boot(data)}).catch(e=>{g('ld').textContent='자료를 불러오지 못했습니다. 「새로 불러오기」를 눌러 주세요. ('+e.message+')'});
+})();
+</script>
+</body>
+</html>
