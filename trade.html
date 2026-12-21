@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="smerp-mobile.css?v=1">
 <script src="smerp-mobile.js?v=1" defer></script>
 <script src="trade_autogen.js?v=3"></script>
+<script src="smerp-pager.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="smerp-ui.css?v=20261213">
 <style>
@@ -22,6 +23,7 @@
    ── v1.12: 개인 계정 권한 적용(smerp-auth.js), 전표 저장·삭제 시 수정자(updated_by)·이력(trade_slip_log) 기록 — 다른 부서 전표 수정은 이력으로 확인
    ── v1.11: 거래명세서 주소(공급자·공급받는자) 글자 축소, 신규 거래처 등록은 실무진도 가능(관리자설정 거래처 정보 화면)
    ── v1.10: 미확정 미리보기에도 직인 표시(「미리보기 · 미확정」 워터마크 강화로 구분)
+   ── V20261221-11: ⑧ 이카운트 비교 — 이카운트 구매·판매·재고 엑셀과 SMERP 확정 전표·재고를 맞춰 다른 건만 표시(파일은 저장하지 않음)
    ── V20261221-09: 입고리스트(모든 메이커 공통 양식·스마트전자 출고리스트 그대로) 업로드·미리보기, 매입 전표 창고 선택(기준정보 창고·발주 구분 기준), 스마트전자 매입단가는 창고별 단가
    ── V20261215-04: ④ 매입·매출 조회 탭 신설(기준정보 매입·매출 기간 검색과 같은 구조, SMERP 확정 전표 품목 줄 기준 · 전표번호·공급구분·거래구분·통화·부서·담당 칸 추가), 탭 번호 재정렬(⑤ 재고·수불 ⑥ 설정 ⑦ LG 마감), 배지 폐지(글자만)
    ── v2.1: 상단 부서 필터 기본값 「전체 부서」(법인은 로그인 법인 — 본사는 본사, 해외법인은 자기 법인 고정)
@@ -201,6 +203,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
   <button class="tab-btn" id="tabbtn-stock" onclick="switchTab('stock')">⑤ 재고·수불</button>
   <button class="tab-btn" id="tabbtn-set" onclick="switchTab('set')">⑥ 설정</button>
   <button class="tab-btn" id="tabbtn-lg" onclick="switchTab('lg')">⑦ LG 마감<span class="cnt" id="cnt-lg"></span></button>
+  <button class="tab-btn" id="tabbtn-ec" onclick="switchTab('ec')">⑧ 이카운트 비교</button>
 </div>
 
 <!-- ① 확정 대기 -->
@@ -213,6 +216,22 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
     <button class="btn" onclick="runAutoGen(true)">출하완료 다시 확인</button>
   </div>
   <div class="box"><div class="tbl-wrap" id="waitTbl"><div class="loading">불러오는 중…</div></div></div>
+</div>
+
+<!-- ⑧ 이카운트 비교 -->
+<div class="wrap" id="tab-ec" style="display:none">
+  <div class="info">이카운트에서 받은 <b>구매 · 판매 · 재고</b> 엑셀을 그대로 올리면 SMERP와 맞춰 <b>다른 건만</b> 보여 줍니다. 여러 파일을 한 번에 골라도 됩니다. SMERP는 확정 전표 기준이고, 금액은 부가세를 뺀 공급가입니다. 올린 파일은 저장하지 않습니다.</div>
+  <div class="toolbar">
+    <span class="note">기간</span><input class="inp" type="date" id="ecFrom" value="2026-12-24" onchange="ecRun()"><span>~</span><input class="inp" type="date" id="ecTo" onchange="ecRun()">
+    <button class="btn btn-p" data-perm="v" onclick="document.getElementById('ecFile').click()">이카운트 엑셀 선택</button>
+    <input type="file" id="ecFile" accept=".xlsx,.xls,.csv" multiple style="display:none" onchange="ecFiles(this)">
+    <span class="grow"></span>
+    <button class="btn" data-perm="v" onclick="ecRun()">다시 비교</button>
+    <button class="btn" onclick="ecExcel()">차이 목록 다운로드</button>
+  </div>
+  <div id="ecInfo" class="note" style="margin-bottom:8px"></div>
+  <div id="ecSum"></div>
+  <div id="ecList"></div>
 </div>
 
 <!-- ② 직접 입력 -->
@@ -1023,6 +1042,147 @@ async function downloadList(withLines){
   xlsxSave([{name:'전표품목',cols:[16,12,8,8,10,10,26,12,10,10,14,8,6,20,20,16,30,16,12,12,10,12,12,12,20],aoa}],'매입매출_전표품목_'+ym+'.xlsx');
 }
 
+/* ══ ⑧ 이카운트 비교 — 병행 기간(2026-12-24~) SMERP 확정 전표·재고 ↔ 이카운트 엑셀 ══
+   맞추는 순서: ① 일자·거래처·품목코드 ② 같은 일자·거래처에서 메이커품번이 같은 것 ③ 같은 거래처·품목·수량이 7일 안에 있는 것. 남은 것은 한쪽에만 있는 건 */
+const EC_ALIAS={date:['일자','일자-NO.','일자-NO','월/일','거래일자'],item:['품목코드'],name:['품명및규격','품목명','품목명및규격','품목명[규격]','품명'],qty:['수량'],price:['단가'],sup:['공급가액','공급가'],
+  buyer:['구매처명','구매처'],seller:['판매처명','판매처'],pt:['거래처명','거래처'],inWh:['입고창고'],outWh:['출하창고'],stock:['재고수량','현재고','재고','ERP재고수량']};
+let EC={'매입':null,'매출':null,'재고':null,res:[],stk:null,cat:'',page:1,spage:1,seq:0};
+function ecInit(){const t1=document.getElementById('ecTo');if(!t1.value)t1.value=today()<'2026-12-24'?'2026-12-24':today();
+  if(curEntity!=='KOREA'){document.getElementById('ecInfo').textContent='이카운트 비교는 본사만 사용합니다.';document.getElementById('ecSum').innerHTML='';document.getElementById('ecList').innerHTML='';return;}ecRender();}
+function ecDate(v){
+  if(typeof v==='number')return cellDate(v)||null;
+  const m=String(v==null?'':v).trim().match(/^(\d{2}|\d{4})[\/.\-](\d{1,2})[\/.\-](\d{1,2})(?:\D.*)?$/);
+  if(m)return cellDate((m[1].length===2?'20'+m[1]:m[1])+'-'+m[2]+'-'+m[3])||null;
+  return cellDate(v)||null;
+}
+function ecParse(rows){
+  let M=null,st=0;
+  for(let i=0;i<Math.min(rows.length,12);i++){const h=(rows[i]||[]).map(x=>String(x==null?'':x).replace(/\s/g,'').toUpperCase());
+    if(!h.includes('품목코드'))continue;M={};Object.entries(EC_ALIAS).forEach(([k,ns])=>{for(const n of ns){const j=h.indexOf(n);if(j>=0){M[k]=j;break;}}});st=i+1;break;}
+  if(!M)return {err:'「품목코드」 칸을 찾지 못했습니다'};
+  const g=(c,k)=>M[k]==null?'':(c[M[k]]==null?'':c[M[k]]);
+  if(M.date==null&&M.stock!=null){const o={};let n=0,bad=0;
+    rows.slice(st).forEach(c=>{c=c||[];const ic=String(g(c,'item')).trim();if(!ic||/합계|소계|총계/.test(ic))return;const q=cellNum(g(c,'stock'));if(q===null){bad++;return;}
+      const x=o[ic]||(o[ic]={qty:0,name:String(g(c,'name')).trim()});x.qty+=num(q);n++;});return {tp:'재고',items:o,n,bad};}
+  const tp=M.buyer!=null?'매입':M.seller!=null?'매출':M.inWh!=null?'매입':M.outWh!=null?'매출':'';
+  if(!tp)return {err:'구매처명·판매처명 또는 재고수량 칸이 없습니다'};
+  if(M.date==null||M.qty==null)return {err:'일자 또는 수량 칸이 없습니다'};
+  const out=[];let bad=0,noSup=0;
+  rows.slice(st).forEach(c=>{c=c||[];const ic=String(g(c,'item')).trim();if(!ic||/합계|소계|총계/.test(ic)||ic==='품목코드')return;
+    const d=ecDate(g(c,'date')),q=cellNum(g(c,'qty'));if(!d||q===null||q===''){bad++;return;}
+    let a=cellNum(g(c,'sup'));if(a===''||a===null){noSup++;a=Math.round(q*num(g(c,'price')));}
+    out.push({tp,date:d,pn:String(g(c,tp==='매입'?'buyer':'seller')||g(c,'pt')).trim(),item:ic,name:String(g(c,'name')).trim(),qty:q,amt:a});});
+  return {tp,rows:out,bad,noSup};
+}
+function ecFiles(inp){
+  const fs=[...(inp.files||[])];inp.value='';if(!fs.length||!needXlsx())return;
+  Promise.all(fs.map(f=>f.arrayBuffer().then(b=>{const wb=XLSX.read(new Uint8Array(b),{type:'array'});
+    return Object.assign(ecParse(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''})),{fname:f.name});}).catch(e=>({err:'파일을 읽지 못했습니다',fname:f.name}))))
+  .then(rs=>{const er=rs.filter(r=>r.err);const seen={};
+    rs.filter(r=>!r.err).forEach(r=>{if(seen[r.tp]){er.push({fname:r.fname,err:r.tp+' 파일이 두 개입니다. 하나만 올려 주세요'});return;}seen[r.tp]=1;EC[r.tp]=r;});
+    if(er.length)alert(er.map(r=>r.fname+' — '+r.err).join('\n'));ecRun();});
+}
+function ecPkey(name){const p=findPartnerAny(name);return p?'#'+p.id:String(name||'').replace(/\s/g,'').toUpperCase();}
+async function ecRun(){
+  if(curEntity!=='KOREA')return;const my=++EC.seq;
+  const d0=document.getElementById('ecFrom').value,d1=document.getElementById('ecTo').value;
+  if(!d0||!d1||d0>d1){alert('기간을 확인하세요.');return;}
+  if(!EC['매입']&&!EC['매출']&&!EC['재고']){ecRender();return;}
+  document.getElementById('ecSum').innerHTML='<div class="loading">비교하는 중…</div>';document.getElementById('ecList').innerHTML='';
+  let ls=[],bal=null;
+  try{
+    if(EC['매입']||EC['매출'])ls=await getAll('trade_slip_line?select=id,item_code,description,qty,supply_amt,trade_slip!inner(slip_no,slip_date,slip_type,status,partner_id,partner_name,manager,currency,fx_rate,entity)&trade_slip.entity=eq.KOREA&trade_slip.status=in.(확정,작성중)&trade_slip.slip_date=gte.'+d0+'&trade_slip.slip_date=lte.'+d1+'&order=id');
+    if(EC['재고'])bal=await getAll('stock_balance_v?entity=eq.KOREA');
+  }catch(e){if(my===EC.seq)document.getElementById('ecSum').innerHTML=`<div class="empty">불러오기 실패: ${esc(e.message)}</div>`;return;}
+  if(my!==EC.seq)return;
+  const res=[],G={},draft={};
+  const put=(k,b)=>G[k]||(G[k]=Object.assign({sq:0,sa:0,eq:0,ea:0,sn:0,en:0,slips:new Set()},b));
+  ls.forEach(l=>{const h=l.trade_slip;if(!EC[h.slip_type]||!l.item_code)return;const pk=h.partner_id?'#'+h.partner_id:ecPkey(h.partner_name);const k=[h.slip_type,h.slip_date,pk,l.item_code].join('|');
+    if(h.status!=='확정'){(draft[k]=draft[k]||new Set()).add(h.manager||'');return;}
+    const fx=h.currency&&h.currency!=='KRW'?(num(h.fx_rate)||1):1;
+    const x=put(k,{tp:h.slip_type,date:h.slip_date,pk,partner:h.partner_name,item:l.item_code,name:l.description});x.sq+=num(l.qty);x.sa+=num(l.supply_amt)*fx;x.sn++;x.slips.add(h.slip_no);x.mgr=h.manager||x.mgr;});
+  ['매입','매출'].forEach(tp=>{const F=EC[tp];if(!F)return;F.out=0;F.rows.forEach(r=>{if(r.date<d0||r.date>d1){F.out++;return;}const pk=ecPkey(r.pn);
+    const x=put([tp,r.date,pk,r.item].join('|'),{tp,date:r.date,pk,partner:r.pn,item:r.item,name:r.name});x.eq+=r.qty;x.ea+=r.amt;x.en++;});});
+  const all=Object.entries(G).map(([k,x])=>Object.assign(x,{k}));
+  const judge=x=>{const dq=x.sq-x.eq,da=x.sa-x.ea;return Math.abs(dq)>0.0001?'수량 차이':Math.abs(da)>Math.max(1,x.sn,x.en)?'금액 차이':'일치';};
+  all.filter(x=>x.sn&&x.en).forEach(x=>{x.st=judge(x);res.push(x);});
+  let S=all.filter(x=>x.sn&&!x.en),E=all.filter(x=>!x.sn&&x.en);
+  const merge=(s,e,why)=>{const x=Object.assign({},s,{eq:e.eq,ea:e.ea,en:e.en});const j=judge(x);x.st=j==='일치'?why:j;
+    x.memo=why==='일자 차이'?'이카운트 일자 '+e.date:'이카운트 품목코드 '+e.item;res.push(x);s.used=e.used=true;};
+  const mp=c=>((IBYCODE[c]||{}).maker_pn||'').toUpperCase();
+  S.forEach(s=>{const m=mp(s.item);if(!m)return;const c=E.filter(e=>!e.used&&e.tp===s.tp&&e.date===s.date&&e.pk===s.pk&&mp(e.item)===m);const e=c.find(e=>e.eq===s.sq)||(c.length===1?c[0]:null);if(e)merge(s,e,'품목코드 차이');});
+  const dd=(a,b)=>Math.abs(new Date(a)-new Date(b))/864e5;
+  S.filter(s=>!s.used).forEach(s=>{const e=E.filter(e=>!e.used&&e.tp===s.tp&&e.pk===s.pk&&e.item===s.item&&Math.abs(e.eq-s.sq)<0.0001&&dd(e.date,s.date)<=7).sort((a,b)=>dd(a.date,s.date)-dd(b.date,s.date))[0];if(e)merge(s,e,'일자 차이');});
+  S.filter(x=>!x.used).forEach(x=>{x.st='SMERP에만';res.push(x);});
+  E.filter(x=>!x.used).forEach(x=>{const d=draft[x.k];x.st=d?'SMERP 미확정':'이카운트에만';if(d){x.mgr=[...d].join(', ');x.memo='작성중 전표가 있습니다. 확정하세요';}res.push(x);});
+  res.forEach(x=>{x.dq=x.sq-x.eq;x.da=Math.round(x.sa-x.ea);x.slip=[...x.slips].join(', ');});
+  EC.res=res;EC.page=1;EC.spage=1;EC.cat='';
+  EC.stk=null;
+  if(bal){const m={};bal.forEach(r=>{m[r.item_code]=(m[r.item_code]||0)+num(r.qty);});const I=EC['재고'].items;
+    const L=[...new Set([...Object.keys(m),...Object.keys(I)])].map(c=>({item:c,name:(IBYCODE[c]||{}).description||(I[c]||{}).name||'',brand:(IBYCODE[c]||{}).brand||'',sq:m[c]||0,eq:I[c]?I[c].qty:0,has:!!I[c]})).filter(x=>x.sq||x.eq);
+    L.forEach(x=>{x.dq=x.sq-x.eq;x.st=Math.abs(x.dq)<0.0001?'일치':!x.has?'SMERP에만':!x.sq?'이카운트에만':'수량 차이';});EC.stk=L;}
+  ecRender();
+}
+const EC_COLS=[
+  {t:'상태',k:'st',w:100,f:r=>`<span style="font-weight:700;color:${r.st==='일치'?'var(--ok)':'var(--red)'}">${r.st}</span>`},
+  {t:'구분',k:'tp',w:56,cls:'c'},{t:'일자',k:'date',w:88},{t:'거래처',k:'partner',w:170},{t:'품목코드',k:'item',w:96},{t:'품목명',k:'name',w:200},
+  {t:'SMERP 수량',k:'sq',w:92,cls:'r',f:r=>r.sn?fmt(r.sq):''},{t:'이카운트 수량',k:'eq',w:100,cls:'r',f:r=>r.en?fmt(r.eq):''},{t:'수량 차이',k:'dq',w:86,cls:'r',f:r=>r.dq?fmt(r.dq):''},
+  {t:'SMERP 금액',k:'sa',w:108,cls:'r',f:r=>r.sn?money(r.sa):''},{t:'이카운트 금액',k:'ea',w:108,cls:'r',f:r=>r.en?money(r.ea):''},{t:'금액 차이',k:'da',w:100,cls:'r',f:r=>r.da?money(r.da):''},
+  {t:'담당자',k:'mgr',w:76},{t:'SMERP 전표',k:'slip',w:150},{t:'참고',k:'memo',w:210}
+];
+const EC_SCOLS=[
+  {t:'상태',k:'st',w:100,f:r=>`<span style="font-weight:700;color:var(--red)">${r.st}</span>`},{t:'품목코드',k:'item',w:110},{t:'품목명',k:'name',w:260},{t:'브랜드',k:'brand',w:110},
+  {t:'SMERP 재고',k:'sq',w:110,cls:'r',f:r=>fmt(r.sq)},{t:'이카운트 재고',k:'eq',w:110,cls:'r',f:r=>r.has?fmt(r.eq):''},{t:'차이',k:'dq',w:110,cls:'r',f:r=>fmt(r.dq)}
+];
+function ecSetCat(v){EC.cat=v;EC.page=1;ecList();}
+function ecRows(){return EC.res.filter(r=>EC.cat?r.st===EC.cat:r.st!=='일치');}
+function ecRender(){
+  const inf=['매입','매출','재고'].map(k=>{const F=EC[k];if(!F)return `${k} <b style="color:var(--red)">없음</b>`;
+    if(k==='재고')return `재고 <b>${esc(F.fname)}</b> ${fmt(F.n)}줄${F.bad?` (읽지 못한 줄 ${F.bad})`:''}`;
+    const ds=F.rows.map(r=>r.date).sort();return `${k} <b>${esc(F.fname)}</b> ${fmt(F.rows.length)}줄${ds.length?` (${ds[0]} ~ ${ds[ds.length-1]})`:''}${F.out?` · 기간 밖 ${fmt(F.out)}줄 제외`:''}${F.bad?` · <b style="color:var(--red)">읽지 못한 줄 ${F.bad}</b>`:''}`;});
+  document.getElementById('ecInfo').innerHTML='올린 파일: '+inf.join(' / ');
+  const box=document.getElementById('ecSum');
+  if(!EC['매입']&&!EC['매출']&&!EC['재고']){box.innerHTML='<div class="box"><div class="empty">이카운트 엑셀을 선택하면 비교 결과가 나옵니다.</div></div>';document.getElementById('ecList').innerHTML='';return;}
+  const sm=(a,k)=>a.reduce((x,r)=>x+num(r[k]),0);
+  const dif=(v)=>`<td class="r" style="font-weight:700;${Math.abs(v)>0.5?'color:var(--red)':''}">${money(v)}</td>`;
+  let h='<div class="grid2" style="align-items:start;margin-bottom:12px"><div class="box"><div class="box-h">전체</div><div class="tbl-wrap"><table class="dt" style="width:560px"><thead><tr><th style="width:70px">구분</th><th style="width:130px">SMERP</th><th style="width:130px">이카운트</th><th style="width:120px">차이</th><th style="width:110px">다른 건</th></tr></thead><tbody>';
+  ['매입','매출'].filter(t1=>EC[t1]).forEach(t1=>{const A=EC.res.filter(r=>r.tp===t1),n=A.filter(r=>r.st!=='일치').length;
+    h+=`<tr><td class="c">${t1}</td><td class="r">${money(sm(A,'sa'))}</td><td class="r">${money(sm(A,'ea'))}</td>${dif(Math.round(sm(A,'sa')-sm(A,'ea')))}<td class="r">${fmt(n)} / ${fmt(A.length)}</td></tr>`;});
+  if(EC.stk)h+=`<tr><td class="c">재고(개)</td><td class="r">${fmt(sm(EC.stk,'sq'))}</td><td class="r">${fmt(sm(EC.stk,'eq'))}</td>${dif(sm(EC.stk,'sq')-sm(EC.stk,'eq'))}<td class="r">${fmt(EC.stk.filter(r=>r.st!=='일치').length)} / ${fmt(EC.stk.length)}</td></tr>`;
+  h+='</tbody></table></div></div>';
+  const D={};EC.res.forEach(r=>{const x=D[r.date]||(D[r.date]={b:0,s:0,n:0});x[r.tp==='매입'?'b':'s']+=r.sa-r.ea;if(r.st!=='일치')x.n++;});const dk=Object.keys(D).sort().reverse();
+  if(dk.length)h+=`<div class="box"><div class="box-h">일자별 차이 금액</div><div class="tbl-wrap" style="max-height:200px"><table class="dt" style="width:470px"><thead><tr><th style="width:100px">일자</th><th style="width:130px">매입 차이</th><th style="width:130px">매출 차이</th><th style="width:110px">결과</th></tr></thead><tbody>${
+    dk.map(d=>`<tr><td class="c">${d}</td>${dif(Math.round(D[d].b))}${dif(Math.round(D[d].s))}<td class="c" style="font-weight:700;color:${D[d].n?'var(--red)':'var(--ok)'}">${D[d].n?'다른 건 '+fmt(D[d].n):'일치'}</td></tr>`).join('')}</tbody></table></div></div>`;
+  box.innerHTML=h+'</div>';
+  let l='';
+  if(EC['매입']||EC['매출'])l+=`<div class="box" style="margin-bottom:12px"><div class="box-h">매입·매출 비교<span id="ecCnt" class="note" style="margin-left:8px"></span><span id="ecSlot"></span></div><div class="toolbar" id="ecCats" style="padding:8px 10px 0"></div><div class="tbl-wrap" id="ecTbl" style="max-height:480px"></div><div id="ecPg"></div></div>`;
+  if(EC.stk)l+=`<div class="box"><div class="box-h">재고가 다른 품목<span id="ecSCnt" class="note" style="margin-left:8px"></span><span id="ecSSlot"></span></div><div class="note" style="padding:6px 10px">SMERP 재고는 지금 시점입니다. 이카운트 재고도 같은 때 받은 것으로 비교하세요. 샘플재고는 뺐습니다.</div><div class="tbl-wrap" id="ecSTbl" style="max-height:420px"></div><div id="ecSPg"></div></div>`;
+  document.getElementById('ecList').innerHTML=l;ecList();ecStkList();
+}
+function ecList(){
+  if(!document.getElementById('ecTbl'))return;
+  const cats=['SMERP에만','이카운트에만','SMERP 미확정','수량 차이','금액 차이','일자 차이','품목코드 차이','일치'];
+  document.getElementById('ecCats').innerHTML=`<button class="btn ${EC.cat?'':'btn-p'}" data-perm="v" onclick="ecSetCat('')">다른 건 전체 ${fmt(EC.res.filter(r=>r.st!=='일치').length)}</button>`+cats.map(c=>{const n=EC.res.filter(r=>r.st===c).length;return n?`<button class="btn ${EC.cat===c?'btn-p':''}" data-perm="v" onclick="ecSetCat('${c}')">${c} ${fmt(n)}</button>`:'';}).join('');
+  let rows=ecRows();rows=SORT.tEc&&SORT.tEc.key!=null?sortRows('tEc',EC_COLS,rows):rows.slice().sort((a,b)=>Math.abs(b.da)-Math.abs(a.da)||a.date.localeCompare(b.date));
+  const by=SmerpPager.size('trade_ec',rows.length);document.getElementById('ecCnt').textContent=fmt(rows.length)+'건';
+  document.getElementById('ecTbl').innerHTML=tableHtml('tEc',EC_COLS,rows.slice((EC.page-1)*by,EC.page*by));bindTable('tEc',EC_COLS,()=>{EC.page=1;ecList();});
+  SmerpPager.render({key:'trade_ec',total:rows.length,page:EC.page,go:p=>{EC.page=p;ecList();},box:'ecPg',slot:'ecSlot',wrap:'#ecTbl'});
+}
+function ecStkList(){
+  if(!document.getElementById('ecSTbl')||!EC.stk)return;
+  let rows=EC.stk.filter(r=>r.st!=='일치');rows=SORT.tEcS&&SORT.tEcS.key!=null?sortRows('tEcS',EC_SCOLS,rows):rows.slice().sort((a,b)=>Math.abs(b.dq)-Math.abs(a.dq));
+  const by=SmerpPager.size('trade_ecs',rows.length);document.getElementById('ecSCnt').textContent=fmt(rows.length)+'품목';
+  document.getElementById('ecSTbl').innerHTML=tableHtml('tEcS',EC_SCOLS,rows.slice((EC.spage-1)*by,EC.spage*by));bindTable('tEcS',EC_SCOLS,()=>{EC.spage=1;ecStkList();});
+  SmerpPager.render({key:'trade_ecs',total:rows.length,page:EC.spage,go:p=>{EC.spage=p;ecStkList();},box:'ecSPg',slot:'ecSSlot',wrap:'#ecSTbl'});
+}
+function ecExcel(){
+  const a=EC.res.filter(r=>r.st!=='일치'),b=(EC.stk||[]).filter(r=>r.st!=='일치');if(!a.length&&!b.length){alert('내려받을 차이가 없습니다.');return;}
+  const sh=[];
+  if(a.length)sh.push({name:'매입매출 차이',cols:EC_COLS.map(c=>Math.round(c.w/7)),aoa:[EC_COLS.map(c=>c.t)].concat(a.map(r=>EC_COLS.map(c=>r[c.k]==null?'':r[c.k])))});
+  if(b.length)sh.push({name:'재고 차이',cols:EC_SCOLS.map(c=>Math.round(c.w/7)),aoa:[EC_SCOLS.map(c=>c.t)].concat(b.map(r=>EC_SCOLS.map(c=>r[c.k]==null?'':r[c.k])))});
+  xlsxSave(sh,'이카운트_비교_'+document.getElementById('ecFrom').value+'_'+document.getElementById('ecTo').value+'.xlsx');
+}
+
 /* ── 창 이동: 제목줄을 잡고 끌면 창이 움직임 · 제목줄 두 번 클릭하면 원위치 ── */
 (function(){
   const HDR='.md-h,[data-drag-hdr]',BOX='.md,[data-drag-box]',SKIP='button,input,select,textarea,a,label,.x';
@@ -1103,9 +1263,9 @@ async function loadMaster(){
 let curTab='wait';
 function switchTab(k){
   curTab=k;
-  ['wait','new','list','trs','stock','lg','set'].forEach(x=>{document.getElementById('tab-'+x).style.display=x===k?'':'none';document.getElementById('tabbtn-'+x).classList.toggle('active',x===k);});
+  ['wait','new','list','trs','stock','lg','set','ec'].forEach(x=>{document.getElementById('tab-'+x).style.display=x===k?'':'none';document.getElementById('tabbtn-'+x).classList.toggle('active',x===k);});
   if(k==='new')document.getElementById('rcvBar').style.display=whOn()?'':'none';
-  if(k==='wait')loadWait();if(k==='new')loadNew();if(k==='list')loadList();if(k==='trs')initTrs();if(k==='stock')loadStock();if(k==='lg')loadLg();if(k==='set')renderSetting();
+  if(k==='wait')loadWait();if(k==='new')loadNew();if(k==='list')loadList();if(k==='trs')initTrs();if(k==='stock')loadStock();if(k==='lg')loadLg();if(k==='set')renderSetting();if(k==='ec')ecInit();
 }
 function renderAllTabs(){if(curTab==='wait')renderWait();else if(curTab==='new')renderNew();else if(curTab==='list')renderList();else if(curTab==='trs')renderTrs();}
 async function changeEntity(){
