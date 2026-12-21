@@ -395,6 +395,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="po_mkpn_fill.js?v=20261127"></script>
 <script src="po_moq_check.js?v=20261210b"></script>
+<script src="smerp-lead.js?v=1"></script>
 <script src="po_pending.js?v=20261218d"></script>
 <script>
 const SUPABASE_URL='https://muxuhrbsbrstmrrvlupw.supabase.co';
@@ -702,13 +703,13 @@ function renderPreview(){
     const tc=r.type==='수정'?'b-mod':r.type==='취소'?'b-can':'b-new';
     const mb=r.type==='취소'?'—':r.mode==='AIR'?`<span class="badge b-air">AIR</span>`:`<span class="badge b-vssl">VSL</span>`;
     const sb=errs.length?`<span class="badge b-err">⚠${errs.join(',')}</span>`:`<span class="badge b-ok">✓OK</span>`;
-    const ltInfo=classifyLeadTime(r.maker,r.etd,today);
+    const ltInfo=classifyLeadTime(r.maker,r.etd,today,r.mkpn,r.date);
     let ltBadge='—';
     if(ltInfo.label!=='—'&&ltInfo.diff!==null){
       const diffStr=ltInfo.diff>=0?`+${ltInfo.diff}${t('일')}`:`${ltInfo.diff}${t('일')}`;
       ltBadge=`<span class="badge ${ltInfo.cls}" style="font-size:10px;">${ltInfo.label}(${diffStr})</span>`;
     }
-    const expETD=calcExpectedETD(r.maker,today)||'—';
+    const expETD=calcExpectedETD(r.maker,today,r.mkpn,r.date)||'—';
     return`<tr style="${errs.length?'background:rgba(200,0,30,0.03)':''}">
       <td>${r.row}</td>
       <td>${r.entity}</td><td>${r.date}</td><td style="${!r.pono?'color:var(--accent)':''}">${r.pono||'—'}</td>
@@ -910,7 +911,6 @@ async function submitManual(){
 
 // ── 조회 ──
 let listData=[],ddData={pono:[],maker:[],mkpn:[],lgpn:[],erp:[]};
-let makerLeadMap={};
 let listSortKey='etd', listSortAsc=true, listSortRaw=true;
 let listPage=1;
 
@@ -925,31 +925,18 @@ function sortList(key){
   renderList();
 }
 
-async function loadMakerLeadTimes(){
-  if(Object.keys(makerLeadMap).length) return;
-  try{
-    const {data}=await sb.from('makers').select('maker_name,lead_time_days');
-    (data||[]).forEach(r=>{ makerLeadMap[r.maker_name.toUpperCase()]=r.lead_time_days; });
-  }catch(e){ console.warn('makers 로드 실패',e); }
-}
+// 납기 기준 = 기준정보 › 메이커 납기 한 곳 (smerp-lead.js) — 품번군·주문일 기준
+async function loadMakerLeadTimes(){ await SmerpLead.load(sb); }
 
-function calcExpectedETD(makerName,today){
-  const key=(makerName||'').toUpperCase();
-  let days=null;
-  for(const [k,v] of Object.entries(makerLeadMap)){
-    if(key.includes(k)||k.includes(key)){days=v;break;}
-  }
+function calcExpectedETD(makerName,today,mkpn,orderDate){
+  const days=SmerpLead.days(makerName,mkpn,orderDate||today);
   if(!days)return null;
   const d=new Date(today);d.setDate(d.getDate()+days);
   return d.toISOString().slice(0,10);
 }
 
-function classifyLeadTime(makerName,etdRequest,today){
-  const key=(makerName||'').toUpperCase();
-  let leadDays=null;
-  for(const [k,v] of Object.entries(makerLeadMap)){
-    if(key.includes(k)||k.includes(key)){leadDays=v;break;}
-  }
+function classifyLeadTime(makerName,etdRequest,today,mkpn,orderDate){
+  const leadDays=SmerpLead.days(makerName,mkpn,orderDate||today);
   if(!leadDays||!etdRequest)return{label:'—',cls:'',diff:null};
   const availDays=Math.floor((new Date(etdRequest)-new Date(today))/(1000*60*60*24));
   const diff=availDays-leadDays;  // 양수=여유, 음수=부족
@@ -1118,8 +1105,8 @@ async function searchPO(force){
       const totalShipped=uniqueIds.reduce((s,id)=>s+(calcShipMap[id]?.shipped||0),0);
       const latestShipDate=uniqueIds.reduce((d,id)=>{const sd=calcShipMap[id]?.shipDate||'';return sd>d?sd:d;},'');
       const rem=(latest.qty||0)-totalShipped;
-      const expETD=calcExpectedETD(latest.maker,today);
-      const ltInfo=classifyLeadTime(latest.maker,latest.etd_request,today);
+      const expETD=calcExpectedETD(latest.maker,today,latest.maker_pn,latest.order_date);
+      const ltInfo=classifyLeadTime(latest.maker,latest.etd_request,today,latest.maker_pn,latest.order_date);
       processed.push({
         id:latest.id,type:latest.action_type,date:latest.order_date,
         pono:latest.po_no,lgpn:latest.lg_pn,mkpn:latest.maker_pn,
@@ -1174,8 +1161,7 @@ function renderList(){
       case 'shipped': return r.shipped||0;
       case 'remain': return r.remain||0;
       case 'etd': return r.etd||'';
-      case 'lt': { const mk=(r.maker||'').toUpperCase(); let v=0;
-        for(const [k,val] of Object.entries(makerLeadMap)){ if(mk.includes(k)||k.includes(mk)){v=val;break;} } return v; }
+      case 'lt': return SmerpLead.days(r.maker,r.mkpn,r.date)||0;
       case 'ltcond': return (r.ltDiff===null||r.ltDiff===undefined)?999999:r.ltDiff;
       case 'shipDate': return r.shipDate||'';
       case 'mode': return r.mode||'';
@@ -1243,11 +1229,7 @@ function renderList(){
     }else if(r.shipped>0&&r.remain>0)statusBadge=`<span style="font-size:14px;font-weight:700;color:var(--amber);">⏳ ${t('잔량대기')}</span>`;
     else statusBadge=`<span style="font-size:14px;font-weight:700;color:var(--accent);">● ${t('미출하')}</span>`;
     // Maker L/T
-    const makerKey=(r.maker||'').toUpperCase();
-    let makerLT=null;
-    for(const [k,v] of Object.entries(makerLeadMap)){
-      if(makerKey.includes(k)||k.includes(makerKey)){makerLT=v;break;}
-    }
+    const makerLT=SmerpLead.days(r.maker,r.mkpn,r.date);
     const ltDaysBadge=makerLT?`<span style="font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:700;color:var(--text);">${makerLT}${t('일')}</span>`:`<span style="color:var(--muted);font-size:12px;">—</span>`;
     // 납기조건 뱃지 (여유일수 포함)
     let ltCondBadge='<span style="color:var(--muted);font-size:12px;">—</span>';
@@ -1283,11 +1265,7 @@ function exportExcel(){
   if(!listData.length){showToast(t('⚠ 먼저 조회해주세요'),'warn');return;}
   const h=[t('구분'),t('주문일자'),'PO No.','LG P/N','Maker P/N','ERP','Maker',t('주문수량'),t('출하수량'),t('잔량'),t('ETD요청'),t('Maker L/T(일)'),t('납기조건'),t('본사출하일'),t('운송'),t('출하현황')];
   const rows=listData.map(r=>{
-    const makerKey=(r.maker||'').toUpperCase();
-    let makerLT='—';
-    for(const [k,v] of Object.entries(makerLeadMap)){
-      if(makerKey.includes(k)||k.includes(makerKey)){makerLT=v;break;}
-    }
+    const makerLT=SmerpLead.days(r.maker,r.mkpn,r.date)||'—';
     const status=r.shipped>0&&r.remain<=0?t('완료'):r.shipped>0?t('잔량대기'):t('미출하');
     const diffStr=r.ltDiff!==null&&r.ltDiff!==undefined?(r.ltDiff>=0?`+${r.ltDiff}${t('일')}`:`${r.ltDiff}${t('일')}`):'—';
     const ltCond=r.ltLabel&&r.ltLabel!=='—'?`${r.ltLabel}(${diffStr})`:'—';

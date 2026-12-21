@@ -622,7 +622,7 @@ td.center .al-pline{justify-content:center;}
         <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px;margin-top:4px;">
           <div><div style="font-size:11px;color:var(--muted);margin-bottom:3px;">MOQ</div><input id="im-moq" type="number" min="0" placeholder="5000"></div>
           <div><div style="font-size:11px;color:var(--muted);margin-bottom:3px;">BOX MOQ</div><input id="im-box" type="number" min="0" placeholder="300000"></div>
-          <div><div style="font-size:11px;color:var(--muted);margin-bottom:3px;">리드타임(일)</div><input id="im-lead" type="number" min="0" placeholder="84"></div>
+          <div><div style="font-size:11px;color:var(--muted);margin-bottom:3px;">리드타임(일)</div><input id="im-lead" readonly tabindex="-1" placeholder="메이커 납기에서 자동" style="background:#EEF0F3;color:var(--muted);"></div>
           <div><div style="font-size:11px;color:var(--muted);margin-bottom:3px;">적정재고기준(일)</div><input id="im-std" type="number" min="0" placeholder="60"></div>
         </div>
         <div id="im-lead-hint" style="font-size:11px;color:var(--accent2);margin-top:5px;"></div>
@@ -1525,7 +1525,7 @@ td.center .al-pline{justify-content:center;}
         <label class="up-btn up-btn-secondary" style="cursor:pointer;">📂 엑셀 업로드<input type="file" accept=".xlsx,.xls" onchange="uploadMakerExcel(event)" style="display:none;"></label>
       </div>
     </div>
-    <div class="up-info">💡 납기일 수정 후 [저장] 클릭 시 즉시 반영. 엑셀 업로드 시 전체 교체됩니다.</div>
+    <div class="up-info">💡 납기는 <b>이 화면 한 곳</b>에서만 관리합니다. 품목 마스터·해외법인 PO·통합 자재관리가 모두 이 값을 읽습니다.<br>메이커를 펼치면 품번군별 납기를 넣을 수 있고, 품번군에 없는 품번은 메이커 대표값을 씁니다. 적용 시작일 전 주문은 직전 납기로 계산합니다.</div>
   </div>
 
   <!-- 발주예측 설정 (smart_forecast_setting) -->
@@ -1572,12 +1572,13 @@ td.center .al-pline{justify-content:center;}
         <th style="width:220px;">메이커명</th>
         <th class="center" style="width:100px;">납기(일)</th>
         <th class="center" style="width:100px;">납기(주)</th>
+        <th class="center" style="width:140px;">적용 시작일</th>
         <th style="width:110px;">기본운송</th>
         <th class="center" style="width:90px;">발주일</th>
-        <th>비고</th>
+        <th style="width:260px;">비고</th>
         <th class="center" style="width:120px;">관리</th>
       </tr></thead>
-      <tbody id="maker-tbody"><tr><td colspan="8"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody>
+      <tbody id="maker-tbody"><tr><td colspan="9"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody>
     </table>
   </div>
 </div>
@@ -2382,7 +2383,7 @@ async function loadItemsData() {
   const stdBrand = v => _itemsAlias[String(v||'').trim().toLowerCase()] || (v||'');
 
   // 접두 납기 규칙 (리드타임 자동 제안용) — 메이커납기 탭을 안 열었어도 사용 가능하게
-  try { if (typeof _mplData !== 'undefined' && _mplData.length === 0) await loadMplData(); } catch(e) {}
+  try { await Promise.all([loadMplData(), loadLeadMakers()]); } catch(e) {}
 
   // 마스터 + 자식 3종
   const pull = async (tbl, cols) => {
@@ -2400,7 +2401,7 @@ async function loadItemsData() {
   let masters, lgs, ics;
   try {
     [masters, lgs, ics] = await Promise.all([
-      pull('maker_pn_master','id,brand,maker_pn,sub_maker_pn,description,moq,box_moq,leadtime_days,stock_std_days,'+ITM_SPEC.map(x=>x[0]).join(',')),
+      pull('maker_pn_master','id,brand,maker_pn,sub_maker_pn,description,moq,box_moq,stock_std_days,'+ITM_SPEC.map(x=>x[0]).join(',')),
       pull('maker_pn_lgpn_map','maker_pn_id,lg_pn'),
       pull('maker_pn_itemcode_map','maker_pn_id,item_code')
     ]);
@@ -2420,7 +2421,7 @@ async function loadItemsData() {
     maker_pn: m.maker_pn || '',
     sub_maker_pn: m.sub_maker_pn || '',
     description: m.description || '',
-    moq: m.moq, box_moq: m.box_moq, leadtime_days: m.leadtime_days, stock_std_days: m.stock_std_days,
+    moq: m.moq, box_moq: m.box_moq, leadtime_days: leadOf(m.brand, m.maker_pn).days, stock_std_days: m.stock_std_days,
     ...Object.fromEntries(ITM_SPEC.map(([k])=>[k, m[k]||''])),
     lg_pns: lgMap[m.id] || [],
     item_codes: icMap[m.id] || []
@@ -2608,7 +2609,7 @@ async function openItemsAddModal() {
   document.getElementById('im-lg-rows').innerHTML = '';
   document.getElementById('im-ic-rows').innerHTML = '';
   addItemsDyn('lg'); addItemsDyn('ic');
-  document.getElementById('im-lead-hint').textContent = '';
+  itemsSuggestLeadtime();
   document.getElementById('itemsModal').classList.add('show');
   document.getElementById('im-mkpn').oninput = itemsSuggestLeadtime;
   document.getElementById('im-brand').oninput = itemsSuggestLeadtime;
@@ -2626,31 +2627,43 @@ function openItemsEditModal(id) {
   document.getElementById('im-moq').value   = (r.moq!=null?r.moq:'');
   document.getElementById('im-box').value   = (r.box_moq!=null?r.box_moq:'');
   itmSpecGrid(r);
-  document.getElementById('im-lead').value  = (r.leadtime_days!=null?r.leadtime_days:'');
   document.getElementById('im-std').value   = (r.stock_std_days!=null?r.stock_std_days:'');
   const lgHost = document.getElementById('im-lg-rows'), icHost = document.getElementById('im-ic-rows');
   lgHost.innerHTML = ''; icHost.innerHTML = '';
   (r.lg_pns.length?r.lg_pns:['']).forEach(v=>addItemsDyn('lg',v));
   (r.item_codes.length?r.item_codes:['']).forEach(v=>addItemsDyn('ic',v));
-  document.getElementById('im-lead-hint').textContent = '';
+  itemsSuggestLeadtime();
   document.getElementById('itemsModal').classList.add('show');
   document.getElementById('im-mkpn').oninput = itemsSuggestLeadtime;
   document.getElementById('im-brand').oninput = itemsSuggestLeadtime;
 }
 
-// 접두 규칙에서 리드타임 자동 제안
+// ── 납기 단일 기준 (V20261221-08): 메이커 납기 탭의 품번군별 → 메이커 대표값. 품번마다 저장하지 않음 ──
+let _leadMk = null;
+const leadToday = () => new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
+const leadEff = (d, prev, from) => (!from || leadToday() >= from || prev == null) ? d : prev;
+async function loadLeadMakers(){
+  const {data, error} = await sb.from('makers').select('maker_name,lead_time_days,prev_lead_days,lead_from');
+  if (error) { console.error('메이커 납기 로드 실패:', error); return; }
+  _leadMk = {}; (data||[]).forEach(m => { _leadMk[String(m.maker_name||'').toUpperCase()] = m; });
+}
+// {days, next, from, by} — next = 앞으로 적용될 납기
+function leadOf(brand, pn){
+  const raw = String(brand||'').trim(), names = [String(_itemsAlias[raw.toLowerCase()]||raw).toUpperCase(), raw.toUpperCase()], P = String(pn||'').trim().toUpperCase();
+  const g = (_mplData||[]).filter(x => names.includes(String(x.maker_name||'').toUpperCase()) && x.days != null && P.startsWith(String(x.pfx||'').toUpperCase())).sort((a,b) => b.pfx.length - a.pfx.length)[0];
+  const m = !g && _leadMk ? names.map(n => _leadMk[n]).find(Boolean) : null;
+  const [d, p, f, by] = g ? [g.days, g.prev_days, g.valid_from, '품번군 '+g.pfx] : m ? [m.lead_time_days, m.prev_lead_days, m.lead_from, '메이커 대표값'] : [];
+  const now = leadEff(d, p, f);
+  return { days: now ?? null, next: (d != null && now !== d) ? d : null, from: f, by };
+}
 function itemsSuggestLeadtime() {
-  const hint = document.getElementById('im-lead-hint');
-  const lead = document.getElementById('im-lead');
+  const hint = document.getElementById('im-lead-hint'), lead = document.getElementById('im-lead');
   if (!hint || !lead) return;
-  const brand = (document.getElementById('im-brand').value||'').trim();
-  const pn    = (document.getElementById('im-mkpn').value||'').trim();
-  if (!brand || pn.length < 3 || typeof _mplData === 'undefined') { hint.textContent=''; return; }
-  const pfx = pn.slice(0,3);
-  const rule = (_mplData||[]).find(x => x.maker_name===brand && x.pfx===pfx);
-  if (!rule) { hint.textContent = `ℹ 접두 "${pfx}" 규칙이 없습니다. 메이커 납기 탭에서 등록할 수 있습니다.`; return; }
-  hint.textContent = `ℹ 접두 "${pfx}"(${rule.part_group||'미분류'}) 규칙: ${rule.days}일`;
-  if (!lead.value) lead.value = rule.days;
+  if (!document.getElementById('im-brand').value.trim() || !document.getElementById('im-mkpn').value.trim()) { lead.value=''; hint.textContent=''; return; }
+  const r = leadOf(document.getElementById('im-brand').value, document.getElementById('im-mkpn').value);
+  lead.value = r.days != null ? r.days + '일' : '';
+  hint.textContent = r.days == null ? 'ℹ 메이커 납기가 없습니다. 메이커 납기 탭에서 등록해주세요.'
+    : `ℹ ${r.by} 기준` + (r.next != null ? ` · ${r.from}부터 ${r.next}일` : '') + ' (수정은 메이커 납기 탭)';
 }
 
 function itmSpecGrid(r){
@@ -2677,7 +2690,6 @@ async function saveItemsModal() {
     moq:            itmNum(document.getElementById('im-moq').value),
     box_moq:        itmNum(document.getElementById('im-box').value),
     ...Object.fromEntries(ITM_SPEC.map(([k])=>[k, (document.getElementById('im-sp-'+k).value||'').trim()||null])),
-    leadtime_days:  itmNum(document.getElementById('im-lead').value),
     stock_std_days: itmNum(document.getElementById('im-std').value)
   };
   const lgVals = itmDynVals('lg'), icVals = itmDynVals('ic');
@@ -2767,7 +2779,7 @@ async function submitItemsData() {
     const r = _itemsRows[i];
     btn.textContent = `처리 중... ${i+1}/${_itemsRows.length}`;
     const body = { brand:r.brand, maker_pn:r.maker_pn, description:r.description||null,
-                   moq:r.moq, leadtime_days:r.leadtime_days, stock_std_days:r.stock_std_days };
+                   moq:r.moq, stock_std_days:r.stock_std_days };
     _itemsExtraCols.forEach(([k]) => { body[k] = (k==='box_moq') ? r.box_moq : (r[k]||null); });
     const exist = _itemsData.find(x => x.maker_pn===r.maker_pn && (x.brand_raw||'')===r.brand);
     if (_itemsHasSub) {
@@ -2831,7 +2843,7 @@ function downloadItemsTemplate(){
     'MOQ':'5000','BOX MOQ':'300000',
     '그룹키':'RC98','형명(시리즈)':'RC','제품군 설명':'Chip Resistor (General Purpose)','정격전력':'1/8W','형상/포장':'REEL',
     '공차':'J급(±5%)','저항값':'1.2kΩ','적용공정':'SMT','SIZE':'0805','규격요약':'0805 J급(±5%) 1.2kΩ',
-    '리드타임':'84','적정재고기준':'60'
+    '적정재고기준':'60'
   }]);
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, '품목마스터');
   XLSX.writeFile(wb, 'SME_품목마스터_업로드양식.xlsx');
@@ -6006,6 +6018,16 @@ async function loadMplData() {
   _mplData = data || [];
 }
 
+// 적용 시작일 표시 — 직전 납기가 있으면 함께
+function leadFromHtml(from, prev){ return from ? from + (prev != null ? `<br><span style="font-size:11px;color:var(--muted);">그 전 ${prev}일</span>` : '') : '—'; }
+// 수정 창 기본값 — 예약된 변경(앞으로 시작)이면 그 날짜, 아니면 오늘
+function leadFromDefault(from){ const td = leadToday(); return from && from > td ? from : td; }
+// 저장할 적용 시작일 — 납기가 바뀌었거나, 아직 시작 전인 예약의 날짜를 고친 경우만
+function leadFromBody(col, days, cur, dayCol, from){
+  if (days !== (cur[dayCol] ?? null)) return { [col]: from || leadToday() };
+  if (cur[col] && cur[col] > leadToday() && from && from !== cur[col]) return { [col]: from };
+  return {};
+}
 function mplOf(makerName) {
   return _mplData.filter(x => (x.maker_name||'') === (makerName||''));
 }
@@ -6034,6 +6056,7 @@ function mplRowsHtml(makerName) {
       <td>${x.part_group ? escH(x.part_group) : '<span style="color:var(--amber);font-weight:700;">⚠ 미분류</span>'}</td>
       <td style="text-align:right;">${x.weeks != null ? x.weeks + '주' : '—'}</td>
       <td style="text-align:right;"><b>${x.days != null ? x.days + '일' : '—'}</b></td>
+      <td style="text-align:center;">${leadFromHtml(x.valid_from, x.prev_days)}</td>
       <td style="text-align:right;">${numOrDash(x.moq)}</td>
       <td style="text-align:right;">${numOrDash(x.order_unit)}</td>
       <td style="text-align:right;">${numOrDash(x.box_unit)}</td>
@@ -6055,6 +6078,7 @@ function mplRowsHtml(makerName) {
       <thead><tr>
         <th style="width:80px;">품번접두</th><th style="width:120px;">구분</th>
         <th style="width:62px;text-align:right;">납기(주)</th><th style="width:62px;text-align:right;">납기(일)</th>
+        <th style="width:140px;">적용 시작일</th>
         <th style="width:74px;text-align:right;">MOQ</th>
         <th style="width:80px;text-align:right;">발주단위</th>
         <th style="width:80px;text-align:right;">박스단위</th>
@@ -6315,6 +6339,7 @@ function renderMakerTable() {
       </td>
       <td class="center mono">${r.lead_time_days||'—'}</td>
       <td class="center mono">${r.lead_time_weeks||'—'}</td>
+      <td class="center">${leadFromHtml(r.lead_from, r.prev_lead_days)}</td>
       <td class="center">${r.transport_default||'—'}</td>
       <td class="center mono">${r.order_day ? '매월 '+r.order_day+'일' : '—'}</td>
       <td>${escH(r.remark||'')}</td>
@@ -6322,10 +6347,10 @@ function renderMakerTable() {
         <button class="row-btn row-btn-edit" onclick="editMakerRow('${escJs(r.id)}')">수정</button>
         <button class="row-btn row-btn-del" onclick="deleteMakerRow('${escJs(r.id)}','${escJs(mn)}')">삭제</button>
       </td>
-    </tr>` + (open ? `<tr class="mpl-host"><td colspan="8" style="padding:0;">${mplRowsHtml(mn)}</td></tr>` : '');
+    </tr>` + (open ? `<tr class="mpl-host"><td colspan="9" style="padding:0;">${mplRowsHtml(mn)}</td></tr>` : '');
   }).join('');
   setTimeout(()=>{
-    initColResize('maker-table','al_maker_v2');
+    initColResize('maker-table','al_maker_v3');
     const tb=document.getElementById('maker-table'), hd=tb&&tb.querySelector(':scope > thead');
     if(hd&&hd.offsetHeight) tb.style.setProperty('--mpl-top', (hd.offsetHeight-1)+'px'); // -1: 경계 틈 방지용 1px 겹침
   },50);
@@ -6336,13 +6361,14 @@ function editMakerRow(id) {
   if(!r) { alert('메이커 정보를 찾지 못했습니다. 새로고침 후 다시 시도해주세요.'); return; }
   const row = document.getElementById('maker-row-'+id);
   if(!row) { alert('행을 찾지 못했습니다. 새로고침 후 다시 시도해주세요.'); return; }
-  if(row.cells.length < 8) { alert(`행 구조가 예상과 다릅니다 (셀 ${row.cells.length}개). 새로고침(Ctrl+F5) 후 다시 시도해주세요.`); return; }
+  if(row.cells.length < 9) { alert(`행 구조가 예상과 다릅니다 (셀 ${row.cells.length}개). 새로고침(Ctrl+F5) 후 다시 시도해주세요.`); return; }
   row.cells[2].innerHTML = `<input class="mk-input w60" id="mk-days-${id}" type="number" value="${r.lead_time_days||''}">`;
-  row.cells[3].innerHTML = `<input class="mk-input w60" id="mk-weeks-${id}" type="number" value="${r.lead_time_weeks||''}">`;
-  row.cells[4].innerHTML = `<input class="mk-input w80" id="mk-trans-${id}" value="${r.transport_default||''}">`;
-  row.cells[5].innerHTML = `<input class="mk-input w60" id="mk-oday-${id}" type="number" min="1" max="31" placeholder="1~31" value="${r.order_day||''}">`;
-  row.cells[6].innerHTML = `<input class="mk-input" style="width:100%;" id="mk-remark-${id}" value="${r.remark||''}">`;
-  row.cells[7].innerHTML = `
+  row.cells[3].innerHTML = `<input class="mk-input w60" id="mk-weeks-${id}" type="number" value="${r.lead_time_weeks||''}" oninput="const w=parseInt(this.value);if(Number.isFinite(w))document.getElementById('mk-days-${id}').value=w*7;">`;
+  row.cells[4].innerHTML = `<input class="mk-input" style="width:125px;" id="mk-from-${id}" type="date" value="${leadFromDefault(r.lead_from)}">`;
+  row.cells[5].innerHTML = `<input class="mk-input w80" id="mk-trans-${id}" value="${r.transport_default||''}">`;
+  row.cells[6].innerHTML = `<input class="mk-input w60" id="mk-oday-${id}" type="number" min="1" max="31" placeholder="1~31" value="${r.order_day||''}">`;
+  row.cells[7].innerHTML = `<input class="mk-input" style="width:100%;" id="mk-remark-${id}" value="${r.remark||''}">`;
+  row.cells[8].innerHTML = `
     <button class="row-btn row-btn-save" onclick="saveMaker('${escJs(id)}')">저장</button>
     <button class="row-btn row-btn-cancel" onclick="renderMakerTable()">취소</button>`;
 }
@@ -6364,12 +6390,13 @@ function editMplRow(id) {
   row.cells[1].innerHTML = mplGroupSelect('mpl-grp-'+id, x.part_group||'');
   row.cells[2].innerHTML = `<input class="mpl-in" id="mpl-wk-${id}" type="number" min="0" style="width:52px;text-align:right;" value="${x.weeks!=null?x.weeks:''}" oninput="mplSyncDays(${id})">`;
   row.cells[3].innerHTML = `<input class="mpl-in" id="mpl-dy-${id}" type="number" min="0" style="width:52px;text-align:right;" value="${x.days!=null?x.days:''}">`;
-  row.cells[4].innerHTML = `<input class="mpl-in" id="mpl-moq-${id}" type="number" min="0" style="width:68px;text-align:right;" value="${x.moq!=null?x.moq:''}">`;
-  row.cells[5].innerHTML = `<input class="mpl-in" id="mpl-ou-${id}" type="number" min="0" style="width:74px;text-align:right;" value="${x.order_unit!=null?x.order_unit:''}">`;
-  row.cells[6].innerHTML = `<input class="mpl-in" id="mpl-bu-${id}" type="number" min="0" style="width:74px;text-align:right;" value="${x.box_unit!=null?x.box_unit:''}">`;
-  row.cells[7].innerHTML = `<input class="mpl-in" id="mpl-bt-${id}" type="number" min="0" style="width:74px;text-align:right;" value="${x.box_threshold!=null?x.box_threshold:''}">`;
-  row.cells[8].innerHTML = `<input class="mpl-in" id="mpl-note-${id}" style="width:190px;" value="${escH(x.note||'')}">`;
-  row.cells[9].innerHTML = `
+  row.cells[4].innerHTML = `<input class="mpl-in" id="mpl-from-${id}" type="date" style="width:125px;" value="${leadFromDefault(x.valid_from)}">`;
+  row.cells[5].innerHTML = `<input class="mpl-in" id="mpl-moq-${id}" type="number" min="0" style="width:68px;text-align:right;" value="${x.moq!=null?x.moq:''}">`;
+  row.cells[6].innerHTML = `<input class="mpl-in" id="mpl-ou-${id}" type="number" min="0" style="width:74px;text-align:right;" value="${x.order_unit!=null?x.order_unit:''}">`;
+  row.cells[7].innerHTML = `<input class="mpl-in" id="mpl-bu-${id}" type="number" min="0" style="width:74px;text-align:right;" value="${x.box_unit!=null?x.box_unit:''}">`;
+  row.cells[8].innerHTML = `<input class="mpl-in" id="mpl-bt-${id}" type="number" min="0" style="width:74px;text-align:right;" value="${x.box_threshold!=null?x.box_threshold:''}">`;
+  row.cells[9].innerHTML = `<input class="mpl-in" id="mpl-note-${id}" style="width:190px;" value="${escH(x.note||'')}">`;
+  row.cells[10].innerHTML = `
     <button class="row-btn row-btn-save" onclick="saveMplRow(${id})">저장</button>
     <button class="row-btn row-btn-cancel" onclick="renderMakerTable()">취소</button>`;
 }
@@ -6409,8 +6436,10 @@ async function saveMplRow(id) {
     moq, order_unit: orderUnit, box_unit: boxUnit, box_threshold: boxTh,
     note:  (g('mpl-note-'+id).value||'').trim() || null
   };
+  Object.assign(body, leadFromBody('valid_from', body.days, _mplData.find(v => v.id === id) || {}, 'days', g('mpl-from-'+id).value));
   const {error} = await sb.from('maker_pn_leadtime').update(body).eq('id', id);
   if (error) { alert('저장 실패: ' + error.message); return; }
+  _itemsData = [];
   await loadMplData();
   renderMakerTable();
 }
@@ -6422,6 +6451,7 @@ async function addMplRow(makerName) {
   const {error} = await sb.from('maker_pn_leadtime')
     .insert({ maker_name: makerName, pfx, weeks: 8, days: 56, note: '신규등록 · 검토필요' });
   if (error) { alert('추가 실패: ' + error.message); return; }
+  _itemsData = [];
   await loadMplData();
   _mplOpen[makerName] = true;
   renderMakerTable();
@@ -6433,6 +6463,7 @@ async function deleteMplRow(id) {
   if (!confirm('정말 삭제하시겠습니까?')) return;
   const {error} = await sb.from('maker_pn_leadtime').delete().eq('id', id);
   if (error) { alert('삭제 실패: ' + error.message); return; }
+  _itemsData = [];
   await loadMplData();
   renderMakerTable();
 }
@@ -6454,17 +6485,15 @@ async function saveMaker(id) {
   const body = {
     lead_time_days:   parseInt(document.getElementById('mk-days-'+id).value)||null,
     lead_time_weeks:  parseInt(document.getElementById('mk-weeks-'+id).value)||null,
+    ...leadFromBody('lead_from', parseInt(document.getElementById('mk-days-'+id).value)||null, _makerData.find(r=>r.id===id)||{}, 'lead_time_days', document.getElementById('mk-from-'+id).value),
     transport_default: document.getElementById('mk-trans-'+id).value.trim()||null,
     order_day:        (()=>{ const v=parseInt(document.getElementById('mk-oday-'+id).value);
                              return (Number.isFinite(v) && v>=1 && v<=31) ? v : null; })(),
     remark:           document.getElementById('mk-remark-'+id).value.trim()||null,
   };
   const {error} = await sb.from('makers').update(body).eq('id', id);
-  if(!error) {
-    const row = _makerData.find(r=>r.id===id);
-    if(row){ row.lead_time_days=body.lead_time_days; row.lead_time_weeks=body.lead_time_weeks; row.transport_default=body.transport_default; row.order_day=body.order_day; row.remark=body.remark; }
-    renderMakerTable();
-  } else alert('저장 실패: '+error.message);
+  if(!error){ _itemsData = []; await loadMakerData(); }
+  else alert('저장 실패: '+error.message);
 }
 
 async function addMaker() {
