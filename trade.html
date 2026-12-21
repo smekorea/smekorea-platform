@@ -23,6 +23,7 @@
    ── v1.12: 개인 계정 권한 적용(smerp-auth.js), 전표 저장·삭제 시 수정자(updated_by)·이력(trade_slip_log) 기록 — 다른 부서 전표 수정은 이력으로 확인
    ── v1.11: 거래명세서 주소(공급자·공급받는자) 글자 축소, 신규 거래처 등록은 실무진도 가능(관리자설정 거래처 정보 화면)
    ── v1.10: 미확정 미리보기에도 직인 표시(「미리보기 · 미확정」 워터마크 강화로 구분)
+   ── V20261221-18: 매출·매입 버튼 이름 통일, 매출 중복 막기(출하LOT 전표·LOT 출하지시와 일자·거래처·품목·수량이 같으면 저장·확정 안 됨) — 업로드·붙여넣기·새 매출 전표·확정
    ── V20261221-15: 환율은 고시 기준이 아니라 입고리스트에 적은 「적용환율」 사용(거래처 정보 기준 정립 후 자동 적용 예정). 외화는 과세구분 필수, 같은 매입처·같은 날 환율이 다르면 확인 표시, 최근단가는 이카운트에 달러 단가로 들어간 줄이면 금액÷수량
    ── V20261221-14: 외화 매입 = 원화 등록(외화단가×환율, 소수점 4자리 반올림) — 입고리스트에 통화·환율 칸, 새 매입 전표도 같은 방식. 원래 외화 단가·환율은 줄에 저장(fc_currency·fc_price·fx_rate). 양식 정리: 매입=입고리스트, 매출=매출 양식
    ── V20261221-13: ⑤ 재고·수불 「창고이동」(move_stock·cancel_stock_move, 기록 stock_move), 스마트전자는 제조팀 창고로 직접 매입 불가(국내 입고 후 이동)
@@ -90,6 +91,7 @@ button,input,select,textarea{font-family:'Noto Sans KR',sans-serif;}
 .wrap{padding:16px 20px 40px;}
 .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;}
 .toolbar .grow{flex:1;}
+.io-row .io-t{color:var(--point);min-width:30px;}.io-row .note{margin:0;}
 .btn{height:30px;padding:0 12px;border-radius:2px;border:1px solid var(--border);background:#fff;font-size:12px;font-weight:700;cursor:pointer;color:var(--text);white-space:nowrap;}
 .btn:hover{border-color:var(--point);color:var(--point);}
 .btn-p{background:var(--point);border-color:var(--point);color:#fff;}
@@ -239,22 +241,23 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
 
 <!-- ② 직접 입력 -->
 <div class="wrap" id="tab-new" style="display:none">
-  <div class="info">자동으로 만들어지지 않는 건을 직접 입력합니다 — <b>매출</b>: LOT 품목이 없는 출하·제조·사급·기타 수기 건 / <b>매입</b>: 스마트전자 입고·입고LOT 검사(자동) 외 <b>모든 매입</b>. 여러 건은 <b>매입은 입고리스트</b>, <b>매출은 매출 양식</b>으로 올립니다. 이카운트 구매 엑셀은 입고리스트 업로드, 판매 엑셀은 매출 업로드로 그대로 올릴 수 있습니다. 거래처·품목이 없는 행이 하나라도 있으면 전체를 저장하지 않고 알려드립니다.</div>
-  <div class="toolbar">
+  <div class="info"><b>매출</b>은 출하LOT관리에서 검수·출하를 완료하면 자동으로 만들어집니다. 여기서는 <b>출하LOT가 없는 건만</b> 올리고, 출하LOT와 같은 건은 저장되지 않습니다. <b>매입</b>은 스마트전자 입고·입고LOT 검사(자동) 외 모든 매입을 올립니다. 이카운트 구매 엑셀은 매입 업로드, 판매 엑셀은 매출 업로드로 그대로 올릴 수 있습니다. 거래처·품목이 없는 행이 하나라도 있으면 전체를 저장하지 않고 알려드립니다.</div>
+  <div class="toolbar io-row"><b class="io-t">매출</b>
     <button class="btn btn-p" onclick="openNewSlip('매출')">＋ 새 매출 전표</button>
-    <button class="btn btn-p" onclick="openNewSlip('매입')">＋ 새 매입 전표</button>
-    <span class="grow"></span>
+    <span class="note">출하LOT가 없는 건만 올립니다.</span><span class="grow"></span>
     <button class="btn" onclick="downloadTemplate()">매출 양식 다운로드</button>
     <button class="btn" onclick="document.getElementById('bulkFile').click()">매출 업로드</button>
     <input type="file" id="bulkFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="bulkFromFile(this)">
     <button class="btn" onclick="openBulkPaste()" data-perm="c">매출 붙여넣기</button>
-    <button class="btn" onclick="downloadNewList()">목록 다운로드</button>
   </div>
-  <div class="toolbar" id="rcvBar"><b style="color:var(--point)">입고리스트</b><span class="note">모든 메이커 공통. 스마트전자 출고리스트는 받은 엑셀 그대로 올리면 시트 이름으로 창고를 나눕니다. <b>외화는 통화와 적용환율을 적습니다.</b></span><span class="grow"></span>
-    <button class="btn" onclick="rcvTemplate()">입고리스트 양식 다운로드</button>
-    <button class="btn btn-p" onclick="document.getElementById('rcvFile').click()">입고리스트 업로드</button>
-    <input type="file" id="rcvFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="rcvFromFile(this)"></div>
-  <div class="box"><div class="box-h">작성중 전표 (직접 입력 · 경유)</div><div class="tbl-wrap" id="newTbl"></div></div>
+  <div class="toolbar io-row"><b class="io-t">매입</b>
+    <button class="btn btn-p" onclick="openNewSlip('매입')">＋ 새 매입 전표</button>
+    <span id="rcvBar" style="display:contents"><span class="note">모든 메이커 공통. 스마트전자 출고리스트는 받은 엑셀 그대로 올립니다. 외화는 통화와 적용환율을 적습니다.</span><span class="grow"></span>
+    <button class="btn" onclick="rcvTemplate()">매입 양식 다운로드</button>
+    <button class="btn" onclick="document.getElementById('rcvFile').click()">매입 업로드</button>
+    <input type="file" id="rcvFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="rcvFromFile(this)"></span>
+  </div>
+  <div class="box"><div class="box-h">작성중 전표 (직접 입력 · 경유)<span class="grow" style="flex:1"></span><button class="btn" onclick="downloadNewList()" title="아래 표의 매출·매입 작성중 전표를 엑셀로 받습니다 (전표 1건 = 1줄)">작성중 전표 다운로드</button></div><div class="tbl-wrap" id="newTbl"></div></div>
 </div>
 
 <!-- ③ 전표 목록 -->
@@ -444,7 +447,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
 
 <!-- 입고리스트 미리보기 (V20261221-09) -->
 <div class="ov" id="rcvOv"><div class="md" style="width:1280px">
-  <div class="md-h"><span>입고리스트 확인</span><span class="x" onclick="rcvClose()">×</span></div>
+  <div class="md-h"><span>매입 업로드 확인</span><span class="x" onclick="rcvClose()">×</span></div>
   <div class="md-b" id="rcvBody"></div>
   <div class="md-f" id="rcvFoot"></div>
 </div></div>
@@ -758,9 +761,43 @@ function downloadTemplate(){
       ['공급가액·부가세','적지 않습니다 — 수량×단가, 과세구분으로 자동 계산',''],
       ['이카운트 양식','이카운트 판매입력 엑셀을 그대로 올려도 제목줄로 열을 찾아 읽습니다 . 첫 번째 시트만 읽습니다.',''],
       ['전표 나누기','일자·순번·거래처·과세구분·공급구분·담당자가 같은 행은 한 전표로 묶입니다.',''],
-      ['오류','거래처·품목이 없거나 형식이 틀린 행이 하나라도 있으면 전체를 저장하지 않습니다.','']]}],
+      ['오류','거래처·품목이 없거나 형식이 틀린 행이 하나라도 있으면 전체를 저장하지 않습니다.',''],
+      ['출하LOT 건','출하LOT관리에서 나간 매출은 자동으로 만들어지므로 적지 않습니다. 일자·거래처·품목·수량이 같으면 저장되지 않습니다.','']]}],
     '매출_양식.xlsx');
 }
+/* ── 매출 중복 확인 (V20261221-18) ──
+   출하LOT에서 자동으로 생기는 매출과 직접 올린 매출이 겹치지 않게 함. 비교: ① 이미 있는 매출 전표 ② 아직 전표가 없는 LOT 출하지시(본사).
+   LOT 적용을 푼 출하지시는 자동 전표가 생기지 않으므로 비교하지 않음. 일반 거래만 봄(반품·샘플비 등 제외).
+   list: [{date,pid,item,qty}] → {same:[출하LOT와 모두 같음], near:[수량만 다름 또는 직접 올린 매출과 같음]} */
+async function saleDup(list,selfId){
+  const res={same:[],near:[]};list=list.filter(x=>x.date&&x.pid&&x.item&&num(x.qty));if(!list.length)return res;
+  const ds=list.map(x=>x.date).sort(),d0=ds[0],d1=ds[ds.length-1];const K=(d,p,i)=>d+'|'+p+'|'+i;const M={};
+  const add=(d,p,i,q,src,no)=>{if(p&&i)(M[K(d,p,i)]=M[K(d,p,i)]||[]).push({q:num(q),src,no});};
+  (await getAll('trade_slip_line?select=id,item_code,qty,trade_kind,trade_slip!inner(id,slip_no,slip_date,partner_id,source_type,status,slip_type,entity)&trade_slip.entity=eq.'+curEntity+'&trade_slip.slip_type=eq.매출&trade_slip.status=neq.취소&trade_slip.source_type=in.(출하,직접)&trade_slip.slip_date=gte.'+d0+'&trade_slip.slip_date=lte.'+d1+'&order=id'))
+    .forEach(l=>{const s=l.trade_slip;if(s.id===selfId||(l.trade_kind||'일반')!=='일반')return;add(s.slip_date,s.partner_id,l.item_code,l.qty,s.source_type,s.slip_no||'작성중');});
+  if(curEntity==='KOREA'){
+    const sh=await getAll('ship_schedule?select=id,customer,ship_date&lot_required=eq.true&ship_date=gte.'+d0+'&ship_date=lte.'+d1+'&order=id');
+    const pids=new Set(list.map(x=>x.pid)),by={};sh.forEach(s=>{const p=findPartnerAny(s.customer);if(p&&pids.has(p.id))by[s.id]={d:s.ship_date,p:p.id};});
+    const ids=Object.keys(by);
+    for(let i=0;i<ids.length;i+=100){const part=ids.slice(i,i+100).join(',');
+      const has=new Set((await getAll('trade_slip?select=id,source_id&source_type=eq.출하&source_id=in.('+part+')&order=id')).map(x=>x.source_id));
+      (await getAll('ship_lot_item?select=id,ship_schedule_id,item_code,qty_required,qty_confirmed&ship_schedule_id=in.('+part+')&order=id'))
+        .forEach(x=>{if(has.has(x.ship_schedule_id))return;const b=by[x.ship_schedule_id];add(b.d,b.p,x.item_code,x.qty_confirmed!=null?x.qty_confirmed:x.qty_required,'출하지시','전표 전');});}
+  }
+  list.forEach(x=>{const m=M[K(x.date,x.pid,x.item)];if(!m)return;
+    const e=m.find(y=>y.src!=='직접'&&y.q===num(x.qty));
+    if(e)res.same.push(Object.assign({hit:e},x));else res.near.push(Object.assign({hit:m.find(y=>y.q===num(x.qty))||m[0]},x));});
+  return res;
+}
+function dupTxt(a){return a.slice(0,8).map(x=>'· '+x.date+' '+(x.pname||'')+' '+x.item+' '+fmt(x.qty)+'개 → '+(x.hit.src==='직접'?'직접 올린 매출':x.hit.src==='출하'?'출하LOT 전표':'출하지시(LOT)')+' '+x.hit.no+' '+fmt(x.hit.q)+'개').join('\n')+(a.length>8?'\n외 '+(a.length-8)+'건':'');}
+// 저장·확정해도 되면 true
+async function saleDupOk(list,selfId,act){
+  let r;try{r=await saleDup(list,selfId);}catch(e){alert('출하LOT와 중복 확인을 하지 못해 '+act+'하지 않았습니다.\n잠시 후 다시 시도하세요.\n('+e.message+')');return false;}
+  if(r.same.length){alert('출하LOT에 이미 있는 매출입니다.\n중복이라 '+act+'하지 않았습니다.\n\n'+dupTxt(r.same)+'\n\n출하LOT에서 만들어진 전표를 사용하세요.');return false;}
+  if(r.near.length)return confirm('같은 날짜·거래처·품목의 매출이 이미 있습니다.\n\n'+dupTxt(r.near)+'\n\n추가 매출이 맞으면 확인을 누르세요.');
+  return true;
+}
+function slipDupList(s,lines){return s.slip_type!=='매출'||s.source_type!=='직접'?[]:lines.filter(l=>(l.trade_kind||'일반')==='일반').map(l=>({date:s.slip_date,pid:s.partner_id,pname:s.partner_name,item:l.item_code,qty:num(l.qty)}));}
 function openBulkPaste(){document.getElementById('bulkTxt').value='';document.getElementById('bulkOv').classList.add('on');setTimeout(()=>document.getElementById('bulkTxt').focus(),50);}
 function bulkFromPaste(){
   const txt=document.getElementById('bulkTxt').value;
@@ -841,6 +878,8 @@ async function bulkProcess(raw,src){
   });
   if(!rows.length&&!errs.length){alert('입력된 행이 없습니다.');return;}
   if(errs.length){showBulkErrors(errs,missP,src);return;}
+  const sl=rows.filter(r=>r.tp==='매출'&&(r.tk||'일반')==='일반').map(r=>({date:r.date,pid:r.p.id,pname:r.p.name,item:r.it.item_code,qty:r.q}));
+  if(sl.length&&!(await saleDupOk(sl,null,'저장')))return;
   const groups={};
   rows.forEach(r=>{const k=[r.date,r.seq,r.tp,r.p.id,r.vt,r.kd,r.dept,r.mgr,r.loc||''].join('|');(groups[k]=groups[k]||[]).push(r);});
   const gl=Object.values(groups);
@@ -918,7 +957,7 @@ function rcvTemplate(){
       ['비고','메모',''],
       ['',''],
       ['스마트전자','받은 출고리스트를 옮겨 적지 않고 그대로 올려도 됩니다. 시트 이름(국내·세영·테크노·태국·위드)이 창고가 됩니다','']]}],
-    '입고리스트_양식.xlsx');
+    '매입_양식.xlsx');
 }
 function rcvFromFile(inp){
   const f=inp.files&&inp.files[0];inp.value='';if(!f||!needXlsx())return;
@@ -987,7 +1026,7 @@ async function rcvRead(sheets,fname){
   if(!rows.length){alert('읽을 줄이 없습니다.'+(skipped.length?'\n제목줄(품번·수량)을 찾지 못한 시트: '+skipped.join(', '):''));return;}
   const fk={};rows.forEach(r=>{if(r.fc&&r.p&&r.date){const k=[r.date,r.p.id,r.fc.cur].join('|');(fk[k]=fk[k]||new Set()).add(r.fc.fx);r._fk=k;}});
   rows.forEach(r=>{if(r._fk&&fk[r._fk].size>1)r.info.push('같은 날 환율이 다름 ('+[...fk[r._fk]].map(x=>fmt(x,4)).join(', ')+')');});
-  toast('입고리스트를 확인하고 있습니다.');
+  toast('매입 자료를 확인하고 있습니다.');
   // 품목코드가 여러 개인 품번 → 최근 매입한 코드
   const mc=[...new Set(rows.filter(r=>r.cands.length>1).flatMap(r=>r.cands.map(i=>i.item_code)))];const last={};
   for(let i=0;i<mc.length;i+=80){const part=mc.slice(i,i+80);
@@ -1354,7 +1393,7 @@ let curTab='wait';
 function switchTab(k){
   curTab=k;
   ['wait','new','list','trs','stock','lg','set','ec'].forEach(x=>{document.getElementById('tab-'+x).style.display=x===k?'':'none';document.getElementById('tabbtn-'+x).classList.toggle('active',x===k);});
-  if(k==='new')document.getElementById('rcvBar').style.display=whOn()?'':'none';
+  if(k==='new')document.getElementById('rcvBar').style.display=whOn()?'contents':'none';
   if(k==='wait')loadWait();if(k==='new')loadNew();if(k==='list')loadList();if(k==='trs')initTrs();if(k==='stock')loadStock();if(k==='lg')loadLg();if(k==='set')renderSetting();if(k==='ec')ecInit();
 }
 function renderAllTabs(){if(curTab==='wait')renderWait();else if(curTab==='new')renderNew();else if(curTab==='list')renderList();else if(curTab==='trs')renderTrs();}
@@ -1730,7 +1769,7 @@ function applyPaste(){
   fillLastPrices();renderSlip();
 }
 function fcCols(s,l){const o=s.slip_type==='매입'&&s._fc&&l.fc_price!=null;return {fc_currency:o?s._fc:null,fc_price:o?num(l.fc_price):null,fx_rate:o?num(s._fx):null};}
-async function saveSlip(showMsg){
+async function saveSlip(showMsg,dupDone){
   syncHead();const s=curSlip;s.supply_kind=s.supply_kind||'직거래';
   const all=curLines.filter(l=>l.item_code||l.description);
   const lines=all.filter(l=>(l._kind||s.supply_kind)===s.supply_kind);
@@ -1746,6 +1785,7 @@ async function saveSlip(showMsg){
     const nb=all.filter(l=>l.item_code&&!(num(l.fc_price)>0)&&!tkOf('매입',l.trade_kind).price_zero);
     if(nb.length){alert(s._fc+' 단가를 입력하세요.\n'+nb.slice(0,8).map(l=>l.item_code).join(', '));return false;}
   }
+  if(!dupDone){const dl=slipDupList(s,all);if(dl.length&&!(await saleDupOk(dl,s.id||null,'저장')))return false;}
   const sup=lines.reduce((a,b)=>a+num(b.supply_amt),0),vat=lines.reduce((a,b)=>a+num(b.vat_amt),0);
   const head={entity:s.entity,slip_type:s.slip_type,slip_date:s.slip_date,partner_id:s.partner_id,partner_name:s.partner_name||null,dept:s.dept,
     manager:s.manager,emp_no:s.emp_no||null,location_id:s.location_id,currency:s.currency,fx_rate:s.fx_rate,vat_type:s.vat_type,note:s.note,ship_manager:s.ship_manager||null,
@@ -1828,7 +1868,8 @@ async function startConfirm(){
   if(!curSlip.partner_id){alert('거래처를 목록에서 선택해야 확정할 수 있습니다.');return;}
   if(curSlip.currency&&curSlip.currency!=='KRW'&&!(num(curSlip.fx_rate)>0)){alert('외화 전표입니다. 환율을 입력해야 확정할 수 있습니다.');return;}
   if(!curLines.some(l=>l.item_code&&num(l.qty))){alert('품목을 입력하세요.');return;}
-  const ok=await saveSlip(false);if(!ok)return;
+  {const dl=slipDupList(curSlip,curLines);if(dl.length&&!(await saleDupOk(dl,curSlip.id||null,'확정')))return;}
+  const ok=await saveSlip(false,true);if(!ok)return;
   const btns=document.querySelectorAll('#slipFoot .btn');btns.forEach(b=>b.disabled=true);
   let warns=[];
   try{warns=await computeWarnings();}catch(e){alert('경고 계산 오류: '+e.message);btns.forEach(b=>b.disabled=false);return;}
