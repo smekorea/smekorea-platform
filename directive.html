@@ -694,6 +694,7 @@ body.md-dir .tab-bar,body.md-report .tab-bar,body.md-task .tab-bar,.tab-bar{back
 #dvLogTable td.dv-v,#dvLogTable td.dv-ti{overflow:visible;}
 .dv-ms td.fx,.dv-ms th.fx{position:sticky;z-index:3;background:#fff;}
 .dv-ms thead th.fx{z-index:8;background:#DCE3EE;}
+.dv-ms .dv-rank{width:44px;height:26px;text-align:center;border:1px solid #C9D1DE;border-radius:2px;font-size:13px;font-weight:700;font-family:'Noto Sans KR',sans-serif;color:#111827;background:#fff;}
 .dv-ms td.fx2,.dv-ms th.fx2{border-right:1px solid #98A0AB !important;}
 .dv-ms tbody tr:hover td.fx{background:#F4F7FB;}
 .dv-ms td{border-bottom-color:#BCC3CD;}
@@ -3115,8 +3116,9 @@ function tsState(tid){return TS[tid]||(TS[tid]={k:TS_DEF[tid],asc:tid==='cpPjTab
 function tsClick(tid,k){
   const s=tsState(tid);
   if(tid==='dvMsTable') dvMsSeqSort=0;   // 간트 보기의 No 정렬과 표 보기 칼럼 정렬은 서로 배타적
-  if(s.raw||s.k!==k){ s.k=k; s.asc=false; s.raw=false; }
-  else if(!s.asc){ s.asc=true; }
+  const up=k==='rank_no';   // 우선순위만 1번부터(오름차순) 먼저
+  if(s.raw||s.k!==k){ s.k=k; s.asc=up; s.raw=false; }
+  else if(s.asc===up){ s.asc=!up; }
   else { s.raw=true; s.k=TS_DEF[tid]; }
   TS_RENDER[tid]();
 }
@@ -3697,6 +3699,7 @@ function dvProjList(){
   const ts=tsState('dvMsTable');
   if(ts.raw||!DVMS_GETTERS[ts.k]) return list.sort(dvMsSort);
   // v3.84: 칼럼 정렬 — 구분(그룹) 안에서만 정렬(묶음 유지), 그룹 순서는 기존 가나다순
+  if(dvRankOn()) return tsSort(list.sort(dvMsSort),'dvMsTable',DVMS_GETTERS);   // 우선순위는 구분과 관계없이 한 줄로
   const grps=[...new Set(list.map(p=>p.grp||'신규개발'))].sort((a,b)=>String(a).localeCompare(String(b),'ko'));
   let out=[]; grps.forEach(gName=>{ out=out.concat(tsSort(list.filter(p=>(p.grp||'신규개발')===gName),'dvMsTable',DVMS_GETTERS)); });
   return out;
@@ -3708,7 +3711,7 @@ function dvMsSeqTh(cls){ return `<th class="${cls?cls+' ':''}sortable" onclick="
 // v3.84: 표 보기 — 모든 칼럼 3단계 정렬(내림→오름→원래대로), 공용 tsClick 엔진 사용
 const DVMS_GETTERS={
   seq:p=>p.seq||0, maker:p=>dvG(p), product:p=>p.product||'', part_no:p=>p.part_no||'', supply_type:p=>p.supply_type||'',
-  biz_unit:p=>p.biz_unit||'', summary:p=>p.summary||'', annual_sales:p=>p.annual_sales||'',
+  biz_unit:p=>p.biz_unit||'', summary:p=>p.summary||'', annual_sales:p=>dvSalesNum(p.annual_sales), rank_no:p=>p.rank_no||null,
   reg_date:p=>p.reg_date||'', target_done:p=>p.target_done||'', done:p=>dvDone(p).d||'',
   stage0:p=>((p.stages||{})[0]||{}).date||'', stage1:p=>((p.stages||{})[1]||{}).date||'', stage2:p=>((p.stages||{})[2]||{}).date||'',
   stage3:p=>((p.stages||{})[3]||{}).date||'', stage4:p=>((p.stages||{})[4]||{}).date||'', stage5:p=>((p.stages||{})[5]||{}).date||'',
@@ -3717,7 +3720,7 @@ const DVMS_GETTERS={
 };
 function dvMsTh(k,label,cls){
   const ts=tsState('dvMsTable'), ic=(!ts.raw&&ts.k===k)?(ts.asc?'↑':'↓'):'';
-  return `<th class="${cls?cls+' ':''}sortable" data-sk="${k}" onclick="tsClick('dvMsTable','${k}')" title="눌러서 정렬(내림→오름→원래대로)">${label}<span class="sort-icon">${ic}</span></th>`;
+  return `<th class="${cls?cls+' ':''}sortable" data-sk="${k}" onclick="tsClick('dvMsTable','${k}')" title="${k==='rank_no'?'눌러서 정렬(오름→내림→원래대로)':'눌러서 정렬(내림→오름→원래대로)'}">${label}<span class="sort-icon">${ic}</span></th>`;
 }
 // 2026-11-05: 부품개발 마스터 정렬 — 구분 → 메이커/거래처 → 제품군 → 내용 순(가나다·ABC, 대소문자 무시)
 // 같은 메이커·거래처 건은 등록 시점(seq)과 무관하게 항상 연달아 묶여 보이게 함
@@ -3777,21 +3780,39 @@ function renderDvMasterGantt(){
   tkStick('dvMsTable','dv-grp');
   const wrap=document.querySelector('#panel-dvmaster .tbl-wrap'); if(wrap&&!wrap.dataset.scrolled){ wrap.dataset.scrolled='1'; const left=ths.slice(0,-1).reduce((a,th)=>a+parseInt(th.style.width),0), tx=left+tkX(toDate(todayStr()),R); wrap.scrollLeft=tx>wrap.clientWidth*0.85?Math.max(0,tx-wrap.clientWidth*0.6):0; }
 }
+// V20261221-07: 우선순위 — LG전자 일정·매출규모를 보고 사람이 직접 넣는 번호(자동 부여 없음). 표에서 바로 입력, 빈칸은 정렬 시 맨 아래
+function dvRankOn(){ const s=tsState('dvMsTable'); return dvMsView!=='gantt'&&!s.raw&&s.k==='rank_no'; }
+function dvRankCell(p){
+  return `<td class="fx fxr" onclick="event.stopPropagation()">${dvCanEdit()?`<input class="dv-rank" inputmode="numeric" maxlength="3" value="${p.rank_no||''}" onkeydown="if(event.key==='Enter')this.blur()" onchange="dvRankSave(${p.id},this)">`:(p.rank_no||'')}</td>`;
+}
+async function dvRankSave(id,el){
+  const p=dvPById[id], v=el.value.trim(); if(!p) return;
+  if(v&&!/^[1-9]\d{0,2}$/.test(v)){ showToast('우선순위는 1~999 숫자로 입력해주세요','err'); el.value=p.rank_no||''; return; }
+  try{ await sbPatch('dev_projects',id,{rank_no:v?+v:null,updated_at:new Date().toISOString()}); p.rank_no=v?+v:null; showToast('저장되었습니다','ok');
+    const ae=document.activeElement; if(dvRankOn()&&!(ae&&ae.classList.contains('dv-rank'))) renderDvMaster(); }   // 이어서 입력 중이면 줄을 다시 세우지 않는다
+  catch(e){ el.value=p.rank_no||''; showToast('오류: '+e.message,'err'); }
+}
+// 연간매출 글자('14억'·'약 80억'·'3.5천만'·'3백만')를 금액으로 바꿔 정렬에만 쓴다. '6.5천'은 천만 단위로 보고, '???'·빈칸은 맨 아래
+function dvSalesNum(t){
+  let n=0, hit=false; const U={'억':1e8,'천만':1e7,'백만':1e6,'만':1e4,'천':1e7};
+  String(t||'').replace(/,/g,'').replace(/(\d+(?:\.\d+)?)\s*(억|천만|백만|만|천)/g,(m,a,u)=>{ n+=parseFloat(a)*U[u]; hit=true; return m; });
+  return hit?n:null;
+}
 function renderDvMaster(){
   { const vs=document.getElementById('dvMsView'); if(vs&&vs.value!==dvMsView) vs.value=dvMsView; }
   if(dvMsView==='gantt') return renderDvMasterGantt();
-  document.getElementById('dvMsHead').innerHTML='<tr>'+dvMsTh('seq','No','fx')+dvMsTh('maker','메이커 / 거래처','fx fx2')+dvMsTh('product','제품군')+dvMsTh('part_no','PART NO')+dvMsTh('supply_type','공급구분')+dvMsTh('biz_unit','공급사업부')+dvMsTh('summary','내용')+dvMsTh('annual_sales','연간매출')+dvMsTh('reg_date','등록일')+dvMsTh('target_done','완료 목표')+dvMsTh('done','완료일')
+  document.getElementById('dvMsHead').innerHTML='<tr>'+dvMsTh('seq','No','fx')+dvMsTh('rank_no','우선순위','fx fxr')+dvMsTh('maker','메이커 / 거래처','fx fx2')+dvMsTh('product','제품군')+dvMsTh('part_no','PART NO')+dvMsTh('supply_type','공급구분')+dvMsTh('biz_unit','공급사업부')+dvMsTh('summary','내용')+dvMsTh('annual_sales','연간매출')+dvMsTh('reg_date','등록일')+dvMsTh('target_done','완료 목표')+dvMsTh('done','완료일')
     +dvMsTh('stage0','사업성검토<br>(예상매출)')
     +DV_STAGES.map((s,ix)=>dvMsTh('stage'+(ix+1),`${DV_NUM[ix]}<br>${s}`)).join('')
     +dvMsTh('stage_etc','기타')+dvMsTh('last','최근 활동')+dvMsTh('remark','비고')+'<th>처리</th></tr>';
-  const list=dvProjList(); let h='', prev=null; const dt=x=>esc(/^\d{4}-\d\d-\d\d$/.test(x||'')?x.slice(2).replace(/-/g,'.'):(x||''));
+  const list=dvProjList(), flat=dvRankOn(); let h='', prev=null; const dt=x=>esc(/^\d{4}-\d\d-\d\d$/.test(x||'')?x.slice(2).replace(/-/g,'.'):(x||''));
   list.forEach((p,ix)=>{
     const g=p.grp||'신규개발';
-    if(g!==prev){ h+=`<tr class="dv-grp"><td colspan="24">${esc(g)} · ${list.filter(x=>(x.grp||'신규개발')===g).length}건</td></tr>`; prev=g; }
+    if(!flat&&g!==prev){ h+=`<tr class="dv-grp"><td colspan="25">${esc(g)} · ${list.filter(x=>(x.grp||'신규개발')===g).length}건</td></tr>`; prev=g; }
     const st=p.stages||{}, last=dvProjLast(p);
     const same=(a,b)=>!!a&&!!b&&(a.grp||'신규개발')===(b.grp||'신규개발')&&dvG(a)===dvG(b);
     const first=!same(list[ix-1],p); let span=1; if(first){ while(same(list[ix+span],p)) span++; }
-    h+=`<tr class="p-${dvProjStatus(p)}${first?' g1':''}" onclick="dvOpenProjView(${p.id})"><td class="fx">${p.seq||''}</td>${first?`<td class="l dv-v fx fx2" rowspan="${span}">${esc(dvG(p))}${p.maker&&p.vendor?`<span class="dv-note">${esc(p.vendor)}</span>`:''}</td>`:''}<td class="l">${esc(p.product||'')}</td><td class="l">${esc(p.part_no||'')}</td><td>${esc(p.supply_type||'')}</td><td>${esc(p.biz_unit||'')}</td><td class="l cl2-wrap"><div class="cl2">${esc(p.summary||'')}</div></td><td>${esc(p.annual_sales||'')}</td>
+    h+=`<tr class="p-${dvProjStatus(p)}${first?' g1':''}" onclick="dvOpenProjView(${p.id})"><td class="fx">${p.seq||''}</td>${dvRankCell(p)}${first?`<td class="l dv-v fx fx2" rowspan="${span}">${esc(dvG(p))}${p.maker&&p.vendor?`<span class="dv-note">${esc(p.vendor)}</span>`:''}${flat?`<span class="dv-note">${esc(g)}</span>`:''}</td>`:''}<td class="l">${esc(p.product||'')}</td><td class="l">${esc(p.part_no||'')}</td><td>${esc(p.supply_type||'')}</td><td>${esc(p.biz_unit||'')}</td><td class="l cl2-wrap"><div class="cl2">${esc(p.summary||'')}</div></td><td>${esc(p.annual_sales||'')}</td>
       <td>${dt(p.reg_date)}</td><td>${dt(p.target_done)}</td><td>${dvDoneCell(p,dt)}</td>`
       +`<td class="l cl2-wrap">${dvStageCellT(st[0])}</td>`
       +[1,2,3,4,5,6,7,8].map(k=>`<td class="l cl2-wrap">${dvStageCellT(st[k])}</td>`).join('')+`<td class="l cl2-wrap"><div class="cl2">${esc(p.stage_etc||'')}</div></td><td>${last?last.slice(2).replace(/-/g,'.'):''}</td><td class="l cl2-wrap"><div class="cl2">${esc(p.remark||'')}</div></td>`
@@ -3800,25 +3821,25 @@ function renderDvMaster(){
   // v3.40: 세부 진척현황에는 있으나 마스터에 없는 프로젝트 — 맨 아래 묶음으로 보여주고 바로 마스터에 등록할 수 있게
   const orph=dvMsOrphans();
   if(orph.length){
-    h+=`<tr class="dv-grp dv-orph" onclick="dvMsOrphOpen=!dvMsOrphOpen;renderDvMaster()" style="cursor:pointer;"><td colspan="24">${dvMsOrphOpen?'▼':'▶'} 마스터 미등록 프로젝트 · ${orph.length}건 <span style="font-weight:400;">— 세부 진척현황에만 있는 건입니다. 눌러서 ${dvMsOrphOpen?'접기':'펼치기'} · 진척관리가 필요하면 「마스터 등록」</span></td></tr>`;
+    h+=`<tr class="dv-grp dv-orph" onclick="dvMsOrphOpen=!dvMsOrphOpen;renderDvMaster()" style="cursor:pointer;"><td colspan="25">${dvMsOrphOpen?'▼':'▶'} 마스터 미등록 프로젝트 · ${orph.length}건 <span style="font-weight:400;">— 세부 진척현황에만 있는 건입니다. 눌러서 ${dvMsOrphOpen?'접기':'펼치기'} · 진척관리가 필요하면 「마스터 등록」</span></td></tr>`;
     (dvMsOrphOpen?orph:[]).forEach(i=>{
       const ls=dvLogsBy[i.id]||[]; let last=''; ls.forEach(l=>{ if(l.log_date&&l.log_date>last) last=l.log_date; });
-      h+=`<tr class="p-미등록"><td class="fx"></td><td class="l dv-v fx fx2">${esc(dvG(i))}${i.maker&&i.vendor?`<span class="dv-note">${esc(i.vendor)}</span>`:''}</td><td></td><td></td><td>${esc(i.supply_type||'')}</td><td></td><td class="l">${esc(i.title||'')}</td>`
+      h+=`<tr class="p-미등록"><td class="fx"></td><td class="fx fxr"></td><td class="l dv-v fx fx2">${esc(dvG(i))}${i.maker&&i.vendor?`<span class="dv-note">${esc(i.vendor)}</span>`:''}</td><td></td><td></td><td>${esc(i.supply_type||'')}</td><td></td><td class="l">${esc(i.title||'')}</td>`
         +'<td></td>'.repeat(4)+'<td></td>'+[1,2,3,4,5,6,7,8].map(()=>'<td></td>').join('')+`<td class="l" style="color:var(--muted);">활동 ${ls.length}건</td><td>${last?last.slice(2).replace(/-/g,'.'):''}</td>`
         +`<td></td><td>${dvCanEdit()?`<button class="btn btn-outline btn-sm" onclick="event.stopPropagation();dvMsFromItem(${i.id})">마스터 등록</button>`:''}</td></tr>`;
     });
   }
-  document.getElementById('dvMsBody').innerHTML=h||'<tr><td colspan="24" class="mt-pick">등록된 신규개발 건이 없습니다</td></tr>';
+  document.getElementById('dvMsBody').innerHTML=h||'<tr><td colspan="25" class="mt-pick">등록된 신규개발 건이 없습니다</td></tr>';
   const c=k=>list.filter(p=>dvProjStatus(p)===k).length;
   document.getElementById('dvMsCnt').textContent='합계 '+list.length+'건 · 진행 '+c('진행')+' · 완료 '+c('완료')+' · Drop '+c('Drop')+(orph.length?' · 미등록 '+orph.length:'');
-  applyResize('dvMsTable','report_dvms_col_v7',[44,140,120,120,76,90,220,70,76,76,76,100,82,82,82,82,82,82,82,82,120,76,200,90]);
+  applyResize('dvMsTable','report_dvms_col_v8',[44,70,140,120,120,76,90,220,70,76,76,76,100,82,82,82,82,82,82,82,82,120,76,200,90]);
   dvFixLeft();
 }
 // 왼쪽 고정 칸(No·업체)의 위치를 지금 칸 너비에 맞춘다
 function dvFixLeft(){
   const ths=document.querySelectorAll('#dvMsTable thead th'); if(ths.length<2) return;
-  const w0=parseInt(ths[0].style.width)||44;
-  document.querySelectorAll('#dvMsTable .fx').forEach(el=>{el.style.left=el.classList.contains('fx2')?w0+'px':'0px';});
+  const w0=parseInt(ths[0].style.width)||44, w1=parseInt(ths[1].style.width)||70;
+  document.querySelectorAll('#dvMsTable .fx').forEach(el=>{el.style.left=el.classList.contains('fx2')?(w0+w1)+'px':el.classList.contains('fxr')?w0+'px':'0px';});
 }
 // v3.61: 부품개발 마스터 보기 — 오른쪽 창 대신 주황 브리핑창(줄 어디를 눌러도). 수정은 [수정] → 마스터 수정창
 function dvOpenProjView(id){ bfProj(id); }
@@ -3835,7 +3856,7 @@ function bfProj(id){
   bfShow({head:'부품개발 마스터',sub:p.grp||'',pills:[dvProjStatus(p),p.supply_type],
     title:[dvG(p),p.product,p.summary].filter(Boolean).join(' — '),
     cells:[['거래처',esc(p.vendor||'')],['메이커',esc(p.maker||'')],['제품군',esc(p.product||'')],['PART NO',esc(p.part_no||'')],
-      ['공급구분',esc(p.supply_type||'')],['공급사업부',esc(p.biz_unit||'-')],['개발출처',esc(p.dev_source||'-')],['중요도',esc(p.priority||'-')],
+      ['공급구분',esc(p.supply_type||'')],['공급사업부',esc(p.biz_unit||'-')],['개발출처',esc(p.dev_source||'-')],['중요도',esc(p.priority||'-')],['우선순위',esc(p.rank_no||'-')],
       ['연간매출',esc(p.annual_sales||'')],['예상 마진율',esc(p.margin_rate||'-')],['담당부서',esc(dvOwner(p))],['구분',esc(p.grp||'')],
       ['등록일',esc(p.reg_date||'-')],['완료 목표일',esc(p.target_done||'-')],['완료일',(()=>{const x=dvDone(p);return x.d?esc(x.d)+(x.auto?' <span class="dv-note">(7단계(양산납품) 완료일)</span>':''):'-';})()]],
     boxes:[['단계 (사업성검토~8단계)',stRows],['내용',bfTxt(p.summary)],['기존 물동량/매출 (참고치)',bfTxt(p.existing_vol)],['투입 리소스 예상',bfTxt(p.resource_note)],['거래조건',cond],['비고',bfTxt(p.remark)],['메모',bfTxt(p.memo)],
@@ -4269,9 +4290,9 @@ async function dvDelPlan(id){
 function dvRows(kind,itemId){
   if(kind==='master'){
     const out=document.getElementById('dvPrintMode').value==='out';
-    const head=['No','구분','거래처','메이커','제품군','PART NO','공급구분','공급사업부','내용'].concat(out?[]:['연간매출']).concat(['등록일','완료 목표','완료일']).concat(['사업성검토(예상매출)']).concat(DV_STAGES.map((s,ix)=>DV_NUM[ix]+' '+s)).concat(['기타','비고']);
+    const head=['No','구분','거래처','메이커','제품군','PART NO','공급구분','공급사업부','내용'].concat(out?[]:['연간매출','우선순위']).concat(['등록일','완료 목표','완료일']).concat(['사업성검토(예상매출)']).concat(DV_STAGES.map((s,ix)=>DV_NUM[ix]+' '+s)).concat(['기타','비고']);
     const sc=s=>s?[s.state,s.date,s.note].filter(Boolean).join(' '):'';
-    const rows=dvProjList().map(p=>[p.seq||'',p.grp||'',p.vendor||'',p.maker||'',p.product||'',p.part_no||'',p.supply_type||'',p.biz_unit||'',p.summary||''].concat(out?[]:[p.annual_sales||'']).concat([p.reg_date||'',p.target_done||'',dvDone(p).d||''])
+    const rows=dvProjList().map(p=>[p.seq||'',p.grp||'',p.vendor||'',p.maker||'',p.product||'',p.part_no||'',p.supply_type||'',p.biz_unit||'',p.summary||''].concat(out?[]:[p.annual_sales||'',p.rank_no||'']).concat([p.reg_date||'',p.target_done||'',dvDone(p).d||''])
       .concat([sc((p.stages||{})[0])]).concat([1,2,3,4,5,6,7,8].map(k=>sc((p.stages||{})[k]))).concat([p.stage_etc||'',p.remark||'']));
     const extra=out?null:{head:['업체','제품군','개발출처','중요도','예상 마진율','기존 물동량/매출','투입 리소스 예상','물류조건','매입마감','매입 결제조건','매입 통화','매출마감','매출 결제조건','매출 통화','메모'],
       rows:dvProjList().map(p=>[dvG(p),p.product||'',p.dev_source||'',p.priority||'',p.margin_rate||'',p.existing_vol||'',p.resource_note||'',p.term_logistics||'',p.buy_closing||'',p.buy_payment||'',p.buy_currency||'',p.sell_closing||'',p.sell_payment||'',p.sell_currency||'',p.memo||''])};
