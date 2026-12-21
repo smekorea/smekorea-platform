@@ -159,11 +159,16 @@ if(!confirm('정말 삭제하시겠습니까?')) return;
 
 ## 4. Supabase 패턴
 
-### 신규 테이블 생성 필수 2종
+### 신규 테이블 생성 필수 (2026-12-21 변경 — 로그인한 사람만 접근)
 ```sql
-ALTER TABLE new_table DISABLE ROW LEVEL SECURITY;
-GRANT ALL ON new_table TO anon, authenticated;  -- 두 개 동시 필수 (하나만 하면 안 됨)
+ALTER TABLE new_table ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON new_table FROM anon;              -- 기본 설정이 anon에도 권한을 주므로 반드시 회수 (시퀀스도 같이)
+GRANT ALL ON new_table TO authenticated;
+CREATE POLICY smerp_hq ON new_table FOR ALL TO authenticated USING ((select smerp_hq())) WITH CHECK ((select smerp_hq()));  -- 본사 로그인 전체
 ```
+- 해외법인도 쓰는 표는 자기 법인 자료만 보이게 정책을 따로 추가
+- **RLS를 끄거나 `anon`에 권한을 주지 않는다** (2026-11-23 전체 차단 이후, 예전 규칙대로 만든 표 20개가 로그인 없이 열려 있어 2026-12-21 차단)
+- 만든 뒤 확인: anon은 막히고, 본사 직원 로그인은 읽기·저장이 되는지
 
 ### 페이지네이션 (1,000행 제한 우회)
 ```javascript
@@ -253,8 +258,7 @@ grep -n "Courier\|monospace" file.html
 
 | 항목 | 값 |
 |---|---|
-| SMERP 공통 비밀번호 | `1120` |
-| 관리자 전용 비밀번호 | `9901` |
+| 로그인 | 개인 계정 (공통·관리자 비밀번호는 2026-11-23 폐지) |
 | 담당자 (상무) empId | `2` (박정용) |
 
 ---
@@ -325,7 +329,8 @@ let scanBuffer = [], scanTimer = null;
 | `Courier New` / `monospace` 신규 사용 | 폰트 표준 위반 |
 | 지역변수 `t` | 전역 번역함수 충돌 |
 | DOTALL regex `.*?` + s flag | 대형 코드블록 소실 사고 |
-| 단독 `GRANT` (RLS disable 누락) | Supabase 접근 불가 |
+| 새 표에 `anon` 권한 부여 / RLS 끄기 | 로그인 없이 자료가 열림 |
+| 비밀번호·회사 자료를 저장소 파일에 넣기 | 공개 저장소라 누구나 볼 수 있음 |
 | `node --check` 생략 납품 | JS 오류 배포 위험 |
 | OK 전 코드 생성 | 작업 흐름 위반 |
 | 확인창 없는 삭제 버튼 | 실수 삭제 방지 — `confirm('정말 삭제하시겠습니까?')` 필수 |
