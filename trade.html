@@ -23,6 +23,7 @@
    ── v1.12: 개인 계정 권한 적용(smerp-auth.js), 전표 저장·삭제 시 수정자(updated_by)·이력(trade_slip_log) 기록 — 다른 부서 전표 수정은 이력으로 확인
    ── v1.11: 거래명세서 주소(공급자·공급받는자) 글자 축소, 신규 거래처 등록은 실무진도 가능(관리자설정 거래처 정보 화면)
    ── v1.10: 미확정 미리보기에도 직인 표시(「미리보기 · 미확정」 워터마크 강화로 구분)
+   ── V20261221-13: ⑤ 재고·수불 「창고이동」(move_stock·cancel_stock_move, 기록 stock_move), 스마트전자는 제조팀 창고로 직접 매입 불가(국내 입고 후 이동)
    ── V20261221-11: ⑧ 이카운트 비교 — 이카운트 구매·판매·재고 엑셀과 SMERP 확정 전표·재고를 맞춰 다른 건만 표시(파일은 저장하지 않음)
    ── V20261221-09: 입고리스트(모든 메이커 공통 양식·스마트전자 출고리스트 그대로) 업로드·미리보기, 매입 전표 창고 선택(기준정보 창고·발주 구분 기준), 스마트전자 매입단가는 창고별 단가
    ── V20261215-04: ④ 매입·매출 조회 탭 신설(기준정보 매입·매출 기간 검색과 같은 구조, SMERP 확정 전표 품목 줄 기준 · 전표번호·공급구분·거래구분·통화·부서·담당 칸 추가), 탭 번호 재정렬(⑤ 재고·수불 ⑥ 설정 ⑦ LG 마감), 배지 폐지(글자만)
@@ -310,6 +311,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
     <input class="inp" id="stockQ" placeholder="품목코드·품명 검색" oninput="renderStockAny()" style="width:200px">
     <label class="note"><input type="checkbox" id="stockNeg" onchange="renderStockAny()"> 마이너스 재고만</label>
     <span class="grow"></span>
+    <button class="btn btn-p" id="mvBtn" data-perm="c" onclick="mvOpen()">창고이동</button>
     <button class="btn" id="flowXls" onclick="flowExcel()">엑셀</button>
     <button class="btn" onclick="loadStock()">새로고침</button>
   </div>
@@ -429,6 +431,13 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
   <div class="md-b"><div class="note" style="margin-bottom:6px">제목줄을 포함해 복사해 붙여넣으세요 — 제목줄로 열을 찾습니다(이카운트 구매·판매 양식도 가능):<br><b>일자 · 순번 · 구분(매출/매입) · 거래처 · 품목코드 · 품목명 · 수량 · 단가 · 과세구분 · 공급구분 · 담당자 · 비고 · 거래구분 · 창고(매입)</b><br>단가가 비면 단가표 → 최근 단가, 과세구분이 비면 과세, 공급구분이 비면 직거래, 담당자가 비면 본인입니다. 순번은 같은 일자·거래처를 여러 전표로 나눌 때만 적습니다.</div>
     <textarea class="inp" id="bulkTxt" style="height:220px"></textarea></div>
   <div class="md-f"><span class="tb-spacer"></span><button class="btn" onclick="document.getElementById('bulkOv').classList.remove('on')">닫기</button><button class="btn btn-p" onclick="bulkFromPaste()">확인 후 저장</button></div>
+</div></div>
+
+<!-- 창고이동 (V20261221-13) -->
+<div class="ov" id="mvOv"><div class="md" style="width:980px">
+  <div class="md-h"><span>창고이동</span><span class="x" onclick="mvClose()">×</span></div>
+  <div class="md-b" id="mvBody"></div>
+  <div class="md-f"><span class="note">확인을 누르면 바로 재고에 반영됩니다. 전체 재고와 매입·매출 금액은 바뀌지 않습니다.</span><span class="tb-spacer"></span><button class="btn" onclick="mvClose()">닫기</button><button class="btn btn-p" id="mvGo" data-perm="c" onclick="mvSave()">창고이동 확인</button></div>
 </div></div>
 
 <!-- 입고리스트 미리보기 (V20261221-09) -->
@@ -738,7 +747,7 @@ function downloadTemplate(){
       ['담당자','이름 (비우면 올린 사람). 부서는 담당자 기준 자동',''],
       ['비고','선적번호 등 메모 — 품목 줄과 전표 비고에 함께 저장','SME261106(VSL)'],
       ['거래구분','비우면 일반. 매입: 일반·샘플(무상)·샘플(유상)·반품 / 매출: 일반·샘플출고(무상)·샘플비·재작업비·임가공비·반품. 반품은 수량을 양수로 적어도 자동으로 마이너스 처리','일반'],
-      ['창고','매입만. 본사·국내·세영·테크노·태국·위드·제조팀. 스마트전자는 꼭 적고, 그 외 메이커는 비우면 본사','본사'],
+      ['창고','매입만. 본사·국내·세영·테크노·태국·위드·제조팀. 스마트전자는 꼭 적고(제조팀 몫은 국내로 입고 후 창고이동), 그 외 메이커는 비우면 본사','본사'],
       ['',''],
       ['공급가액·부가세','적지 않습니다 — 수량×단가, 과세구분으로 자동 계산',''],
       ['이카운트 양식','이카운트 구매입력·판매입력 엑셀을 그대로 올려도 제목줄로 열을 찾아 읽습니다 (입고창고 = 매입, 출하창고 = 매출). 첫 번째 시트만 읽습니다.',''],
@@ -883,7 +892,7 @@ function rcvTemplate(){
     {name:'작성방법',cols:[12,70,18],aoa:[['항목','설명','예'],
       ['입고일자','물건이 들어온 날. YYYY-MM-DD','2026-12-24'],
       ['매입처','거래처명·코드·사업자번호 중 하나. 기준정보에 등록된 업체만','스마트전자(주)'],
-      ['창고','본사·국내·세영·테크노·태국·위드·제조팀. 스마트전자는 꼭 적고, 그 외 메이커는 비우면 본사','국내'],
+      ['창고','본사·국내·세영·테크노·태국·위드·제조팀. 스마트전자는 꼭 적고(제조팀 몫은 국내로 입고 후 창고이동), 그 외 메이커는 비우면 본사','국내'],
       ['품번','메이커품번·LG품번·품목코드 중 하나','RC-80TRJ10K0'],
       ['품명','참고용 (비워도 됨)',''],
       ['수량','실제로 들어온 수량','50000'],
@@ -1041,6 +1050,57 @@ async function downloadList(withLines){
   rows.forEach(r=>(by[r.id]||[]).forEach(l=>aoa.push(hv(r).concat(mv(r).slice(0,2)).concat([l.line_no,l.item_code||'',l.maker_pn||'',l.lg_pn||'',l.description||'',l.spec||'',l.brand||'',l.trade_kind||'일반',num(l.qty),num(l.unit_price),num(l.supply_amt),num(l.vat_amt),l.note||'']))));
   xlsxSave([{name:'전표품목',cols:[16,12,8,8,10,10,26,12,10,10,14,8,6,20,20,16,30,16,12,12,10,12,12,12,20],aoa}],'매입매출_전표품목_'+ym+'.xlsx');
 }
+
+/* ══ 창고이동 (V20261221-13) — 스마트전자 제조팀 몫: 국내 입고 → 제조팀 이동. 그 외 메이커: 본사 ↔ 제조팀 ══ */
+let MV=null;
+function mvLoc(n){const w=whList().find(x=>x.name===n);return w&&w.loc?w.loc.id:null;}
+function mvOpen(){MV={from:mvLoc('국내'),to:mvLoc('제조팀'),note:'',lines:[{}],hist:null,bal:{}};mvRender();document.getElementById('mvOv').classList.add('on');mvHist();}
+function mvClose(){document.getElementById('mvOv').classList.remove('on');closeSug();MV=null;}
+// 메이커와 창고가 맞는지: 스마트전자는 본사 불가, 그 외는 본사·제조팀만
+function mvErr(it){const mk=mkOf(it.brand),a=locName(MV.from),b=locName(MV.to);
+  if(mk==='S'&&(a==='본사'||b==='본사'))return '스마트전자는 본사 창고를 쓰지 않습니다';
+  if(mk==='O'&&![a,b].every(n=>n==='본사'||n==='제조팀'))return '타 메이커는 본사 ↔ 제조팀만 이동합니다';return '';}
+function mvAv(code){const b=MV.bal[code];return b?num(b[MV.from]):null;}
+async function mvBal(code){if(MV.bal[code])return;const m=MV,o={};
+  try{(await getAll('stock_balance_v?entity=eq.'+curEntity+'&item_code=eq.'+enc(code))).forEach(r=>{o[r.location_id]=(o[r.location_id]||0)+num(r.qty);});}catch(e){alert('재고 조회 실패: '+e.message);return;}
+  if(MV===m){MV.bal[code]=o;mvRender();}}
+function mvRender(){
+  const op=c=>whList().filter(w=>w.loc).map(w=>`<option value="${w.loc.id}" ${w.loc.id===c?'selected':''}>${esc(w.name)}</option>`).join('');
+  let h=`<div class="frm"><div class="k">보내는 창고</div><div><select class="inp" id="mvA">${op(MV.from)}</select></div><div class="k">받는 창고</div><div><select class="inp" id="mvB">${op(MV.to)}</select></div><div class="k">비고</div><div><input class="inp" id="mvN" value="${esc(MV.note)}" placeholder="사용 모델 등"></div></div>
+   <div class="tbl-wrap" style="max-height:34vh"><table class="dt lines" style="width:930px"><thead><tr><th style="width:36px">#</th><th style="width:166px">품번</th><th style="width:90px">품목코드</th><th style="width:150px">품목명</th><th style="width:104px">보내는 창고 재고</th><th style="width:94px">이동 수량</th><th style="width:250px">확인</th><th style="width:40px"></th></tr></thead><tbody>`;
+  MV.lines.forEach((l,i)=>{const it=l.it,av=it?mvAv(it.item_code):null;const er=it?(mvErr(it)||(av!=null&&num(l.qty)>av?'재고 부족':'')):'';
+    h+=`<tr><td class="c">${i+1}</td><td><input class="inp" data-mi="${i}" value="${esc(it?(it.maker_pn||it.item_code):(l.tx||''))}" placeholder="품번·품명 2자 이상"></td><td>${esc(it?it.item_code:'')}</td><td title="${esc(it?it.description:'')}">${esc(it?it.description:'')}</td>
+      <td class="r">${it?(av==null?'…':fmt(av)):''}</td><td class="num r"><input class="inp" data-mq="${i}" value="${l.qty?fmt(l.qty):''}"></td><td title="${esc(er)}" style="color:var(--red)">${esc(er)}</td><td class="c"><button class="btn btn-r" data-perm="v" style="height:24px;padding:0 6px" onclick="mvDel(${i})">×</button></td></tr>`;});
+  h+=`</tbody></table></div><div class="toolbar" style="margin-top:6px"><button class="btn" data-perm="v" onclick="MV.lines.push({});mvRender()">＋ 품목행</button></div>
+   <div style="font-weight:700;margin:10px 0 6px">최근 이동 <span class="note">최근 100건</span></div><div class="tbl-wrap" id="mvHist" style="max-height:26vh">${mvHistHtml()}</div>`;
+  document.getElementById('mvBody').innerHTML=h;
+  document.getElementById('mvA').onchange=e=>{MV.from=+e.target.value;mvRender();};document.getElementById('mvB').onchange=e=>{MV.to=+e.target.value;mvRender();};
+  document.getElementById('mvN').oninput=e=>{MV.note=e.target.value;};
+  document.querySelectorAll('#mvBody input[data-mi]').forEach(x=>{const i=+x.dataset.mi;
+    attachSuggest(x,itemList,o=>{x._pick=1;MV.lines[i].it=o.i;mvRender();mvBal(o.i.item_code);});
+    x.addEventListener('change',()=>{if(!MV||x._pick)return;const l=MV.lines[i];if(!l||l.it&&(x.value===l.it.maker_pn||x.value===l.it.item_code))return;l.tx=x.value.trim();l.it=resolveItem(l.tx)||null;if(l.it){mvRender();mvBal(l.it.item_code);}else if(l.tx)toast('목록에서 품목을 골라 주세요.');});});
+  document.querySelectorAll('#mvBody input[data-mq]').forEach(x=>x.addEventListener('change',()=>{if(!MV)return;MV.lines[+x.dataset.mq].qty=num(x.value);mvRender();}));
+}
+function mvDel(i){MV.lines.splice(i,1);if(!MV.lines.length)MV.lines.push({});mvRender();}
+async function mvHist(){const m=MV;let r=[];try{r=await api('stock_move?entity=eq.'+curEntity+'&order=id.desc&limit=100');}catch(e){r=[];}
+  if(MV===m&&MV){MV.hist=r||[];document.getElementById('mvHist').innerHTML=mvHistHtml();}}
+function mvHistHtml(){const H=MV.hist;if(!H)return '<div class="loading">불러오는 중…</div>';if(!H.length)return '<div class="empty">이동 기록이 없습니다.</div>';
+  return `<table class="dt" style="width:930px"><thead><tr><th style="width:110px">일시</th><th style="width:130px">이동</th><th style="width:150px">품번</th><th style="width:96px">품목코드</th><th style="width:90px">수량</th><th style="width:70px">담당자</th><th style="width:170px">비고</th><th style="width:114px"></th></tr></thead><tbody>${H.map(r=>`<tr style="${r.cancelled_at?'opacity:.5':''}">
+    <td>${esc(new Date(r.created_at).toLocaleString('ko-KR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}))}</td><td>${esc(locName(r.from_id))} → ${esc(locName(r.to_id))}</td><td>${esc(r.maker_pn||'')}</td><td>${esc(r.item_code)}</td><td class="r">${fmt(r.qty)}</td><td>${esc(r.created_by||'')}</td><td title="${esc(r.note||'')}">${esc(r.note||'')}</td>
+    <td class="c">${r.cancelled_at?'취소 '+esc(r.cancelled_by||''):`<button class="btn" data-perm="d" style="height:24px;padding:0 8px" onclick="mvCancel(${r.id})">취소</button>`}</td></tr>`).join('')}</tbody></table>`;}
+async function mvSave(){
+  const L=MV.lines.filter(l=>l.it||l.tx||num(l.qty));if(!L.length){alert('이동할 품목을 입력하세요.');return;}
+  if(MV.from===MV.to){alert('보내는 창고와 받는 창고가 같습니다.');return;}
+  for(const l of L){if(!l.it){alert('목록에서 품목을 골라 주세요: '+(l.tx||''));return;}if(!(num(l.qty)>0)){alert(l.it.item_code+' — 이동 수량을 입력하세요.');return;}const e=mvErr(l.it);if(e){alert(l.it.item_code+' — '+e);return;}}
+  if(!confirm(`${locName(MV.from)} → ${locName(MV.to)}\n${L.length}품목을 이동합니다.`))return;
+  const b=document.getElementById('mvGo');b.disabled=true;
+  try{await rpc('move_stock',{p_entity:curEntity,p_from:MV.from,p_to:MV.to,p_lines:L.map(l=>({item_code:l.it.item_code,description:l.it.description||'',maker_pn:l.it.maker_pn||'',qty:num(l.qty)})),p_note:MV.note.trim(),p_user:curUser});
+    toast('창고이동을 반영했습니다.');MV.lines=[{}];MV.bal={};MV.note='';mvRender();mvHist();loadStock();}
+  catch(e){alert('이동하지 않았습니다.\n'+e.message);}
+  b.disabled=false;
+}
+async function mvCancel(id){if(!confirm('이 이동을 취소하고 원래 창고로 되돌립니다.'))return;
+  try{await rpc('cancel_stock_move',{p_id:id,p_user:curUser});toast('이동을 취소했습니다.');MV.bal={};MV.lines.forEach(l=>{if(l.it)mvBal(l.it.item_code);});mvHist();loadStock();}catch(e){alert('취소하지 못했습니다.\n'+e.message);}}
 
 /* ══ ⑧ 이카운트 비교 — 병행 기간(2026-12-24~) SMERP 확정 전표·재고 ↔ 이카운트 엑셀 ══
    맞추는 순서: ① 일자·거래처·품목코드 ② 같은 일자·거래처에서 메이커품번이 같은 것 ③ 같은 거래처·품목·수량이 7일 안에 있는 것. 남은 것은 한쪽에만 있는 건 */
@@ -1216,6 +1276,7 @@ function whCheck(v,brand){
   if(v&&!nm)return {err:'창고를 찾을 수 없음 「'+v+'」'};
   if(!nm){if(mk==='S')return {err:'스마트전자는 창고를 적어야 합니다'};nm='본사';}
   if(mk==='S'&&nm==='본사')return {err:'스마트전자는 본사 창고에 넣을 수 없습니다'};
+  if(mk==='S'&&nm==='제조팀')return {err:'스마트전자는 국내로 입고한 뒤 제조팀으로 창고이동합니다'};
   if(mk==='O'&&nm!=='본사'&&nm!=='제조팀')return {err:'스마트전자 외 메이커는 본사(또는 제조팀) 창고 「'+nm+'」'};
   const w=whList().find(x=>x.name===nm);if(!w||!w.loc)return {err:'「'+nm+'」 창고가 아직 등록되지 않았습니다'};
   return {name:nm,loc:w.loc.id};
@@ -2371,7 +2432,7 @@ function applyStockModeUI(){
   document.getElementById('stkFlowCtl').style.display=f?'inline-flex':'none';document.getElementById('flowXls').style.display=f?'':'none';
   document.getElementById('stkModeFlow').classList.toggle('btn-p',f);document.getElementById('stkModeNow').classList.toggle('btn-p',!f);
 }
-async function loadStock(){applyStockModeUI();if(STKMODE==='flow')return loadFlow();return loadStockNow();}
+async function loadStock(){document.getElementById('mvBtn').style.display=whOn()?'':'none';applyStockModeUI();if(STKMODE==='flow')return loadFlow();return loadStockNow();}
 function renderStockAny(){if(STKMODE==='flow')renderFlow();else renderStock();}
 function flowQuick(mo){
   const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+mo);const y=d.getFullYear(),m=d.getMonth()+1,last=new Date(y,m,0).getDate();const p2=v=>String(v).padStart(2,'0');
@@ -2423,8 +2484,8 @@ async function flowDetail(code){
   box.innerHTML=`<table class="dt" style="width:640px"><thead><tr><th style="width:86px">일자</th><th style="width:60px">구분</th><th style="width:170px">거래처</th><th style="width:128px">전표번호</th><th class="r" style="width:90px">수량</th><th class="r" style="width:96px">잔량</th></tr></thead><tbody>
     <tr><td>${esc(f)}</td><td colspan="4" class="note">기초 (시작일 전 누계)</td><td class="r" style="font-weight:700">${fmt(r.opening)}</td></tr>
     ${rows.map(x=>`<tr ${x.slip_id?`class="click" onclick="openSlip(${x.slip_id})"`:''} title="${esc([x.location_name,x.alloc_name?('배정 '+x.alloc_name):'',x.note].filter(Boolean).join(' · '))}">
-      <td>${esc(x.d)}</td><td style="color:${RSN_COLOR[x.reason]||'#7a4b9c'};font-weight:700">${esc(x.reason)}</td>
-      <td>${esc(x.partner_name||x.location_name||'')}</td><td>${esc(x.slip_no||'')}</td>
+      <td>${esc(x.d)}</td><td style="color:${RSN_COLOR[x.reason]||'#7a4b9c'};font-weight:700">${esc(x.reason==='위치이동'?'창고이동':x.reason)}</td>
+      <td>${esc(x.partner_name||(x.location_name?whLabel(x.location_name):''))}</td><td>${esc(x.slip_no||'')}</td>
       <td class="r">${num(x.qty)>0?'+':''}${fmt(x.qty)}</td><td class="r">${fmt(x.bal)}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">기간 중 입출고가 없습니다.</td></tr>'}
     <tr><td>${esc(t2)}</td><td colspan="4" class="note">기말</td><td class="r" style="font-weight:700">${fmt(bal)}</td></tr></tbody></table>
     <div class="note" style="margin-top:6px">전표번호가 있는 줄을 누르면 전표가 열립니다. 줄에 마우스를 올리면 보관위치·배정 고객이 보입니다.</div>`;
