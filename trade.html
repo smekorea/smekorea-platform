@@ -22,6 +22,7 @@
    ── v1.12: 개인 계정 권한 적용(smerp-auth.js), 전표 저장·삭제 시 수정자(updated_by)·이력(trade_slip_log) 기록 — 다른 부서 전표 수정은 이력으로 확인
    ── v1.11: 거래명세서 주소(공급자·공급받는자) 글자 축소, 신규 거래처 등록은 실무진도 가능(관리자설정 거래처 정보 화면)
    ── v1.10: 미확정 미리보기에도 직인 표시(「미리보기 · 미확정」 워터마크 강화로 구분)
+   ── V20261221-09: 입고리스트(모든 메이커 공통 양식·스마트전자 출고리스트 그대로) 업로드·미리보기, 매입 전표 창고 선택(기준정보 창고·발주 구분 기준), 스마트전자 매입단가는 창고별 단가
    ── V20261215-04: ④ 매입·매출 조회 탭 신설(기준정보 매입·매출 기간 검색과 같은 구조, SMERP 확정 전표 품목 줄 기준 · 전표번호·공급구분·거래구분·통화·부서·담당 칸 추가), 탭 번호 재정렬(⑤ 재고·수불 ⑥ 설정 ⑦ LG 마감), 배지 폐지(글자만)
    ── v2.1: 상단 부서 필터 기본값 「전체 부서」(법인은 로그인 법인 — 본사는 본사, 해외법인은 자기 법인 고정)
    ── v2.0: 거래명세서 페이지당 13행(줄 높이·글자·상단·절취선 축소), 직접입력 엑셀 양식 개편(순번·품목명·과세구분, 부서 제거, 제목줄 자동 인식 — 이카운트 구매·판매 엑셀 그대로 업로드/붙여넣기)
@@ -227,6 +228,10 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
     <button class="btn" onclick="openBulkPaste()">붙여넣기</button>
     <button class="btn" onclick="downloadNewList()">목록 다운로드</button>
   </div>
+  <div class="toolbar" id="rcvBar"><b style="color:var(--point)">입고리스트</b><span class="note">모든 메이커 공통. 스마트전자 출고리스트는 받은 엑셀 그대로 올리면 시트 이름으로 창고를 나눕니다.</span><span class="grow"></span>
+    <button class="btn" onclick="rcvTemplate()">입고리스트 양식 다운로드</button>
+    <button class="btn btn-p" onclick="document.getElementById('rcvFile').click()">입고리스트 업로드</button>
+    <input type="file" id="rcvFile" accept=".xlsx,.xls,.csv" style="display:none" onchange="rcvFromFile(this)"></div>
   <div class="box"><div class="box-h">작성중 전표 (직접 입력 · 경유)</div><div class="tbl-wrap" id="newTbl"></div></div>
 </div>
 
@@ -402,9 +407,16 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
 <!-- 여러 전표 붙여넣기 -->
 <div class="ov" id="bulkOv"><div class="md sm" style="width:760px">
   <div class="md-h">여러 전표 붙여넣기<span class="x" onclick="document.getElementById('bulkOv').classList.remove('on')">×</span></div>
-  <div class="md-b"><div class="note" style="margin-bottom:6px">제목줄을 포함해 복사해 붙여넣으세요 — 제목줄로 열을 찾습니다(이카운트 구매·판매 양식도 가능):<br><b>일자 · 순번 · 구분(매출/매입) · 거래처 · 품목코드 · 품목명 · 수량 · 단가 · 과세구분 · 공급구분 · 담당자 · 비고</b><br>단가가 비면 단가표 → 최근 단가, 과세구분이 비면 과세, 공급구분이 비면 직거래, 담당자가 비면 본인입니다. 순번은 같은 일자·거래처를 여러 전표로 나눌 때만 적습니다.</div>
+  <div class="md-b"><div class="note" style="margin-bottom:6px">제목줄을 포함해 복사해 붙여넣으세요 — 제목줄로 열을 찾습니다(이카운트 구매·판매 양식도 가능):<br><b>일자 · 순번 · 구분(매출/매입) · 거래처 · 품목코드 · 품목명 · 수량 · 단가 · 과세구분 · 공급구분 · 담당자 · 비고 · 거래구분 · 창고(매입)</b><br>단가가 비면 단가표 → 최근 단가, 과세구분이 비면 과세, 공급구분이 비면 직거래, 담당자가 비면 본인입니다. 순번은 같은 일자·거래처를 여러 전표로 나눌 때만 적습니다.</div>
     <textarea class="inp" id="bulkTxt" style="height:220px"></textarea></div>
   <div class="md-f"><span class="tb-spacer"></span><button class="btn" onclick="document.getElementById('bulkOv').classList.remove('on')">닫기</button><button class="btn btn-p" onclick="bulkFromPaste()">확인 후 저장</button></div>
+</div></div>
+
+<!-- 입고리스트 미리보기 (V20261221-09) -->
+<div class="ov" id="rcvOv"><div class="md" style="width:1280px">
+  <div class="md-h"><span>입고리스트 확인</span><span class="x" onclick="rcvClose()">×</span></div>
+  <div class="md-b" id="rcvBody"></div>
+  <div class="md-f" id="rcvFoot"></div>
 </div></div>
 
 <!-- 엑셀 업로드·붙여넣기 오류 -->
@@ -679,11 +691,11 @@ window.addEventListener('focus',async()=>{
 /* ── v1.9 / v2.0: 엑셀 — 양식·여러 전표 업로드/붙여넣기·목록 다운로드 ──
    v2.0: 이카운트 양식 참조 — 순번(전표 나누기)·품목명(참고)·과세구분 추가, 부서 칸 제거(담당자 기준 자동),
          제목줄로 열 자동 인식 → 이카운트 구매·판매 엑셀(일자·순번·거래처코드·…·거래유형·적요)도 그대로 업로드/붙여넣기 */
-const BULK_HEAD=['일자','순번','구분','거래처','품목코드','품목명','수량','단가','과세구분','공급구분','담당자','비고','거래구분'];
+const BULK_HEAD=['일자','순번','구분','거래처','품목코드','품목명','수량','단가','과세구분','공급구분','담당자','비고','거래구분','창고'];
 // 제목줄 이름 → 내부 키 (우리 양식 + 이카운트 양식 + 이전 v1.9 양식)
 const BULK_ALIAS={date:['일자'],seq:['순번'],tp:['구분'],pcode:['거래처코드'],pname:['거래처','거래처명'],item:['품목코드'],
   qty:['수량'],price:['단가'],vat:['과세구분'],ectype:['거래유형'],kind:['공급구분'],dept:['부서'],mgr:['담당자'],note:['비고','적요'],
-  inWh:['입고창고'],outWh:['출하창고'],tkind:['거래구분']};
+  inWh:['입고창고'],outWh:['출하창고'],tkind:['거래구분'],wh:['창고']};
 const BULK_OLD=['일자','구분','거래처','품목코드','수량','단가','공급구분','부서','담당자','비고'];  // 제목줄 없는 v1.9 붙여넣기 호환용
 function needXlsx(){if(window.XLSX)return true;alert('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');return false;}
 function xlsxSave(sheets,fname){
@@ -692,7 +704,7 @@ function xlsxSave(sheets,fname){
   XLSX.writeFile(wb,fname);
 }
 function downloadTemplate(){
-  xlsxSave([{name:'입력',aoa:[BULK_HEAD],cols:[12,6,8,24,16,28,10,12,10,10,10,24,14]},
+  xlsxSave([{name:'입력',aoa:[BULK_HEAD],cols:[12,6,8,24,16,28,10,12,10,10,10,24,14,10]},
     {name:'작성방법',cols:[12,64,16],aoa:[['항목','설명','예'],
       ['일자','YYYY-MM-DD 또는 YYYYMMDD (엑셀 날짜 형식도 가능)','2026-11-02'],
       ['순번','같은 일자·거래처를 여러 전표로 나눌 때만 1, 2, 3… (비우면 하나로 묶음)',''],
@@ -707,10 +719,11 @@ function downloadTemplate(){
       ['담당자','이름 (비우면 올린 사람). 부서는 담당자 기준 자동',''],
       ['비고','선적번호 등 메모 — 품목 줄과 전표 비고에 함께 저장','SME261106(VSL)'],
       ['거래구분','비우면 일반. 매입: 일반·샘플(무상)·샘플(유상)·반품 / 매출: 일반·샘플출고(무상)·샘플비·재작업비·임가공비·반품. 반품은 수량을 양수로 적어도 자동으로 마이너스 처리','일반'],
+      ['창고','매입만. 본사·국내·세영·테크노·태국·위드·제조팀. 스마트전자는 꼭 적고, 그 외 메이커는 비우면 본사','본사'],
       ['',''],
       ['공급가액·부가세','적지 않습니다 — 수량×단가, 과세구분으로 자동 계산',''],
       ['이카운트 양식','이카운트 구매입력·판매입력 엑셀을 그대로 올려도 제목줄로 열을 찾아 읽습니다 (입고창고 = 매입, 출하창고 = 매출). 첫 번째 시트만 읽습니다.',''],
-      ['전표 나누기','일자·순번·구분·거래처·과세구분·공급구분·담당자가 같은 행은 한 전표로 묶입니다.',''],
+      ['전표 나누기','일자·순번·구분·거래처·과세구분·공급구분·담당자·창고가 같은 행은 한 전표로 묶입니다.',''],
       ['오류','거래처·품목이 없거나 형식이 틀린 행이 하나라도 있으면 전체를 저장하지 않습니다.','']]}],
     '매입매출_직접입력_양식.xlsx');
 }
@@ -786,15 +799,16 @@ async function bulkProcess(raw,src){
     if(mgr&&!EMPS.some(e=>e.name===mgr))er('담당자를 찾을 수 없음 「'+mgr+'」');
     if(dept&&!depts.has(dept))er('부서를 찾을 수 없음 「'+dept+'」');
     const tk=String(g('tkind')).trim()||'일반';if((tp==='매출'||tp==='매입')&&!tkList(tp,'').some(k=>k.name===tk))er('거래구분을 찾을 수 없음 「'+tk+'」');
+    let loc=null;if(tp==='매입'&&whOn()&&it){const w=whCheck(String(g('wh')).trim()||(whResolve(g('inWh'))||''),it.brand);if(w.err)er(w.err);else loc=w.loc;}
     if(!mgr&&!dept)mgr=curUser;
     if(!dept)dept=mgr?empDept(mgr):(myDept()||'');
     if(!mgr)mgr=autoManager(dept);
-    rows.push({rn,date,seq:String(g('seq')).trim(),tp,p,it,q,pr:pr===''?null:pr,vt,kd,dept,mgr,note:String(g('note')).trim(),tk});
+    rows.push({rn,date,seq:String(g('seq')).trim(),tp,p,it,q,pr:pr===''?null:pr,vt,kd,dept,mgr,note:String(g('note')).trim(),tk,loc});
   });
   if(!rows.length&&!errs.length){alert('입력된 행이 없습니다.');return;}
   if(errs.length){showBulkErrors(errs,missP,src);return;}
   const groups={};
-  rows.forEach(r=>{const k=[r.date,r.seq,r.tp,r.p.id,r.vt,r.kd,r.dept,r.mgr].join('|');(groups[k]=groups[k]||[]).push(r);});
+  rows.forEach(r=>{const k=[r.date,r.seq,r.tp,r.p.id,r.vt,r.kd,r.dept,r.mgr,r.loc||''].join('|');(groups[k]=groups[k]||[]).push(r);});
   const gl=Object.values(groups);
   const tag=H.ecount?' (이카운트 양식으로 인식)':'';
   if(!confirm(`전표 ${gl.length}건 · 품목 ${rows.length}행을 작성중 전표로 저장합니다.${tag}`))return;
@@ -820,7 +834,7 @@ async function saveBulkGroup(g){
   const cur=SETTING.default_currency||'KRW';const k=cur==='KRW'?1:100;const vt=r0.vt||'과세';const vp=vatPct(vt);
   const need=[...new Set(g.filter(r=>r.pr==null).map(r=>r.it.item_code))];const price={};
   if(need.length&&!dl){
-    const rule=await ruleMap(isSale?p.id:null,need,r0.date);
+    const rule=await ruleMap(isSale?p.id:buyPid(r0.loc),need,r0.date);
     need.forEach(c=>{const x=rule[c];const v=x?num(isSale?x.sell_price:x.buy_price):0;if(v)price[c]=v;});
     const rest=need.filter(c=>!price[c]);
     if(rest.length){const h=await priceHistory(p.name,rest,isSale,r0.date);rest.forEach(c=>{if(h[c])price[c]=h[c].price;});}
@@ -833,11 +847,153 @@ async function saveBulkGroup(g){
   const sup=lines.reduce((a,b)=>a+b.supply_amt,0),vat=lines.reduce((a,b)=>a+b.vat_amt,0);
   const note=[...new Set(g.map(r=>r.note).filter(Boolean))].join(', ').slice(0,200)||null;
   const head={entity:curEntity,slip_type:r0.tp,slip_date:r0.date,partner_id:p.id,partner_name:p.name,dept:r0.dept||null,manager:r0.mgr||null,emp_no:empNo(r0.mgr),
-    location_id:isSale?partnerLocation(p.id):((LOCS[0]&&LOCS[0].id)||null),currency:cur,fx_rate:1,vat_type:vt,status:'작성중',source_type:'직접',
+    location_id:isSale?partnerLocation(p.id):(r0.loc||(LOCS[0]&&LOCS[0].id)||null),currency:cur,fx_rate:1,vat_type:vt,status:'작성중',source_type:'직접',
     supply_kind:r0.kd,supply_total:sup,vat_total:vat,total:sup+vat,note,created_by:curUser};
   const r=await post('trade_slip',head);const id=r[0].id;
   try{await post('trade_slip_line',lines.map(l=>Object.assign({slip_id:id},l)));}
   catch(e){try{await del('trade_slip','id=eq.'+id);}catch(x){}throw e;}
+}
+/* ══ 입고리스트 (V20261221-09) — 모든 메이커 공통 양식 + 스마트전자 출고리스트 그대로 ══
+   모든 시트를 읽음. 제목줄 이름으로 칸을 찾고, 시트 이름이 창고면 그 창고로. 미리보기에서 오류·중복 확인 후 등록 → 작성중 매입 전표 */
+const RCV_HEAD=['입고일자','매입처','창고','품번','품명','수량','단가','발주번호','과세구분','거래구분','비고'];
+const RCV_ALIAS={date:['입고일자','일자','판매일자','출고일자'],pt:['매입처','거래처','거래처명'],wh:['창고','입고창고'],smart:['SMARTPN','SMARTP/N'],item:['품번','품목코드','메이커품번'],
+  lg:['LGPN','LGP/N','LG품번'],qty:['수량','입고수량','출고수량'],price:['단가','매입단가'],po:['발주번호','주문서NO','주문서NO.'],vat:['과세구분'],tkind:['거래구분'],note:['비고']};
+let RCV=null;
+function rcvTemplate(){
+  xlsxSave([{name:'입고리스트',aoa:[RCV_HEAD],cols:[12,24,10,20,28,12,10,16,10,14,24]},
+    {name:'작성방법',cols:[12,70,18],aoa:[['항목','설명','예'],
+      ['입고일자','물건이 들어온 날. YYYY-MM-DD','2026-12-24'],
+      ['매입처','거래처명·코드·사업자번호 중 하나. 기준정보에 등록된 업체만','스마트전자(주)'],
+      ['창고','본사·국내·세영·테크노·태국·위드·제조팀. 스마트전자는 꼭 적고, 그 외 메이커는 비우면 본사','국내'],
+      ['품번','메이커품번·LG품번·품목코드 중 하나','RC-80TRJ10K0'],
+      ['품명','참고용 (비워도 됨)',''],
+      ['수량','실제로 들어온 수량','50000'],
+      ['단가','비우면 단가표, 없으면 최근 매입단가',''],
+      ['발주번호','있으면 적습니다',''],
+      ['과세구분','과세 / 영세 / 면세 (비우면 과세)',''],
+      ['거래구분','일반 / 샘플(무상) / 샘플(유상) / 반품 (비우면 일반). 반품 수량은 양수로',''],
+      ['비고','메모',''],
+      ['',''],
+      ['스마트전자','받은 출고리스트를 옮겨 적지 않고 그대로 올려도 됩니다. 시트 이름(국내·세영·테크노·태국·위드)이 창고가 됩니다','']]}],
+    '입고리스트_양식.xlsx');
+}
+function rcvFromFile(inp){
+  const f=inp.files&&inp.files[0];inp.value='';if(!f||!needXlsx())return;
+  const rd=new FileReader();
+  rd.onload=async e=>{try{const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+    await rcvRead(wb.SheetNames.map(n=>({name:n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''})})),f.name);}
+    catch(er){alert('엑셀을 읽지 못했습니다: '+er.message);}};
+  rd.readAsArrayBuffer(f);
+}
+function rcvHeader(rows){
+  for(let i=0;i<Math.min(rows.length,15);i++){
+    const h=(rows[i]||[]).map(x=>String(x==null?'':x).replace(/\s/g,'').toUpperCase());const M={};
+    Object.entries(RCV_ALIAS).forEach(([k,ns])=>{for(const n of ns){const j=h.indexOf(n);if(j>=0){M[k]=j;break;}}});
+    if((M.item!=null||M.smart!=null)&&M.qty!=null)return {M,start:i+1};
+  }
+  return null;
+}
+// 품번 찾기: 품목코드 → 메이커품번 → LG품번. 품목코드가 여러 개면 후보(cands)를 돌려줌
+function rcvFind(pn,lg,smartOnly){
+  const u=String(pn||'').trim().toUpperCase(),g=String(lg||'').trim().toUpperCase();
+  if(!smartOnly&&IBYCODE[String(pn||'').trim()])return {c:[IBYCODE[String(pn).trim()]]};
+  const pick=(k,v)=>v?ITEMS.filter(i=>(i[k]||'').toUpperCase().split(' / ').includes(v)&&(!smartOnly||mkOf(i.brand)==='S')):[];
+  let c=pick('maker_pn',u);
+  if(!c.length&&/^RCF/.test(u))c=pick('maker_pn',u.replace(/^RCF/,'RC-')); // 포산 생산품 = 대만 품번과 같은 품목
+  if(!c.length&&!smartOnly)c=pick('lg_pn',u);
+  if(!c.length&&g){c=pick('lg_pn',g);const ps=new Set(c.map(i=>i.maker_pn));if(ps.size>1)return {c:[],multi:[...ps]};}
+  return {c};
+}
+async function rcvRead(sheets,fname){
+  const rows=[];const skipped=[];
+  for(const sh of sheets){
+    if(/작성방법/.test(sh.name))continue;
+    if(!sh.rows.some(r=>(r||[]).some(x=>String(x==null?'':x).trim()!=='')))continue;
+    const H=rcvHeader(sh.rows);if(!H){skipped.push(sh.name);continue;}
+    const M=H.M,smart=M.smart!=null;let lastDate='';
+    const whSheet=whList().map(w=>w.name).find(n=>sh.name.replace(/\s/g,'').includes(n)||(WH_OLD[n]&&sh.name.includes(WH_OLD[n])))||'';
+    sh.rows.forEach((c,ix)=>{
+      if(ix<H.start)return;c=c||[];const g=k=>{if(M[k]==null)return '';const x=c[M[k]];return x==null?'':x;};
+      const pn=String(smart?g('smart'):g('item')).trim(),lg=String(g('lg')).trim();
+      if(!pn&&!lg)return; // 합계·빈 줄
+      if(/합계|소계|TOTAL/i.test(pn))return;
+      const er=[],info=[];
+      let date=cellDate(g('date'));if(date===''&&smart)date=lastDate;if(!date)er.push('일자 오류 「'+g('date')+'」');else lastDate=date;
+      const pv=String(g('pt')).trim()||(smart?'스마트전자(주)':'');const p=findPartnerAny(pv);
+      if(!pv)er.push('매입처 없음');else if(!p)er.push('등록되지 않은 매입처 「'+pv+'」');
+      const fd=rcvFind(pn,lg,smart);if(!fd.c.length)er.push(fd.multi?'LG품번에 메이커품번이 여러 개 ('+fd.multi.slice(0,3).join(', ')+')':'품번을 찾을 수 없음 「'+(pn||lg)+'」');
+      const q=cellNum(g('qty'));if(q===''||q===null||q===0)er.push('수량 오류 「'+g('qty')+'」');
+      const pr=cellNum(g('price'));if(pr===null)er.push('단가 오류 「'+g('price')+'」');
+      const vt=vatFromCell(g('vat'),null);if(!vt)er.push('과세구분 오류 「'+g('vat')+'」');
+      const tk=String(g('tkind')).trim()||'일반';if(!tkList('매입','').some(k=>k.name===tk)&&tk!=='일반')er.push('거래구분 오류 「'+tk+'」');
+      rows.push({sheet:sh.name,rn:ix+1,date,p,pv,pn:pn||lg,lg,cands:fd.c,it:fd.c.length===1?fd.c[0]:null,whv:String(g('wh')).trim()||(smart?whSheet:''),q,pr:pr===''?null:pr,vt,tk,
+        po:String(g('po')).trim(),memo:String(g('note')).trim(),er,info,on:true});
+    });
+  }
+  if(!rows.length){alert('읽을 줄이 없습니다.'+(skipped.length?'\n제목줄(품번·수량)을 찾지 못한 시트: '+skipped.join(', '):''));return;}
+  toast('입고리스트를 확인하고 있습니다.');
+  // 품목코드가 여러 개인 품번 → 최근 매입한 코드
+  const mc=[...new Set(rows.filter(r=>r.cands.length>1).flatMap(r=>r.cands.map(i=>i.item_code)))];const last={};
+  for(let i=0;i<mc.length;i+=80){const part=mc.slice(i,i+80);
+    (await getAll('purchase_data?select=item_code,trade_date&item_code='+inList(part)+'&order=id')).forEach(x=>{const d=String(x.trade_date||'');if(!last[x.item_code]||d>last[x.item_code])last[x.item_code]=d;});}
+  rows.filter(r=>r.cands.length>1).forEach(r=>{const s=r.cands.filter(i=>last[i.item_code]).sort((a,b)=>last[b.item_code].localeCompare(last[a.item_code]));
+    if(!s.length){r.er.push('품목코드 여러 개 ('+r.cands.slice(0,4).map(i=>i.item_code).join(', ')+') — 품목코드로 적어 주세요');return;}
+    r.it=s[0];r.info.push('품목코드 '+r.cands.length+'개 중 최근 매입 코드');});
+  rows.forEach(r=>{if(!r.it)return;const w=whCheck(r.whv,r.it.brand);if(w.err)r.er.push(w.err);else{r.loc=w.loc;r.wh=w.name;}});
+  // 단가표 비교
+  const gk={};rows.filter(r=>r.it&&r.date).forEach(r=>{const k=r.date+'|'+(mkOf(r.it.brand)==='S'?(buyPid(r.loc)||''):'');(gk[k]=gk[k]||[]).push(r);});
+  for(const k of Object.keys(gk)){const [d,pid]=k.split('|');const m=await ruleMap(pid?+pid:null,gk[k].map(r=>r.it.item_code),d);
+    gk[k].forEach(r=>{const x=m[r.it.item_code];const v=x?num(x.buy_price):0;r.std=v||null;
+      if(r.pr!=null&&v&&Math.abs(r.pr-v)>0.00005)r.info.push('단가표와 다름');});}
+  // 이미 등록된 매입과 비교 (일자·매입처·품목·수량이 같으면 중복). 같은 줄이 두 번 있으면 등록된 수만큼만 중복으로 봄
+  const ds=rows.map(r=>r.date).filter(Boolean).sort();const seen={};
+  if(ds.length)(await getAll('trade_slip_line?select=item_code,qty,trade_slip!inner(slip_date,partner_id,status,slip_type,entity)&trade_slip.entity=eq.'+curEntity+'&trade_slip.slip_type=eq.매입&trade_slip.status=neq.취소&trade_slip.slip_date=gte.'+ds[0]+'&trade_slip.slip_date=lte.'+ds[ds.length-1]))
+    .forEach(l=>{const k=[l.trade_slip.slip_date,l.trade_slip.partner_id,l.item_code,Math.abs(num(l.qty))].join('|');seen[k]=(seen[k]||0)+1;});
+  rows.forEach(r=>{if(!r.it||!r.p)return;const k=[r.date,r.p.id,r.it.item_code,Math.abs(num(r.q))].join('|');if(seen[k]>0){seen[k]--;r.dup=true;r.on=false;}});
+  RCV={rows,skipped,fname,f:''};rcvRender();document.getElementById('rcvOv').classList.add('on');
+}
+function rcvStat(r){return r.er.length?'오류':r.dup?'중복':r.info.length?'확인':'정상';}
+const RCV_COLS=[
+  {t:'등록',k:'on',w:44,cls:'c',f:r=>`<input type="checkbox" ${r.on&&!r.er.length?'checked':''} ${r.er.length?'disabled':''} onchange="rcvOn(${r.ix},this.checked)">`,sv:r=>r.on?1:0},
+  {t:'상태',k:'st',w:56,cls:'c',f:r=>{const s=rcvStat(r);return `<span style="${s==='오류'?'color:var(--red);font-weight:700':s==='정상'?'':'color:var(--warn);font-weight:700'}">${s}</span>`;},sv:r=>rcvStat(r)},
+  {t:'시트·줄',k:'rn',w:90,f:r=>esc(r.sheet+' '+r.rn),sv:r=>r.ix},
+  {t:'입고일자',k:'date',w:86},{t:'매입처',k:'pv',w:140,f:r=>esc(r.p?r.p.name:r.pv),sv:r=>r.p?r.p.name:r.pv},
+  {t:'창고',k:'wh',w:64,cls:'c',f:r=>esc(r.wh||r.whv)},
+  {t:'품번',k:'pn',w:150},{t:'품목코드',k:'ic',w:92,f:r=>esc(r.it?r.it.item_code:''),sv:r=>r.it?r.it.item_code:''},
+  {t:'수량',k:'q',w:84,cls:'r',f:r=>r.q==null||r.q===''?'':fmt(r.q)},
+  {t:'단가',k:'pr',w:74,cls:'r',f:r=>r.pr==null?'자동':fmt(r.pr,4)},{t:'단가표',k:'std',w:74,cls:'r',f:r=>r.std==null?'없음':fmt(r.std,4)},
+  {t:'발주번호',k:'po',w:110},{t:'내용',k:'msg',w:250,f:r=>`<span title="${esc(r.er.concat(r.info).join(' / '))}" style="${r.er.length?'color:var(--red)':''}">${esc(r.er.concat(r.dup?['이미 등록된 매입과 같음']:[],r.info).join(' / '))}</span>`,sv:r=>r.er.concat(r.info).join()}
+];
+function rcvOn(i,v){RCV.rows[i].on=v;rcvRender(true);}
+function rcvFilter(v){RCV.f=v;rcvRender();}
+function rcvPick(){return RCV.rows.filter(r=>r.on&&!r.er.length);}
+function rcvRender(keep){
+  const A=RCV.rows;A.forEach((r,i)=>r.ix=i);const n=s=>A.filter(r=>rcvStat(r)===s).length;const pk=rcvPick(),er=n('오류');
+  const old=document.querySelector('#rcvTbl');const st=keep&&old?old.scrollTop:0;
+  const amt=pk.reduce((a,r)=>a+num(r.q)*(r.pr!=null?r.pr:num(r.std)),0);
+  const by={};pk.forEach(r=>{const x=by[r.wh]||(by[r.wh]={n:0,q:0});x.n++;x.q+=num(r.q);});
+  let h=`<div class="toolbar">${['','오류','중복','확인','정상'].map(s=>`<button class="btn ${RCV.f===s?'btn-p':''}" onclick="rcvFilter('${s}')">${s||'전체'} ${fmt(s?n(s):A.length)}</button>`).join('')}<span class="grow"></span><span class="note">등록할 줄 <b>${fmt(pk.length)}</b> · 금액(단가표 포함) <b>${money(amt)}</b></span></div>`;
+  h+=`<div class="note" style="margin:4px 0 8px">${Object.keys(by).map(w=>`${esc(w)} ${fmt(by[w].n)}줄 ${fmt(by[w].q)}개`).join(' · ')}</div>`;
+  if(RCV.skipped.length)h+=`<div class="note" style="color:var(--red);margin-bottom:6px">제목줄을 찾지 못해 읽지 않은 시트: ${esc(RCV.skipped.join(', '))}</div>`;
+  if(er)h+=`<div class="wl red">오류 ${fmt(er)}줄이 있어 등록할 수 없습니다. 엑셀을 고쳐 다시 올려 주세요.</div>`;
+  let rows=A.filter(r=>!RCV.f||rcvStat(r)===RCV.f);rows=sortRows('tRcv',RCV_COLS,rows);
+  h+=`<div class="tbl-wrap" id="rcvTbl" style="max-height:52vh">${tableHtml('tRcv',RCV_COLS,rows)}</div>`;
+  document.getElementById('rcvBody').innerHTML=h;
+  document.getElementById('rcvFoot').innerHTML=`<span class="note">등록하면 작성중 매입 전표가 됩니다. 확정해야 재고에 들어갑니다.</span><span class="tb-spacer"></span><button class="btn" onclick="rcvClose()">닫기</button><button class="btn btn-p" id="rcvGo" ${er||!pk.length?'disabled style="opacity:.45;cursor:not-allowed"':''} onclick="rcvSave()">매입 전표 등록</button>`;
+  if(document.getElementById('rcvOv').classList.contains('on'))bindTable('tRcv',RCV_COLS,()=>rcvRender());
+  else setTimeout(()=>bindTable('tRcv',RCV_COLS,()=>rcvRender()),0);
+  if(st)document.getElementById('rcvTbl').scrollTop=st;
+}
+function rcvClose(){document.getElementById('rcvOv').classList.remove('on');RCV=null;}
+async function rcvSave(){
+  const pk=rcvPick();if(!pk.length)return;
+  const G={};pk.forEach(r=>{const k=[r.date,r.p.id,r.loc,r.vt].join('|');(G[k]=G[k]||[]).push({tp:'매입',date:r.date,p:r.p,it:r.it,q:r.q,pr:r.pr,vt:r.vt,kd:'직거래',dept:myDept()||'',mgr:curUser,loc:r.loc,tk:r.tk,
+    note:[r.po?'발주 '+r.po:'',r.memo].filter(Boolean).join(' · ')});});
+  const gl=Object.values(G);if(!confirm(`매입 전표 ${gl.length}건 · 품목 ${pk.length}줄을 등록합니다.`))return;
+  const b=document.getElementById('rcvGo');b.disabled=true;let ok=0;
+  try{for(const g of gl){await saveBulkGroup(g);g.done=true;ok++;}}
+  catch(e){alert(`${ok}건 등록 후 오류로 멈췄습니다: ${e.message}\n같은 파일을 다시 올리면 등록된 줄은 중복으로 빠집니다.`);rcvClose();loadNew();return;}
+  rcvClose();toast(`작성중 매입 전표 ${ok}건을 만들었습니다.`);loadNew();
 }
 let NEW_VIEW=[],LIST_VIEW=[];
 function downloadNewList(){
@@ -881,7 +1037,34 @@ async function downloadList(withLines){
   document.addEventListener('dblclick',e=>{const h=e.target.closest(HDR);if(!h||e.target.closest(SKIP))return;const box=h.closest(BOX);if(box){box.style.transform='';box.dataset.dx=0;box.dataset.dy=0;}});
 })();
 
-function locName(id){const l=LOCS.find(x=>x.id===id);return l?l.name:'';}
+function locName(id){const l=LOCS.find(x=>x.id===id);return l?whLabel(l.name):'';}
+/* ── (V20261221-09) 매입 창고 — 기준정보 「창고·발주 구분」(stock_zone_rule)의 창고 7곳 기준 ──
+   WH_OLD: 창고 이름이 바뀌기 전 재고 위치 이름(이름이 바뀌면 새 이름을 먼저 찾음) */
+let ZONES=[];
+const WH_ORD=['본사','국내','세영','테크노','태국','위드','제조팀'],WH_OLD={'본사':'스마트전자외','태국':'글로벌','위드':'위드코리아'};
+function whLabel(n){return Object.keys(WH_OLD).find(k=>WH_OLD[k]===n)||n;}
+function whOn(){return curEntity==='KOREA'&&ZONES.length>0;}
+function whList(){const td=today();const ns=[...new Set(ZONES.filter(z=>z.valid_from<=td&&(!z.valid_to||z.valid_to>=td)).map(z=>z.warehouse))];
+  const od=n=>{const i=WH_ORD.indexOf(n);return i<0?99:i;};
+  return ns.sort((a,b)=>od(a)-od(b)).map(n=>({name:n,loc:LOCS.find(l=>l.name===n)||LOCS.find(l=>l.name===WH_OLD[n])||null}));}
+function whResolve(v){const t0=String(v==null?'':v).replace(/\s|창고/g,'');if(!t0)return '';const L=whList();
+  const h=L.find(w=>w.name===t0||WH_OLD[w.name]===t0);return h?h.name:'';}
+// 메이커: 'S' 스마트전자 / 'O' 그 외 / '' 판단 불가(메이커 미등록·복수)
+function mkOf(b){const u=String(b||'').trim().toUpperCase();if(!u||(u.includes('SMART')&&u!=='SMART'))return '';return u==='SMART'?'S':'O';}
+function whCheck(v,brand){
+  const mk=mkOf(brand);let nm=v?whResolve(v):'';
+  if(v&&!nm)return {err:'창고를 찾을 수 없음 「'+v+'」'};
+  if(!nm){if(mk==='S')return {err:'스마트전자는 창고를 적어야 합니다'};nm='본사';}
+  if(mk==='S'&&nm==='본사')return {err:'스마트전자는 본사 창고에 넣을 수 없습니다'};
+  if(mk==='O'&&nm!=='본사'&&nm!=='제조팀')return {err:'스마트전자 외 메이커는 본사(또는 제조팀) 창고 「'+nm+'」'};
+  const w=whList().find(x=>x.name===nm);if(!w||!w.loc)return {err:'「'+nm+'」 창고가 아직 등록되지 않았습니다'};
+  return {name:nm,loc:w.loc.id};
+}
+// 스마트전자 매입단가 기준 거래처: 창고별(세영·테크노·태국·위드), 국내·본사는 기준단가
+function buyPid(locId){if(!locId||curEntity!=='KOREA')return null;const w=whList().find(x=>x.loc&&x.loc.id===locId);if(!w)return null;
+  const z=ZONES.find(x=>x.warehouse===w.name&&x.maker_scope==='SMART'&&x.valid_from<=today()&&(!x.valid_to||x.valid_to>=today()));return (z&&z.buy_partner_id)||null;}
+function whOptions(cur){const L=whList();let h=`<option value="">창고 선택</option>`+L.map(w=>`<option value="${w.loc?w.loc.id:''}" ${w.loc?'':'disabled'} ${w.loc&&w.loc.id===cur?'selected':''}>${esc(w.name)}${w.loc?'':' (등록 전)'}</option>`).join('');
+  if(cur&&!L.some(w=>w.loc&&w.loc.id===cur))h+=`<option value="${cur}" selected>${esc(locName(cur))}</option>`;return h;}
 function vatPct(type){return type==='과세'?num(SETTING.default_vat_pct):0;}
 function devPct(code){const r=RULES.find(x=>x.item_code===code);return r?num(r.dev_pct):num(SETTING.default_dev_pct||20);}
 function deptFilter(){return document.getElementById('deptSel').value;}
@@ -897,6 +1080,7 @@ async function loadMaster(){
     getAll('item_warn_rule?entity=eq.'+e+'&order=item_code')
   ]);
   try{TKINDS=await api('trade_kind?order=slip_type,sort_no,id');}catch(er){TKINDS=[];}
+  ZONES=[];if(e==='KOREA'){try{ZONES=await api('stock_zone_rule?select=warehouse,maker_scope,buy_partner_id,valid_from,valid_to&entity=eq.KOREA&order=sort_no');}catch(er){}}
   SETTING=(st&&st[0])||{entity:e,default_vat_pct:10,default_dev_pct:20,default_currency:'KRW'};
   LOCS=locs||[];const locIds=LOCS.map(l=>l.id);LOCMAP=maps.filter(m=>locIds.includes(m.location_id));
   PARTNERS=pts;PBYID={};PARTNERS.forEach(p=>PBYID[p.id]=p);
@@ -920,6 +1104,7 @@ let curTab='wait';
 function switchTab(k){
   curTab=k;
   ['wait','new','list','trs','stock','lg','set'].forEach(x=>{document.getElementById('tab-'+x).style.display=x===k?'':'none';document.getElementById('tabbtn-'+x).classList.toggle('active',x===k);});
+  if(k==='new')document.getElementById('rcvBar').style.display=whOn()?'':'none';
   if(k==='wait')loadWait();if(k==='new')loadNew();if(k==='list')loadList();if(k==='trs')initTrs();if(k==='stock')loadStock();if(k==='lg')loadLg();if(k==='set')renderSetting();
 }
 function renderAllTabs(){if(curTab==='wait')renderWait();else if(curTab==='new')renderNew();else if(curTab==='list')renderList();else if(curTab==='trs')renderTrs();}
@@ -1068,6 +1253,7 @@ const NEW_COLS=[
   {t:'구분',k:'slip_type',w:60,f:r=>typeBadge(r.slip_type)},
   {t:'출처',k:'source_type',w:60},
   {t:'거래처',k:'partner_name',w:200},
+  {t:'창고',k:'location_id',w:70,f:r=>r.slip_type==='매입'?esc(locName(r.location_id)):'',sv:r=>r.slip_type==='매입'?locName(r.location_id):''},
   {t:'부서',k:'dept',w:90},{t:'작성',k:'created_by',w:80},
   {t:'품목수',k:'n',w:60,cls:'r',f:r=>fmt(lineCount(r)),sv:r=>lineCount(r)},
   {t:'합계',k:'total',w:110,cls:'r',f:r=>money(r.total)}
@@ -1082,7 +1268,7 @@ function typeBadge(tp){return tp==='매출'?'<span class="badge b-sale">매출</
 function statusBadge(st){return st==='확정'?'<span class="badge b-done">확정</span>':st==='취소'?'<span class="badge b-cancel">취소</span>':'<span class="badge b-draft">작성중</span>';}
 function openNewSlip(tp){
   curSlip={id:null,entity:curEntity,slip_type:tp,slip_date:today(),partner_id:null,partner_name:'',dept:myDept()||null,manager:curUser,
-    emp_no:(EMPS.find(e=>e.name===curUser)||{}).emp_no||null,location_id:(LOCS[0]&&LOCS[0].id)||null,currency:SETTING.default_currency||'KRW',
+    emp_no:(EMPS.find(e=>e.name===curUser)||{}).emp_no||null,location_id:(tp==='매입'&&whOn())?null:((LOCS[0]&&LOCS[0].id)||null),currency:SETTING.default_currency||'KRW',
     fx_rate:1,vat_type:'과세',status:'작성중',source_type:'직접',supply_kind:'직거래',note:''};
   curLines=[];addLine();renderSlip();document.getElementById('slipOv').classList.add('on');
 }
@@ -1107,7 +1293,8 @@ function renderSlip(){
   const s=curSlip,ed=editable();
   document.getElementById('slipTitle').innerHTML=`${s.slip_type} 전표 ${s.slip_no?('· '+esc(s.slip_no)):''} &nbsp;· ${esc(s.status||'작성중')}${s.source_type!=='직접'?` · ${esc(s.source_type)}`:''}${s.updated_by?` <span style="font-size:11.5px;font-weight:400;opacity:.85">· 최종 수정 ${esc(s.updated_by)} ${esc(String(s.updated_at||'').slice(0,16).replace('T',' '))}</span>`:''}`;
   const dis=ed?'':'disabled';
-  const locOpt=LOCS.map(l=>`<option value="${l.id}" ${l.id===s.location_id?'selected':''}>${esc(l.name)}</option>`).join('');
+  const whBuy=s.slip_type==='매입'&&whOn();
+  const locOpt=whBuy?whOptions(s.location_id):LOCS.map(l=>`<option value="${l.id}" ${l.id===s.location_id?'selected':''}>${esc(whLabel(l.name))}</option>`).join('');
   const depts=[...new Set(EMPS.map(x=>x.dept).filter(Boolean))];
   const p=PBYID[s.partner_id]||{};
   const nolotWhy=nolotOf(s); // (V20261130) 미검수 출하 사유 표시
@@ -1119,7 +1306,7 @@ function renderSlip(){
     <div class="k">부서</div><div><select class="inp" id="fDept" ${dis}><option value=""></option>${depts.map(d=>`<option ${d===s.dept?'selected':''}>${esc(d)}</option>`).join('')}</select></div>
     <div class="k">담당자</div><div><select class="inp" id="fMgr" ${dis}>${mgrOptions(s.dept,s.manager)}</select></div>
     <div class="k">출하담당</div><div><select class="inp" id="fShipMgr" ${dis}>${mgrOptions('',s.ship_manager)}</select></div>
-    <div class="k">보관위치</div><div><select class="inp" id="fLoc" ${dis}>${locOpt}</select></div>
+    <div class="k">${whBuy?'입고 창고':'보관위치'}</div><div><select class="inp" id="fLoc" ${dis} ${whBuy&&ed&&!s.location_id?'style="border-color:#B42318"':''}>${locOpt}</select></div>
     <div class="k">통화</div><div><select class="inp" id="fCur" ${dis}>${['KRW','USD','CNY','THB','INR'].map(c=>`<option ${c===s.currency?'selected':''}>${c}</option>`).join('')}</select></div>
     <div class="k">환율</div><div><input class="inp" id="fFx" value="${esc(s.fx_rate==null?'':s.fx_rate)}" ${dis} title="${esc(fxHint(s))}" placeholder="환율 입력"></div>
     <div class="k">VAT</div><div><select class="inp" id="fVat" ${dis}>${['과세','영세','면세'].map(v=>`<option ${v===s.vat_type?'selected':''}>${v}${v==='과세'?' ('+num(SETTING.default_vat_pct)+'%)':''}</option>`).join('')}</select></div>
@@ -1178,6 +1365,7 @@ function renderSlip(){
       if(d&&d!==fd.value){fd.value=d;curSlip.dept=d;fm.innerHTML=mgrOptions(d,v);}});
     ['fVat','fCur'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{syncHead();curLines.forEach(recalcLine);renderSlip();}));
     document.getElementById('fDate').addEventListener('change',()=>{syncHead();const pp=PBYID[curSlip.partner_id];if(pp&&pp.currency&&pp.currency!=='KRW'){applyPartnerFx(pp,true);renderSlip();}});
+    if(whBuy)document.getElementById('fLoc').addEventListener('change',()=>{syncHead();const ix=curLines.map((l,i)=>i).filter(i=>curLines[i].item_code&&/^(단가표|최근단가)/.test(curLines[i]._hint||''));if(ix.length)fillLastPrices(ix).then(renderSlip);else renderSlip();});
     const fk=document.getElementById('fKind');
     if(fk&&!fk.disabled)fk.addEventListener('change',()=>{syncHead();curLines.forEach(l=>{l._kind=curSlip.supply_kind;recalcLine(l);});if(!isDelivery(curSlip))fillLastPrices();renderSlip();});
     document.querySelectorAll('#tLines select[data-f="_kind"]').forEach(sel=>sel.addEventListener('change',()=>{curLines[+sel.dataset.i]._kind=sel.value;syncHead();renderSlip();}));
@@ -1189,11 +1377,11 @@ function renderSlip(){
       const i=+inp.dataset.i,fd=inp.dataset.f;
       if(fd==='item_code'){
         attachSuggest(inp,itemList,o=>{const l=curLines[i];l.item_code=o.i.item_code;l.description=o.i.description||'';l.spec=o.i.spec||null;l.brand=o.i.brand||null;l.maker_pn=o.i.maker_pn||null;l.lg_pn=o.i.lg_pn||null;l._kind=kindOf(o.i.item_code);
-          syncHead();fillLastPrices([i]).then(renderSlip);});
+          syncHead();whAuto(l);fillLastPrices([i]).then(renderSlip);});
       }
       inp.addEventListener('change',()=>{const l=curLines[i];
         if(fd==='qty'||fd==='unit_price'){l[fd]=num(inp.value);recalcLine(l);syncHead();renderSlip();}
-        else{l[fd]=inp.value.trim();if(fd==='item_code'){const it=resolveItem(l.item_code);if(it){l.item_code=it.item_code;l.description=l.description||it.description||'';l.brand=it.brand||null;l.maker_pn=it.maker_pn||null;l.lg_pn=it.lg_pn||null;l._kind=kindOf(it.item_code);syncHead();fillLastPrices([i]).then(renderSlip);}}}});
+        else{l[fd]=inp.value.trim();if(fd==='item_code'){const it=resolveItem(l.item_code);if(it){l.item_code=it.item_code;l.description=l.description||it.description||'';l.brand=it.brand||null;l.maker_pn=it.maker_pn||null;l.lg_pn=it.lg_pn||null;l._kind=kindOf(it.item_code);syncHead();whAuto(l);fillLastPrices([i]).then(renderSlip);}}}});
     });
   }
 }
@@ -1208,6 +1396,8 @@ function warnText(w){
   if(w.warn_type==='타고객배정')return `${d.item_code||''} — ${(d.others||[]).map(o=>o.name+' '+fmt(o.qty)).join(', ')} 배정분 사용`;
   return JSON.stringify(d);
 }
+// 매입: 스마트전자 외 메이커를 넣으면 창고를 본사로 자동 선택 (스마트전자는 직접 고름)
+function whAuto(l){if(curSlip.slip_type!=='매입'||!whOn()||curSlip.location_id||mkOf(l.brand)!=='O')return;const w=whList().find(x=>x.name==='본사');if(w&&w.loc)curSlip.location_id=w.loc.id;}
 function delLine(i){syncHead();curLines.splice(i,1);curLines.forEach((l,k)=>l.line_no=k+1);renderSlip();}
 function fxHint(s){const p=PBYID[s.partner_id];if(!p||!p.currency||p.currency==='KRW')return '';const f=fxFor(p,s.slip_date);return `${p.currency} · ${f.rule||'전월평균'} · ${f.rate?fmt(f.rate,2)+' ('+f.src+')':f.src}`;}
 function syncHead(){
@@ -1226,7 +1416,7 @@ async function fillLastPrices(idx){
   const targets=(idx||curLines.map((_,i)=>i)).filter(i=>curLines[i].item_code&&(!num(curLines[i].unit_price)||idx));
   if(!targets.length)return;
   const codes=[...new Set(targets.map(i=>curLines[i].item_code))];
-  const rule=await ruleMap(isSale?curSlip.partner_id:null,codes,curSlip.slip_date);
+  const rule=await ruleMap(isSale?curSlip.partner_id:buyPid(curSlip.location_id),codes,curSlip.slip_date);
   const hist=await priceHistory(p.name,codes.filter(c=>!(rule[c]&&num(isSale?rule[c].sell_price:rule[c].buy_price))),isSale,curSlip.slip_date);
   targets.forEach(i=>{const l=curLines[i];const r=rule[l.item_code];const rp=r?num(isSale?r.sell_price:r.buy_price):0;const h=hist[l.item_code];
     if(rp){if(!num(l.unit_price)||idx)l.unit_price=rp;l._hint='단가표('+r.src+') '+fmt(rp,4);recalcLine(l);}
@@ -1286,6 +1476,11 @@ async function saveSlip(showMsg){
   const lines=all.filter(l=>(l._kind||s.supply_kind)===s.supply_kind);
   const moving=s.source_type==='LG마감'?[]:all.filter(l=>(l._kind||s.supply_kind)!==s.supply_kind);
   lines.forEach((l,i)=>{l.line_no=i+1;recalcLine(l);});
+  if(s.slip_type==='매입'&&whOn()){ // (V20261221-09) 창고 필수 + 메이커와 창고가 맞는지
+    if(!s.location_id){alert('입고 창고를 선택하세요.');return false;}
+    const wn=locName(s.location_id);const bad=whResolve(wn)?lines.filter(l=>l.item_code&&whCheck(wn,l.brand||(IBYCODE[l.item_code]||{}).brand).err):[];
+    if(bad.length){alert('창고가 맞지 않는 품목이 있습니다.\n'+bad.slice(0,8).map(l=>l.item_code+' — '+whCheck(wn,l.brand||(IBYCODE[l.item_code]||{}).brand).err).join('\n')+'\n\n창고를 바꾸거나 전표를 나눠 주세요.');return false;}
+  }
   const sup=lines.reduce((a,b)=>a+num(b.supply_amt),0),vat=lines.reduce((a,b)=>a+num(b.vat_amt),0);
   const head={entity:s.entity,slip_type:s.slip_type,slip_date:s.slip_date,partner_id:s.partner_id,partner_name:s.partner_name||null,dept:s.dept,
     manager:s.manager,emp_no:s.emp_no||null,location_id:s.location_id,currency:s.currency,fx_rate:s.fx_rate,vat_type:s.vat_type,note:s.note,ship_manager:s.ship_manager||null,
