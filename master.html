@@ -2268,13 +2268,18 @@ async function loadZone(){
 let _whLoc=[],_whEmp=[];
 async function loadWhm(){
   try{
-    const [l,e]=await Promise.all([sb.from('stock_location').select('id,name,manager_emp,division').eq('entity','KOREA').eq('is_active',true),
+    const [l,e]=await Promise.all([sb.from('stock_location').select('id,name,manager_emp,division,is_shared').eq('entity','KOREA').eq('is_active',true),
       _whEmp.length?{data:_whEmp}:sb.from('employees').select('emp_no,name,dept').eq('entity','KOREA').eq('active',true).order('emp_no')]);
     if(l.error) throw l.error; if(e.error) throw e.error; _whLoc=l.data||[]; _whEmp=e.data||[];
+    await zoneShared();
   }catch(er){ _whLoc=[]; }
 }
+// (V20261223-02) 공용 창고 — 담당자를 지정하지 않음. 쓸 수 있는 사람은 DB wh_shared_emps(스마트전자 창고 담당자 + 일괄 발주 담당)
+async function zoneShared(){ await Promise.all(_whLoc.filter(w=>w.is_shared).map(async w=>{ const r=await sb.rpc('wh_shared_emps',{p_loc:w.id}); w._sh=Array.isArray(r.data)?r.data:[]; })); }
+function whmShared(w){ return `<b style="color:var(--point);">공용</b><div class="no-i18n" style="font-size:11.5px;color:var(--muted);white-space:normal;">${(w._sh||[]).map(n=>itmEsc((_whEmp.find(x=>x.emp_no===n)||{}).name||('사번 '+n))).join(' · ')}</div>`; }
 function whmCell(name){
   const w=_whLoc.find(x=>x.name===name); if(!w) return '<span style="color:var(--muted);">-</span>';
+  if(w.is_shared) return `<div class="whm-sh" data-loc="${w.id}" title="스마트전자 창고 담당자와 일괄 발주 담당자가 바로 창고이동합니다. 담당자를 따로 지정하지 않습니다">${whmShared(w)}</div>`;
   const m=_whEmp.find(x=>x.emp_no===w.manager_emp);
   if(!_znEdit) return m?itmEsc(m.name):'<span style="color:var(--muted);">지정 안 함</span>';
   return `<select class="whm-sel" data-loc="${w.id}" style="width:100%;height:28px;" onchange="saveWhm(${w.id},this.value)"><option value="">(지정 안 함)</option>${_whEmp.map(x=>`<option value="${x.emp_no}" ${x.emp_no===w.manager_emp?'selected':''}>${itmEsc(x.name)} · ${itmEsc(x.dept||'')}</option>`).join('')}${w.manager_emp&&!m?`<option value="${w.manager_emp}" selected>퇴직·이동 직원</option>`:''}</select>`;
@@ -2282,7 +2287,8 @@ function whmCell(name){
 async function saveWhm(id,v){
   try{const r=await sb.from('stock_location').update({manager_emp:v?Number(v):null,updated_at:new Date().toISOString()}).eq('id',id);if(r.error)throw r.error;
     const w=_whLoc.find(x=>x.id===id);if(w)w.manager_emp=v?Number(v):null;
-    document.querySelectorAll('.whm-sel[data-loc="'+id+'"]').forEach(x=>{x.value=v;});}
+    document.querySelectorAll('.whm-sel[data-loc="'+id+'"]').forEach(x=>{x.value=v;});
+    await zoneShared();document.querySelectorAll('.whm-sh').forEach(x=>{const h=_whLoc.find(y=>y.id===+x.dataset.loc);if(h)x.innerHTML=whmShared(h);});}
   catch(e){alert('저장 실패: '+e.message);await loadWhm();renderZone();}
 }
 function sortZone(k){ if(_znSortK!==k){ _znSortK=k; _znSortAsc=true; } else if(_znSortAsc) _znSortAsc=false; else { _znSortK=''; _znSortAsc=true; } renderZone(); }

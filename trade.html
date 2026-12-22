@@ -1169,10 +1169,14 @@ let MV=null;
 const MYEMP=Number(localStorage.getItem('sme_emp_no'))||null;let IS_ADMIN=false;
 function locMgr(id){const l=LOCS.find(x=>x.id===id);return l?l.manager_emp:null;}
 function mgrName(emp){const e=EMPS.find(x=>x.emp_no===emp);return e?e.name:(emp?'사번 '+emp:'');}
-function canSend(id){const m=locMgr(id);return !m||m===MYEMP||IS_ADMIN;}
+// (V20261223-02) 공용 창고(상위11+VRC): 스마트전자 창고 담당자 + 일괄 발주 담당 + 관리자만 바로 이동, 그 외는 요청. 명단은 DB wh_shared_emps
+function locSh(id){const l=LOCS.find(x=>x.id===id);return l&&l.is_shared?l:null;}
+async function loadShared(){await Promise.all(LOCS.filter(l=>l.is_shared).map(async l=>{try{const r=await rpc('wh_shared_emps',{p_loc:l.id});l._sh=Array.isArray(r)?r:[];}catch(e){l._sh=[];}}));}
+function canSend(id){if(IS_ADMIN)return true;const h=locSh(id);if(h)return (h._sh||[]).includes(MYEMP);const m=locMgr(id);return !m||m===MYEMP;}
+function whoSend(id){const h=locSh(id);if(h)return '공용 담당자 '+((h._sh||[]).map(mgrName).join('·')||'-');return mgrName(locMgr(id));}
 let MVREQ=null;
 async function mvReqLoad(){try{MVREQ=await api('stock_move_req?entity=eq.'+curEntity+'&order=id.desc&limit=200');}catch(e){MVREQ=[];}mvBadge();}
-function mvMine(r){return r.status==='요청'&&locMgr(r.from_id)===MYEMP;}
+function mvMine(r){return r.status==='요청'&&(locSh(r.from_id)?(locSh(r.from_id)._sh||[]).includes(MYEMP)&&r.requested_emp!==MYEMP:locMgr(r.from_id)===MYEMP);}
 function mvBadge(){const b=document.getElementById('mvBtn');if(!b)return;const n=(MVREQ||[]).filter(mvMine).length;b.textContent=n?'창고이동 · 확정할 요청 '+n:'창고이동';b.classList.toggle('btn-warn',!!n);}
 function mvReqHtml(){const R=MVREQ;if(!R)return '<div class="loading">불러오는 중…</div>';
   const open=R.filter(r=>r.status==='요청'),done=R.filter(r=>r.status!=='요청').slice(0,30);
@@ -1180,7 +1184,7 @@ function mvReqHtml(){const R=MVREQ;if(!R)return '<div class="loading">불러오�
   const row=r=>{const mine=mvMine(r)||(r.status==='요청'&&IS_ADMIN&&locMgr(r.from_id)!==MYEMP),own=r.status==='요청'&&(r.requested_emp===MYEMP||IS_ADMIN);
     return `<tr style="${r.status==='요청'?'':'opacity:.6'}"><td class="c">${r.req_no||r.id}</td><td>${esc(new Date(r.requested_at).toLocaleString('ko-KR',{month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}))}</td>
       <td>${esc(locName(r.from_id))} → ${esc(locName(r.to_id))}</td><td>${esc(r.maker_pn||'')}</td><td>${esc(r.item_code)}</td><td class="r">${fmt(r.qty)}</td>
-      <td>${esc(r.requested_by||'')}</td><td>${esc(mgrName(locMgr(r.from_id))||'담당자 없음')}</td><td title="${esc([r.reason,r.source_type!=='직접'?r.source_type+(r.source_id?' #'+r.source_id:''):''].filter(Boolean).join(' · '))}">${esc([r.reason,r.source_type!=='직접'?r.source_type:''].filter(Boolean).join(' · '))}</td>
+      <td>${esc(r.requested_by||'')}</td><td>${esc(whoSend(r.from_id)||'담당자 없음')}</td><td title="${esc([r.reason,r.source_type!=='직접'?r.source_type+(r.source_id?' #'+r.source_id:''):''].filter(Boolean).join(' · '))}">${esc([r.reason,r.source_type!=='직접'?r.source_type:''].filter(Boolean).join(' · '))}</td>
       <td class="c" style="${r.status==='확정'?'color:#027A48':r.status==='요청'?'color:#B54708;font-weight:700':''}">${esc(r.status)}${r.decided_by&&r.status!=='요청'?' · '+esc(r.decided_by):''}${r.decide_note?`<div class="note">${esc(r.decide_note)}</div>`:''}</td>
       <td class="c">${mine?`<button class="btn btn-p" style="height:24px;padding:0 8px" onclick="mvDecide(${r.id},true)">확정</button> <button class="btn" style="height:24px;padding:0 8px" onclick="mvDecide(${r.id},false)">거절</button>`:''}${own&&!mine?`<button class="btn" style="height:24px;padding:0 8px" onclick="mvReqCancel(${r.id})">요청 취소</button>`:''}</td></tr>`;};
   return `<table class="dt" style="width:1180px"><thead><tr><th style="width:56px">요청</th><th style="width:100px">일시</th><th style="width:130px">이동</th><th style="width:140px">품번</th><th style="width:96px">품목코드</th><th style="width:80px">수량</th><th style="width:70px">요청자</th><th style="width:80px">확정할 사람</th><th style="width:170px">사유</th><th style="width:110px">상태</th><th style="width:148px"></th></tr></thead><tbody>${open.concat(done).map(row).join('')}</tbody></table>`;}
@@ -1207,7 +1211,7 @@ function mvRender(){
   const op=c=>whList().filter(w=>w.loc).map(w=>`<option value="${w.loc.id}" ${w.loc.id===c?'selected':''}>${esc(w.name)}</option>`).join('');
   const cs=canSend(MV.from),mg=locMgr(MV.from);
   let h=`<div style="font-weight:700;margin:0 0 6px">창고이동 요청 <span class="note">요청은 보내는 창고 담당자가 확정해야 재고가 옮겨집니다</span></div><div class="tbl-wrap" id="mvReq" style="max-height:22vh;margin-bottom:10px">${mvReqHtml()}</div>
-   <div class="frm"><div class="k">보내는 창고</div><div><select class="inp" id="mvA">${op(MV.from)}</select> <span class="note">담당: ${esc(mg?mgrName(mg):'지정 안 함(누구나 이동)')}</span></div><div class="k">받는 창고</div><div><select class="inp" id="mvB">${op(MV.to)}</select></div><div class="k">비고</div><div><input class="inp" id="mvN" value="${esc(MV.note)}" placeholder="사용 모델 등"></div></div>
+   <div class="frm"><div class="k">보내는 창고</div><div><select class="inp" id="mvA">${op(MV.from)}</select> <span class="note">${esc(locSh(MV.from)?whoSend(MV.from):'담당: '+(mg?mgrName(mg):'지정 안 함(누구나 이동)'))}</span></div><div class="k">받는 창고</div><div><select class="inp" id="mvB">${op(MV.to)}</select></div><div class="k">비고</div><div><input class="inp" id="mvN" value="${esc(MV.note)}" placeholder="사용 모델 등"></div></div>
    <div class="tbl-wrap" style="max-height:34vh"><table class="dt lines" style="width:930px"><thead><tr><th style="width:36px">#</th><th style="width:166px">품번</th><th style="width:90px">품목코드</th><th style="width:150px">품목명</th><th style="width:104px">보내는 창고 재고</th><th style="width:94px">이동 수량</th><th style="width:250px">확인</th><th style="width:40px"></th></tr></thead><tbody>`;
   MV.lines.forEach((l,i)=>{const it=l.it,av=it?mvAv(it.item_code):null;const er=it?(mvErr(it)||(av!=null&&num(l.qty)>av?'재고 부족':'')):'';
     h+=`<tr><td class="c">${i+1}</td><td><input class="inp" data-mi="${i}" value="${esc(it?(it.maker_pn||it.item_code):(l.tx||''))}" placeholder="품번·품명 2자 이상"></td><td>${esc(it?it.item_code:'')}</td><td title="${esc(it?it.description:'')}">${esc(it?it.description:'')}</td>
@@ -1216,7 +1220,7 @@ function mvRender(){
    <div style="font-weight:700;margin:10px 0 6px">최근 이동 <span class="note">최근 100건</span></div><div class="tbl-wrap" id="mvHist" style="max-height:26vh">${mvHistHtml()}</div>`;
   document.getElementById('mvBody').innerHTML=h;
   document.getElementById('mvGo').textContent=cs?'창고이동 확인':'이동 요청 보내기';
-  document.getElementById('mvFoot').textContent=cs?'확인을 누르면 바로 재고에 반영됩니다. 전체 재고와 매입·매출 금액은 바뀌지 않습니다.':'보내는 창고 담당자('+mgrName(mg)+')에게 요청합니다. 담당자가 확정해야 재고가 옮겨집니다.';
+  document.getElementById('mvFoot').textContent=cs?'확인을 누르면 바로 재고에 반영됩니다. 전체 재고와 매입·매출 금액은 바뀌지 않습니다.':'보내는 창고 담당자('+whoSend(MV.from)+')에게 요청합니다. 담당자가 확정해야 재고가 옮겨집니다.';
   document.getElementById('mvA').onchange=e=>{MV.from=+e.target.value;mvRender();};document.getElementById('mvB').onchange=e=>{MV.to=+e.target.value;mvRender();};
   document.getElementById('mvN').oninput=e=>{MV.note=e.target.value;};
   document.querySelectorAll('#mvBody input[data-mi]').forEach(x=>{const i=+x.dataset.mi;
@@ -1237,7 +1241,7 @@ async function mvSave(){
   for(const l of L){if(!l.it){alert('목록에서 품목을 골라 주세요: '+(l.tx||''));return;}if(!(num(l.qty)>0)){alert(l.it.item_code+' — 이동 수량을 입력하세요.');return;}const e=mvErr(l.it);if(e){alert(l.it.item_code+' — '+e);return;}}
   const lines=L.map(l=>({item_code:l.it.item_code,description:l.it.description||'',maker_pn:l.it.maker_pn||'',qty:num(l.qty)}));
   if(!canSend(MV.from)){
-    if(!confirm(`${locName(MV.from)} → ${locName(MV.to)}\n${L.length}품목 이동을 ${mgrName(locMgr(MV.from))}님에게 요청합니다.`))return;
+    if(!confirm(`${locName(MV.from)} → ${locName(MV.to)}\n${L.length}품목 이동을 ${whoSend(MV.from)}님에게 요청합니다.`))return;
     const b0=document.getElementById('mvGo');b0.disabled=true;
     try{await rpc('create_move_req',{p_entity:curEntity,p_from:MV.from,p_to:MV.to,p_lines:lines,p_reason:MV.note.trim(),p_source_type:MV.src||'직접',p_source_id:MV.sid||null,p_user:curUser});
       toast('이동 요청을 보냈습니다.');MV.lines=[{}];MV.note='';await mvReqLoad();mvRender();}
@@ -3068,6 +3072,7 @@ async function refreshItems(){
   document.getElementById('listMonth').value=today().slice(0,7);
   try{await loadMaster();}catch(e){alert('기준정보 불러오기 실패: '+e.message);return;}
   try{IS_ADMIN=(await rpc('smerp_is_admin',{}))===true;}catch(e){IS_ADMIN=false;}
+  await loadShared();
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(document.getElementById('pvOv').classList.contains('on'))closePreview();else if(document.getElementById('warnOv').classList.contains('on'))closeWarn();else if(document.getElementById('miniOv').classList.contains('on'))document.getElementById('miniOv').classList.remove('on');else if(document.getElementById('slipOv').classList.contains('on'))closeSlip();}});
   // (V20261222) 출하관리 「창고이동 요청」에서 넘어온 경우: ?mvreq=1&to=창고id&src=출하지시&sid=..&items=품목코드:수량,…
   const qp=new URLSearchParams(location.search);
