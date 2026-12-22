@@ -1233,6 +1233,7 @@ async function confirmFcBc() {
   if(!parsed){setR('fc_r1','ng','❌','형식 오류','TOP / BOT / 단면 으로 끝나야 합니다');return;}
   const lm=_lm.find(r=>r.barcode_val===bc);
   if(!lm){setR('fc_r1','ng','❌','미등록 모델','라인별 적용모델 마스터 확인 필요');return;}
+  if(lm.active==='N'){setR('fc_r1','ng','❌','미사용 모델','제조 관리자에서 사용여부가 N(미사용)인 모델입니다');playSound('ng');return;}
 
   _fc.barcode=bc;_fc.face=parsed.face;_fc.line=lm.line;_fc.program=lm.machine_program||'-';
   setR('fc_r1','ok','✅',bc,`${lm.line} · ${parsed.face} · ${lm.machine_program||'프로그램 미입력'}`);
@@ -1478,11 +1479,23 @@ function startFcTimer(){
     }
   },1000);
 }
+// 메이커품번이 등록되지 않은 부품: 자동 OK도 NG 기록도 하지 않고, LG품번 수동입력으로 확인하게 함 (2026-12-22)
+function noMakerNotice(){
+  clearFcTimer();
+  _fc.scans=[];_fc.matched=false;s4Update('fc_',[],'');
+  const f=_fc.feeders[_fc.curIdx]||{};
+  document.getElementById('fc_jstat').textContent='확인 필요';
+  document.getElementById('fc_manualPanel').classList.add('show');
+  playSound('ng');
+  alert('메이커품번이 등록되지 않은 부품입니다.\n\n피더 '+(f.st_no||'')+' / LG품번 '+(f.lg_pn||'')+'\n\n바코드로 자동 판정할 수 없습니다. 「수동 입력」에서 LG품번과 사유를 입력해 확인하세요.\n제조 관리자 > BOM에 메이커품번을 등록하면 자동 판정됩니다.');
+  document.getElementById('fc_manualLgpn').focus();
+}
 function autoJudgeFc(){
   const f=_fc.feeders[_fc.curIdx];if(!f)return;
-  const mkrPn=f.maker_pn1||'';
-  const matched=_fc.scans.find(s=>!mkrPn||s.includes(mkrPn));
-  if(matched||!mkrPn){
+  const mkrPn=f.maker_pn1||f.lg_pn||'';  // 메이커품번 미등록이면 LG품번으로 비교 — 아무 바코드나 OK 되지 않게 (2026-12-22)
+  const matched=_fc.scans.find(s=>mkrPn&&s.includes(mkrPn));
+  if(!matched&&!f.maker_pn1){noMakerNotice();return;}
+  if(matched){
     // OK → 자동 저장 + 다음 피더 이동
     _fc.matched=true;
     _fc.matchedPn=mkrPn||_fc.scans[0]||'';
@@ -1533,11 +1546,11 @@ function addFcScan() {
   _fc.scans.push(scan);
   document.getElementById('fc_rel').value='';
   const f=_fc.feeders[_fc.curIdx];
-  const mkrPn=f.maker_pn1||'';
+  const mkrPn=f.maker_pn1||f.lg_pn||'';
   s4Update('fc_',_fc.scans,mkrPn);
 
-  const matched=_fc.scans.find(s=>!mkrPn||s.includes(mkrPn));
-  if(matched||!mkrPn) {
+  const matched=_fc.scans.find(s=>mkrPn&&s.includes(mkrPn));
+  if(matched) {
     // 즉시 일치 → 타이머 시작
     startFcTimer();
   } else if(_fc.scans.length>=4) {
@@ -1933,6 +1946,16 @@ async function confirmNgReason(){
   }
 }
 
+// 메이커품번이 등록되지 않은 부품: LG품번 수동입력으로 확인 (2026-12-22)
+function rcNoMakerNotice(type){
+  const old=type==='old';
+  if(old){_rc.oldScans=[];s4Update('rc_o',[],'');}else{_rc.newScans=[];s4Update('rc_n',[],'');}
+  document.getElementById(old?'rc_manualOldPanel':'rc_manualNewPanel').classList.add('show');
+  playSound('ng');
+  alert('메이커품번이 등록되지 않은 부품입니다.\n\n피더 '+(_rc.stno||'')+' / LG품번 '+(_rc.lgPn||'')+'\n\n바코드로 자동 판정할 수 없습니다. 「수동 입력」에서 LG품번과 사유를 입력해 확인하세요.\n제조 관리자 > BOM에 메이커품번을 등록하면 자동 판정됩니다.');
+  document.getElementById(old?'rc_manualOldLgpn':'rc_manualNewLgpn').focus();
+}
+
 // ── RC: 기존 릴 자동판정 ──
 function autoJudgeOld(){
   const mkrPn=_rc.mkrPn1||'';
@@ -1944,7 +1967,8 @@ function autoJudgeOld(){
     (mkrPn && normS(s).includes(normS(mkrPn))) ||
     (lgPn && normS(s).includes(normS(lgPn)))
   );
-  if(matched||!mkrPn){
+  if(!matched&&!mkrPn){rcNoMakerNotice('old');return;}  // 메이커품번 미등록: 자동 OK 막음 (2026-12-22)
+  if(matched){
     // 일치
     _rc.oldOk=true;
     const lot=_rc.oldScans.map(s=>mkrPn?s.replace(mkrPn,'').trim()||s:s).join(' / ');
@@ -1988,7 +2012,8 @@ function autoJudgeNew(){
     (mkrPn && normS(s).includes(normS(mkrPn))) ||
     (lgPn && normS(s).includes(normS(lgPn)))
   );
-  if(matched||!mkrPn){
+  if(!matched&&!mkrPn){rcNoMakerNotice('new');return;}  // 메이커품번 미등록: 자동 OK 막음 (2026-12-22)
+  if(matched){
     _rc.newOk=true;
     _rc.newPn=mkrPn||extractPn(_rc.newScans.find(s=>normS(s).includes(normS(mkrPn||lgPn)))||_rc.newScans[0]||'');
     _rc.newLot=_rc.newScans.map(s=>mkrPn?s.replace(mkrPn,'').trim()||s:s).join(' / ');
@@ -2085,7 +2110,7 @@ function addOldScan(){
   if(_rc.oldScans.length>=4){showToast('⚠️ 최대 4개까지');return;}
   _rc.oldScans.push(scan);
   document.getElementById('rc_old').value='';
-  s4Update('rc_o',_rc.oldScans,_rc.mkrPn1);
+  s4Update('rc_o',_rc.oldScans,_rc.mkrPn1||_rc.lgPn);
   const normS=s=>(s||'').replace(/[\s\-_]/g,'').toUpperCase();
   const matched=_rc.oldScans.find(s=>
     (!_rc.mkrPn1&&!_rc.lgPn)||
@@ -2109,7 +2134,7 @@ function addNewScan(){
   if(_rc.newScans.length>=4){showToast('⚠️ 최대 4개까지');return;}
   _rc.newScans.push(scan);
   document.getElementById('rc_new').value='';
-  s4Update('rc_n',_rc.newScans,_rc.mkrPn1);
+  s4Update('rc_n',_rc.newScans,_rc.mkrPn1||_rc.lgPn);
   const normS=s=>(s||'').replace(/[\s\-_]/g,'').toUpperCase();
   const matched=_rc.newScans.find(s=>
     (!_rc.mkrPn1&&!_rc.lgPn)||
