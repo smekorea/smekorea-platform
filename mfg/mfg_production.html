@@ -5,1543 +5,797 @@
 <script src="../smerp-session.js?v=2"></script>
 <script src="../smerp-auth.js?v=3" data-screen="mfg_production"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>SMERP MFG — 생산관리</title>
+<title>SMERP 생산관리</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.3.0/exceljs.min.js"></script>
 <link rel="stylesheet" href="../smerp-ui.css?v=20261213">
+<script src="../smerp-pager.js?v=1"></script>
+<script src="mfg-prod-calc.js?v=1"></script>
+<!-- 생산관리 (2026-12-22 전면 개편, 상무님 승인)
+     탭: 생산계획(LG → EMS → SME) / 일일 생산실적 / CAPA 대비 실적 / CAPA 기준
+     공정: SMT TOP / SMT BOT / 조립(라인 1개, 코팅 포함 — 이후 세분화)
+     자료: mfg_prod_plan · mfg_prod_job · mfg_prod_result · mfg_prod_capa · mfg_prod_set. 계산은 mfg-prod-calc.js
+     개편 전 화면(고객사 계획·작업지시)은 git 7fd5e00 의 mfg/mfg_production.html, 옛 표는 DB에 그대로 있음
+     아직 하지 않는 것: 자재 차감, 제품 재고, 출하·마감 연결 -->
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700;800;900&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap');
-:root{
-  --bg:#eef2f7;--surf:#fff;--border:#dde3ec;
-  --pri:#1e3a8a;--pri-l:#eff6ff;--pri-m:#2563eb;
-  --ok:#059669;--ok-l:#ecfdf5;--ok-d:#047857;
-  --ng:#dc2626;--ng-l:#fef2f2;--ng-d:#b91c1c;
-  --warn:#d97706;--warn-l:#fffbeb;
-  --text:#1e293b;--text-s:#64748b;--text-x:#94a3b8;
-  --mono:'Noto Sans KR',sans-serif;--r:10px;--sh:0 2px 8px rgba(0,0,0,.08);
-}
-*{box-sizing:border-box;margin:0;padding:0;}
-body{font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--text);min-height:100vh;font-size:14px;}
-
-/* 로그인 */
-#lo{position:fixed;inset:0;background:linear-gradient(135deg,#1e3a8a,#2563eb);display:none;align-items:center;justify-content:center;z-index:9999;}
-.lbox{background:#fff;border-radius:20px;padding:40px 36px;width:340px;box-shadow:0 10px 40px rgba(0,0,0,.2);text-align:center;}
-.llogo{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:4px;color:var(--pri);margin-bottom:8px;}
-.ltit{font-size:22px;font-weight:800;color:var(--pri);margin-bottom:4px;}
-.lsub{font-size:12px;color:var(--text-s);margin-bottom:28px;}
-.lbox input{width:100%;padding:14px;border:2px solid var(--border);border-radius:12px;font-size:24px;text-align:center;letter-spacing:10px;font-family:var(--mono);outline:none;margin-bottom:14px;transition:border-color .2s;}
-.lbox input:focus{border-color:var(--pri-m);}
-.lbtn{width:100%;padding:14px;background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;border:none;border-radius:12px;font-size:16px;font-weight:700;cursor:pointer;font-family:inherit;}
-.lerr{color:var(--ng);font-size:12px;margin-top:8px;min-height:18px;}
-
-/* 헤더 */
-.hdr{background:linear-gradient(135deg,#1e3a8a,#1e40af);color:#fff;height:52px;padding:0 16px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;box-shadow:0 2px 8px rgba(0,0,0,.2);}
-.hdr-l{display:flex;align-items:center;gap:10px;}
-.hbadge{font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:2px;background:rgba(255,255,255,.15);padding:3px 9px;border-radius:5px;border:1px solid rgba(255,255,255,.2);}
-.htit{font-size:15px;font-weight:800;}
-.hsub{font-size:10px;opacity:.65;margin-top:1px;}
-.hbtn{font-size:11px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);color:#fff;padding:5px 11px;border-radius:7px;cursor:pointer;font-family:inherit;}
-
-/* 탭 카드형 */
-.tabs{display:flex;background:#f0f4fa;border-bottom:3px solid #1e3a8a;padding:8px 12px 0;gap:4px;position:sticky;top:52px;z-index:90;overflow-x:auto;}
-.tab{width:160px;flex-shrink:0;padding:10px 12px 11px;text-align:center;font-size:12px;font-weight:700;cursor:pointer;
-  color:#64748b;background:#fff;border-radius:8px 8px 0 0;border:1.5px solid #dde3ec;border-bottom:none;
-  display:flex;flex-direction:column;align-items:center;gap:2px;transition:all .15s;}
-.tab .ti{font-size:16px;}
-.tab.on{color:#fff;background:#1e3a8a;border-color:#1e3a8a;box-shadow:0 -4px 12px rgba(30,58,138,.25);position:relative;top:1px;}
-.tab:hover:not(.on){background:#f1f5f9;color:#334155;}
-
-/* 패널 */
-.pnl{display:none;padding:12px;}
-.pnl.on{display:block;}
-.pnl.sc{height:calc(100vh - 112px);overflow-y:auto;}
-
-/* 공통 카드 */
-.card{background:var(--surf);border-radius:var(--r);box-shadow:var(--sh);padding:14px;margin-bottom:12px;}
-.card-hdr{font-size:13px;font-weight:800;color:var(--pri);margin-bottom:12px;padding-bottom:10px;border-bottom:2px solid var(--border);display:flex;align-items:center;justify-content:space-between;}
-
-/* 폼 요소 */
-.frow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px;}
-.fl{font-size:11px;font-weight:700;color:var(--text-s);white-space:nowrap;}
-select,input[type=text],input[type=date],input[type=number],textarea{
-  padding:8px 10px;border:1.5px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;outline:none;background:#fff;color:var(--text);transition:border-color .2s;}
-select:focus,input:focus,textarea:focus{border-color:var(--pri-m);}
-.sinp{width:100%;}
-
-/* 버튼 */
-.btn{padding:8px 14px;border:none;border-radius:8px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;transition:all .15s;white-space:nowrap;}
-.btn:active{transform:scale(.97);}
-.btn-pri{background:linear-gradient(135deg,#1e3a8a,#2563eb);color:#fff;}
-.btn-ok{background:linear-gradient(135deg,#059669,#10b981);color:#fff;}
-.btn-warn{background:linear-gradient(135deg,#d97706,#f59e0b);color:#fff;}
-.btn-ng{background:linear-gradient(135deg,#dc2626,#ef4444);color:#fff;}
-.btn-gray{background:#f1f5f9;color:#475569;border:1.5px solid var(--border);}
-.btn-sm{padding:5px 10px;font-size:11px;}
-.btn-lg{padding:12px 20px;font-size:14px;}
-
-/* 테이블 */
-.tw{overflow-x:auto;border-radius:9px;border:1.5px solid var(--border);}
-table{width:100%;border-collapse:collapse;font-size:12px;}
-thead th{background:var(--pri-l);color:var(--pri);padding:9px 11px;font-size:11px;font-weight:800;white-space:nowrap;text-align:left;position:sticky;top:0;}
-tbody td{padding:8px 11px;border-bottom:1px solid #f1f5f9;vertical-align:middle;}
-tbody tr:last-child td{border-bottom:none;}
-tbody tr:hover td{background:#f8fafc;}
-
-/* KPI 카드 */
-.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:12px;}
-.kpi{background:var(--surf);border-radius:10px;padding:12px 16px;box-shadow:var(--sh);border-left:3px solid var(--pri);}
-.kpi-l{font-size:11px;font-weight:700;color:var(--text-s);margin-bottom:4px;}
-.kpi-v{font-family:var(--mono);font-size:20px;font-weight:900;color:var(--pri);}
-.kpi-u{font-size:11px;font-weight:600;color:var(--text-s);}
-
-/* 배지 */
-.badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:6px;font-size:11px;font-weight:700;font-family:var(--mono);}
-.b-wait{background:#f1f5f9;color:#475569;}
-.b-run{background:#fffbeb;color:#92400e;border:1px solid #fde68a;}
-.b-fc{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;}
-.b-ok{background:var(--ok-l);color:var(--ok-d);}
-.b-ng{background:var(--ng-l);color:var(--ng-d);}
-.b-roll{background:#f5f3ff;color:#5b21b6;}
-.b-drop{background:#fff1f2;color:#9f1239;}
-
-/* 작업 목록 아이템 */
-.wo-item{background:var(--surf);border-radius:10px;border:2px solid var(--border);padding:12px 16px;margin-bottom:8px;transition:all .2s;}
-.wo-item.run{border-color:var(--warn);background:var(--warn-l);}
-.wo-item.fc{border-color:var(--pri-m);background:var(--pri-l);}
-.wo-item.done{border-color:#d1fae5;background:#f0fdf4;opacity:.75;}
-.wo-item.roll{border-color:#ddd6fe;background:#f5f3ff;}
-.wo-item.drop{border-color:#fecdd3;background:#fff1f2;opacity:.65;}
-.wo-top{display:flex;align-items:center;gap:10px;margin-bottom:6px;}
-.wo-model{font-family:var(--mono);font-size:14px;font-weight:800;color:var(--pri);}
-.wo-info{display:flex;gap:16px;font-size:12px;color:var(--text-s);}
-.wo-btn-row{display:flex;gap:6px;margin-top:8px;}
-
-/* 생산실행 분할 레이아웃 */
-.exec-grid{display:grid;grid-template-columns:1fr 380px;gap:12px;height:calc(100vh - 130px);}
-.exec-left{overflow-y:auto;}
-.exec-right{overflow-y:auto;}
-
-/* 현재 WO 상세 카드 */
-.cur-wo{background:linear-gradient(135deg,#1e3a8a,#1e40af);border-radius:12px;padding:18px;color:#fff;margin-bottom:10px;}
-.cur-wo-no{font-family:var(--mono);font-size:11px;font-weight:700;opacity:.7;margin-bottom:6px;}
-.cur-wo-model{font-family:var(--mono);font-size:16px;font-weight:900;margin-bottom:4px;}
-.cur-wo-info{display:flex;gap:14px;font-size:12px;opacity:.85;margin-bottom:12px;}
-.cur-wo-timer{font-family:var(--mono);font-size:28px;font-weight:900;text-align:center;margin:10px 0;letter-spacing:2px;}
-.cur-wo-qty{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}
-.cur-wo-kpi{background:rgba(255,255,255,.12);border-radius:8px;padding:10px 12px;text-align:center;}
-.cur-wo-kpi-l{font-size:10px;font-weight:700;opacity:.7;margin-bottom:4px;}
-.cur-wo-kpi-v{font-family:var(--mono);font-size:16px;font-weight:900;}
-
-/* 팝업 오버레이 */
-.overlay{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:500;}
-.overlay.show{display:flex;}
-.popup{background:#fff;border-radius:16px;padding:28px;width:480px;max-width:94vw;max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.25);}
-.popup-tit{font-size:18px;font-weight:800;color:var(--pri);margin-bottom:18px;padding-bottom:12px;border-bottom:2px solid var(--border);}
-.popup-row{margin-bottom:14px;}
-.popup-lbl{font-size:12px;font-weight:700;color:var(--text-s);margin-bottom:5px;}
-.popup-btns{display:flex;gap:10px;margin-top:20px;}
-
-/* 토스트 */
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#1e293b;color:#fff;padding:11px 22px;border-radius:10px;font-size:13px;font-weight:700;z-index:9000;opacity:0;transition:opacity .25s;pointer-events:none;}
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
+:root{--point:#1B3A6B;--point-dk:#142C52;--point-bg:#EDF1F7;--brand:#C8001E;--muted:#565C64;--text:#1E2225;--accent:#1a56db;
+  --border:#C7CCD4;--line-lt:#DFE3E8;--bg-sub:#EEF0F3;--ok:#2E6B4F;--warn:#8A6116;--red:#B42318;}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html,body{font-family:'Noto Sans KR',sans-serif;background:var(--bg-sub);color:var(--text);font-size:13px;}
+button,input,select{font-family:'Noto Sans KR',sans-serif;}
+.topbar{position:sticky;top:0;z-index:200;background:#fff;border-bottom:2px solid var(--point);display:flex;align-items:center;min-height:52px;padding:6px 20px;gap:10px;flex-wrap:wrap;}
+.brand-tag{display:inline-flex;align-items:center;height:30px;padding:0 9px;background:var(--brand);color:#fff;font-size:14px;font-weight:700;border-radius:2px;}
+.brand-id{display:flex;flex-direction:column;line-height:1.25;}.brand-id b{font-size:13px;}.brand-id span{font-size:11px;color:var(--muted);}
+.brand-name{font-size:14px;font-weight:500;padding-left:10px;border-left:1px solid var(--border);}
+.grow{flex:1;}
+.nav-group{display:flex;align-items:center;gap:6px;}
+.nav-btn{display:inline-flex;align-items:center;height:30px;padding:0 14px;border-radius:2px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;background:#fff;border:1.5px solid var(--border);color:var(--text);}
+.nav-btn:hover{border-color:var(--point);color:var(--point);}
+.nav-new{border-color:var(--ok);color:var(--ok);}.nav-new:hover{background:var(--ok);border-color:var(--ok);color:#fff;}
+.nav-home{background:var(--point);border-color:var(--point);color:#fff;}.nav-home:hover{background:var(--point-dk);color:#fff;}
+.tab-bar{display:flex;border-bottom:1px solid var(--border);background:#fff;padding:0 20px;overflow-x:auto;}
+.tab-btn{padding:11px 17px;font-size:14px;font-weight:500;cursor:pointer;border:none;background:none;color:var(--text);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap;}
+.tab-btn:hover:not(.active):not(:disabled){background:var(--bg-sub);color:var(--point);}
+.tab-btn.active{color:var(--point);font-weight:700;border-bottom-color:var(--point);background:var(--point-bg);}
+.tab-btn:disabled{color:#6B717A;cursor:default;}
+.pnl{display:none;padding:14px 20px 10px;}.pnl.on{display:block;}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;}
+.btn,.chip{height:30px;padding:0 12px;border-radius:2px;border:1px solid var(--border);background:#fff;font-size:12px;font-weight:700;cursor:pointer;color:var(--text);white-space:nowrap;}
+.btn:hover,.chip:hover{border-color:var(--point);color:var(--point);}
+.btn:disabled{opacity:.45;cursor:not-allowed;}
+.btn-p{background:var(--point);border-color:var(--point);color:#fff;}.btn-p:hover:not(:disabled){background:var(--point-dk);color:#fff;}
+.btn-r{color:var(--red);}.btn-r:hover{border-color:var(--red);color:var(--red);}
+.chip.red{color:var(--red);}.chip.on{background:var(--point);border-color:var(--point);color:#fff;}
+.sm{height:24px;padding:0 9px;font-weight:500;}
+.inp{height:30px;border:1px solid var(--border);border-radius:2px;padding:0 9px;font-size:12px;background:#fff;color:#111827;}
+.cntline{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:6px;font-size:12px;min-height:26px;}
+.box{background:#fff;border:1px solid var(--border);}
+.tbl-scroll{overflow:auto;max-height:calc(100vh - 260px);}
+table.dt{border-collapse:separate;border-spacing:0;table-layout:fixed;}
+table.dt th{position:sticky;top:0;z-index:3;background:#F3F5F8;color:var(--point);font-weight:700;font-size:12px;padding:8px 6px;border-bottom:1px solid var(--border);border-right:1px solid #E1E6EE;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none;}
+table.dt th.sortable{cursor:pointer;}table.dt th.sortable:hover{background:#E8EEF9;}
+.sort-icon{margin-left:3px;font-size:10px;color:var(--accent);}
+.col-resizer{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize;}
+table.dt td{height:31px;padding:0 8px;border-bottom:1px solid #EEF1F6;border-right:1px solid #E8EDF5;color:#111827;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+table.dt th:last-child,table.dt td:last-child{border-right:none;}
+table.dt tbody tr:hover td{background:#F7F9FC;}
+table.dt tr.off td{background:#F7F8FA;}table.dt tr.stop td{color:#6B717A;}
+.c{text-align:center;}.r{text-align:right;}.b{font-weight:700;}
+table.dt td.navy{color:var(--point);font-weight:700;}table.dt td.red{color:var(--red);font-weight:700;}table.dt td.amb{color:var(--warn);font-weight:700;}
+.empty{padding:36px;text-align:center;color:var(--muted);}
+.ac{position:relative;}.ac-list{position:absolute;left:0;top:32px;z-index:50;min-width:230px;max-height:260px;overflow:auto;background:#fff;border:1px solid var(--point);display:none;}
+.ac-list button{display:block;width:100%;padding:8px 11px;border:none;border-bottom:1px solid #EEF1F6;background:#fff;font-size:12.5px;text-align:left;cursor:pointer;color:#111827;}
+.ac-list button:hover{background:var(--point-bg);}
+.tag{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 4px 0 9px;border:1px solid var(--point);border-radius:2px;color:var(--point);font-size:12px;font-weight:700;background:#fff;}
+.tag button{border:none;background:none;font-size:14px;cursor:pointer;color:var(--muted);width:20px;height:22px;}
+.colsel{display:none;flex-wrap:wrap;gap:6px 14px;padding:9px 12px;margin-bottom:8px;background:#fff;border:1px solid var(--border);font-size:12px;}
+.colsel.on{display:flex;}.colsel label{display:inline-flex;align-items:center;gap:5px;cursor:pointer;}
+.ov{display:none;position:fixed;inset:0;z-index:1000;background:rgba(20,30,50,.45);overflow:auto;padding:36px 14px;}
+.ov.on{display:block;}
+.md{margin:0 auto;background:#fff;border:1px solid var(--point);width:500px;max-width:100%;}
+.md-h{display:flex;align-items:center;padding:12px 18px;border-bottom:2px solid var(--point);}.md-h h2{flex:1;font-size:15px;color:var(--point);}
+.md-b{padding:18px;}.md-f{display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px;border-top:1px solid var(--border);}
+.fgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}.fgrid .w{grid-column:1/-1;}
+.fg{display:flex;flex-direction:column;gap:5px;}.fg label{font-size:12.5px;font-weight:700;}
+.fg .inp{height:34px;font-size:13px;width:100%;}.fg .inp:disabled{background:#F3F5F8;}
+.hint{font-size:12px;line-height:1.6;}.hint.ok{color:var(--ok);}.hint.no{color:var(--red);}
+.sumrow{display:flex;flex-wrap:wrap;gap:8px 28px;padding:11px 14px;border:1px solid var(--line-lt);font-size:14px;margin:12px 0;}
+.warnbox{margin:0 0 12px;padding:10px 14px 10px 30px;border:1px solid #E3B3AE;font-size:12.5px;line-height:1.8;color:var(--red);}
+.infobox{margin-top:12px;padding:10px 14px 10px 30px;background:var(--point-bg);font-size:12.5px;line-height:1.9;}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:rgba(20,30,50,.94);color:#fff;padding:10px 20px;border-radius:2px;font-size:13px;font-weight:500;z-index:10001;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90vw;}
 .toast.show{opacity:1;}
+input[type=file]{display:none;}
 
-/* 필터 바 */
-.fbar{background:var(--surf);border-radius:10px;padding:10px 14px;margin-bottom:10px;box-shadow:var(--sh);display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
-
-/* 탭2 계획 행 */
-.plan-add-row{display:grid;grid-template-columns:90px 100px 90px 90px 80px 80px 1fr;gap:6px;align-items:center;padding:8px;background:#f8fafc;border-radius:8px;margin-bottom:6px;border:1.5px solid var(--border);}
-
-/* 집계 테이블 */
-.agg-section{margin-bottom:20px;}
-.agg-title{font-size:13px;font-weight:800;color:var(--pri);margin-bottom:8px;}
+.btn-p:disabled,.btn-p:disabled:hover{color:#fff;border-color:var(--point);}
+table.dt th{white-space:pre-line;line-height:1.3;}
+table.dt th.lg{background:#ECEFF3;}table.dt th.em{background:#FBF1DF;}table.dt th.sm2{background:#E3ECF9;}
+table.dt tr.pk{cursor:pointer;}table.dt tr.sel td{background:var(--point-bg);}table.dt td.grn{color:var(--ok);font-weight:700;}
+table.dt td .inp{width:100%;height:26px;text-align:center;background:#FFF9DB;padding:0 4px;}
+.stage{display:flex;flex-wrap:wrap;gap:4px;padding:4px;background:#fff;border:1px solid var(--border);margin-bottom:10px;}
+.stage div{flex:1 1 240px;padding:9px 14px;font-size:12.5px;}.stage b{display:block;font-size:14px;}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:9px 14px;background:#fff;border:1px solid var(--border);margin-bottom:10px;font-size:13px;}
+.bar label{display:inline-flex;align-items:center;gap:6px;font-weight:700;font-size:12.5px;}
+.note{padding:10px 14px;background:#FFF7E2;border:1px solid #E6CF95;font-size:12.5px;line-height:1.7;margin-bottom:10px;color:#4A3708;}
+.sec-h{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 14px;border-bottom:1px solid var(--border);}.sec-h h2{font-size:14px;color:var(--point);}
+.two{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start;margin-top:12px;}.two>.box{flex:1 1 440px;min-width:0;}
+.foot{padding:9px 14px;font-size:12.5px;line-height:1.7;border-top:1px solid var(--line-lt);}
+.sumg{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));background:#fff;border:1px solid var(--border);margin-bottom:10px;}
+.sumg>div{padding:12px 16px;border-right:1px solid #E1E6EE;display:flex;flex-direction:column;gap:7px;}.sumg>div:last-child{border-right:none;}
+.sumg h2{font-size:15px;color:var(--point);display:inline;}.big{font-size:26px;font-weight:700;line-height:1;}
+.gauge{display:grid;grid-template-columns:100px 1fr 52px;gap:6px 8px;align-items:center;font-size:12.5px;}.gauge i{display:block;height:9px;background:#E8ECF2;}.gauge i u{display:block;height:9px;background:var(--point);}.gauge i u.l{background:#7C9CCB;}.gauge b{text-align:right;}
+.rsf{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:9px 8px;padding:12px 14px;}.rsf label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700;min-width:0;}.rsf .inp{width:100%;height:33px;font-size:13px;}
+.calc{margin:0 14px 12px;padding:9px 12px;background:var(--point-bg);font-size:12.5px;line-height:1.7;}
+.trend{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;padding:10px 16px;border-bottom:1px solid #E1E6EE;}.trend .t{flex:0 0 150px;}
+.bars{flex:1 1 600px;min-width:0;display:flex;align-items:flex-end;gap:5px;height:118px;overflow-x:auto;}.bars div{flex:1 0 30px;max-width:80px;height:118px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:2px;font-size:11px;}.bars u{display:block;width:100%;background:var(--point);}.bars u.lo{background:#D9822B;}
+.dl{display:grid;grid-template-columns:90px 1fr 70px;gap:11px 10px;align-items:center;padding:14px 16px;font-size:13px;}.dl i{display:block;height:11px;background:#E8ECF2;}.dl u{display:block;height:11px;background:var(--point);}.dl b{text-align:right;}
+.tbl-scroll.low{max-height:340px;}
 </style>
 <link rel="stylesheet" href="../smerp-mobile.css?v=1">
 <script src="../smerp-mobile.js?v=1" defer></script>
-<style id="m-page">
-/* 휴대폰 화면(폭 768px 이하) 전용 보정 — PC 화면에는 적용되지 않음 */
+<style>
 @media screen and (max-width:768px){
-.lbox{width:min(340px,calc(100vw - 24px))!important;padding:28px 20px!important;}
-.hdr{height:auto!important;min-height:50px;padding:6px 10px!important;gap:6px 8px;flex-wrap:wrap;}
-.hdr .hbadge,.hdr .hsub{display:none!important;}
-.hdr .htit{font-size:15px!important;white-space:nowrap;}
-.hdr .hdr-l{min-width:0;}
-.hdr .hdr-r{gap:6px!important;margin-left:auto;flex-wrap:wrap;justify-content:flex-end;}
-.hdr .hbtn,.hdr .hdr-logout{font-size:13px!important;padding:0 10px!important;white-space:nowrap;}
-.hdr .hdr-badge,.hdr .hdr-sub{display:none!important;}
-.hdr .hdr-left{margin-right:auto;min-width:0;}
-.hdr .hdr-title{white-space:nowrap;}
-.tab-group{flex:0 0 auto;}
-.exec-grid{grid-template-columns:1fr!important;height:auto!important;}
-.exec-left,.exec-right{overflow:visible!important;}
-.tabs{position:static!important;overflow-x:auto;padding:6px 8px 0!important;-webkit-overflow-scrolling:touch;scrollbar-width:none;}
-.tabs::-webkit-scrollbar{display:none;}
-.tab{width:auto!important;flex:0 0 auto!important;flex-direction:row!important;gap:6px!important;padding:9px 12px!important;white-space:nowrap;}
-.tab .ti{font-size:16px!important;}
-.pnl{height:auto!important;min-height:0!important;overflow:visible!important;padding:10px!important;}
-.split{grid-template-columns:1fr!important;overflow:visible!important;}
-table{min-width:0!important;}
-.pnl select,.pnl input,.pnl textarea{min-width:0!important;max-width:100%;}
-[style*="height:calc(100vh"]{height:auto!important;}
-[style*="max-height:calc(100vh"]{max-height:none!important;}
-[style*="grid-template-columns:320px"],[style*="grid-template-columns:1fr 2fr"],[style*="grid-template-columns:1fr 1fr 1fr 1fr"]{grid-template-columns:1fr!important;}
-[style*="min-width:500px"],[style*="width:560px"],[style*="width:520px"],[style*="width:380px"]{min-width:0!important;width:auto!important;max-width:100%!important;}
+.topbar{padding:6px 10px;}.brand-id{display:none;}.tab-bar{padding:0 6px;}.pnl{padding:10px;}
+.toolbar .inp{flex:1 1 140px;min-width:0;}.fgrid{grid-template-columns:1fr;}.tbl-scroll{max-height:none;}
 }
 </style>
 <script src="../smerp-fullscreen.js?v=1" defer></script>
 </head>
 <body>
+<div class="topbar">
+  <span class="brand-tag">SME</span>
+  <span class="brand-id"><b>SMEKOREA</b><span>mfg_production</span></span>
+  <span class="brand-name">생산관리</span>
+  <span class="grow"></span>
+  <div class="nav-group">
+    <button class="nav-btn nav-new" data-perm="v" onclick="openNewWindow()" title="SMERP 메인을 새 탭으로 엽니다 (현재 화면 유지)">⧉ 새창열기</button>
+    <button class="nav-btn" data-perm="v" onclick="if(history.length>1)history.back();else location.href='../index.html'">← 뒤로</button>
+    <button class="nav-btn nav-home" data-perm="v" onclick="location.href='../index.html'">⌂ 홈</button>
+  </div>
+</div>
+<div class="tab-bar">
+  <button class="tab-btn active" id="tab_pl" onclick="showTab('pl')">① 생산계획</button>
+  <button class="tab-btn" id="tab_rs" onclick="showTab('rs')">② 일일 생산실적</button>
+  <button class="tab-btn" id="tab_cp" onclick="showTab('cp')">③ CAPA 대비 실적</button>
+  <button class="tab-btn" id="tab_cb" onclick="showTab('cb')">④ CAPA 기준</button>
+</div>
+<div id="loadErr" class="note" style="display:none;margin:12px 20px 0"></div>
 
-<!-- 로그인 -->
-<div id="lo">
-  <div class="lbox">
-    <div class="llogo">SMERP · MFG</div>
-    <div class="ltit">생산관리</div>
-    <div class="lsub">Production Management System</div>
-    <select id="lo_name" style="width:100%;padding:12px;border:2px solid var(--border);border-radius:12px;font-size:15px;font-weight:700;font-family:inherit;outline:none;margin-bottom:14px;color:var(--pri);">
-      <option value="">이름 선택</option>
-    </select>
-    <input type="password" id="lo_pw" placeholder="비밀번호" onkeydown="if(event.key==='Enter')doLogin()">
-    <button class="lbtn" onclick="doLogin()">로그인</button>
-    <div class="lerr" id="lo_err"></div>
+<div class="pnl on" id="pnl_pl">
+  <div class="stage"><div style="background:#ECEFF3"><b>① LG 생산계획</b>모델별 LG 생산일·수량 — 모든 날짜의 기준</div><div style="background:#FBF1DF"><b>② EMS 업체계획</b>EMS 생산일·수량 — LG와 차이 확인</div><div style="background:#E3ECF9"><b>③ SME 계획</b><span id="pl_rule"></span></div></div>
+  <div class="bar">
+    <label>계획 시작일 <input type="date" class="inp" id="o_start" onchange="setOpt('start',this.value)"></label>
+    <label>조립 인원 <select class="inp" id="o_men" onchange="setOpt('men',+this.value)"></select></label>
+    <label>근무 <select class="inp" id="o_ot" onchange="setOpt('ot',+this.value)"></select></label>
+    <label>SMT 시작 <select class="inp" id="o_smt" onchange="setOpt('smt',+this.value)"></select></label>
+    <button class="btn" data-perm="u" onclick="openSet()">기준값</button><span class="grow"></span>
+    <button class="btn btn-p" data-perm="u" id="pl_ok" onclick="confirmPlan()">SME 계획 확정</button>
+  </div>
+  <div class="bar" id="pl_sum" role="status"></div>
+  <div class="note" id="pl_warn" style="display:none"></div>
+  <div class="toolbar">
+    <span id="pl_view" style="display:contents"></span>
+    <input class="inp" id="pl_q" style="width:170px" placeholder="모델 · EMS · 비고 검색" oninput="PV.q=this.value;T.pl.page=1;T.jb.page=1;drawPlan()">
+    <span id="pl_chips" style="display:contents"></span><span class="grow"></span>
+    <button class="btn btn-p" data-perm="c" onclick="openPlan()">＋ 직접 추가</button>
+    <button class="btn" data-perm="v" onclick="template('plan')">엑셀 양식 받기</button>
+    <button class="btn" data-perm="c" onclick="$('pl_file').click()">엑셀 올리기</button>
+    <button class="btn" data-perm="v" onclick="exportT(PV.v===1?'pl':'jb')">엑셀 내려받기</button>
+    <input type="file" id="pl_file" accept=".xlsx,.xls" onchange="upload('plan',this)">
+  </div>
+  <div id="pl_v1"><div class="cntline" id="pl_cnt"><span id="pl_cntText"></span></div>
+    <div class="box"><div class="tbl-scroll" id="pl_wrap" style="max-height:480px"><table class="dt" id="pl_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div id="pl_pg"></div></div></div>
+  <div id="pl_v2" style="display:none"><div class="cntline" id="jb_cnt"><span id="jb_cntText"></span></div>
+    <div class="box"><div class="tbl-scroll" id="jb_wrap" style="max-height:480px"><table class="dt" id="jb_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div id="jb_pg"></div></div></div>
+  <div class="two">
+    <div class="box"><div class="sec-h"><h2>날짜별로 넘치는 공정 확인</h2></div><div class="tbl-scroll low" id="ld_wrap"><table class="dt" id="ld_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div></div>
+    <div class="box"><div class="sec-h"><h2>이 계획에 필요한 자재</h2><span class="grow"></span><span id="pt_chips" style="display:contents"></span><button class="btn sm" data-perm="v" onclick="exportT('pt')">엑셀 내려받기</button></div><div class="tbl-scroll low" id="pt_wrap"><table class="dt" id="pt_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div>
+      <div class="foot">재고는 자재실 릴 재고만 셉니다(라인에 나간 수량은 사용분이 빠지지 않아 제외). PCB·마이컴·조립 부품은 아직 재고 자료가 없습니다.<span id="pt_nobom"></span></div></div>
   </div>
 </div>
 
-<!-- 헤더 -->
-<div class="hdr">
-  <div class="hdr-l">
-    <span class="hbadge">SMERP · MFG</span>
-    <div>
-      <div class="htit">생산관리</div>
-      <div class="hsub">고객사계획 · 일일계획 · 생산실행 · 실적집계</div>
-    </div>
+<div class="pnl" id="pnl_rs">
+  <div class="toolbar">
+    <button class="btn" data-perm="v" onclick="rsDay(-1)" aria-label="전날">◀</button><input type="date" class="inp" id="rs_date" onchange="RV.d=this.value||today();rsNew(true);drawRes()" aria-label="작업일"><button class="btn" data-perm="v" onclick="rsDay(1)" aria-label="다음 날">▶</button><button class="btn" data-perm="v" onclick="RV.d=today();rsNew(true);drawRes()">오늘</button>
+    <span id="rs_chips" style="display:contents"></span>
+    <input class="inp" id="rs_q" style="width:150px" placeholder="모델 · 비고 검색" oninput="RV.q=this.value;drawRes()"><span class="grow"></span>
+    <button class="btn" data-perm="v" onclick="template('result')">엑셀 양식 받기</button>
+    <button class="btn" data-perm="c" onclick="$('rs_file').click()">엑셀 올리기</button>
+    <button class="btn" data-perm="v" onclick="exportT('rs')">엑셀 내려받기</button>
+    <input type="file" id="rs_file" accept=".xlsx,.xls" onchange="upload('result',this)">
   </div>
-  <div style="display:flex;align-items:center;gap:8px;">
-    <span id="hdr_user" style="font-size:12px;font-weight:600;background:rgba(255,255,255,.15);padding:4px 10px;border-radius:7px;color:#fff;"></span>
-    <button class="hbtn" onclick="if(history.length>1){history.back();}else{location.href='../index.html';}">← 뒤로</button>
-    <button class="hbtn" onclick="location.href='../index.html'">⌂ 홈</button>
-    <button class="hbtn" onclick="doLogout()">로그아웃</button>
-  </div>
-</div>
-
-<!-- 탭 -->
-<div class="tabs">
-  <div class="tab on" onclick="chTab('cp')" id="tab_cp"><span class="ti">📋</span>고객사 계획</div>
-  <div class="tab" onclick="chTab('dp')" id="tab_dp"><span class="ti">📅</span>일일 계획</div>
-  <div class="tab" onclick="chTab('ex')" id="tab_ex"><span class="ti">🏭</span>생산 실행</div>
-  <div class="tab" onclick="chTab('rp')" id="tab_rp"><span class="ti">📊</span>일일 실적</div>
-  <div class="tab" onclick="chTab('ag')" id="tab_ag"><span class="ti">📈</span>주/월 집계</div>
-</div>
-
-<!-- ══════════════════════
-     탭1: 고객사 생산계획
-══════════════════════ -->
-<div class="pnl sc on" id="pnl_cp">
-  <div class="fbar">
-    <input type="date" id="cp_from" style="width:130px;">
-    <span style="font-size:12px;color:var(--text-s);">~</span>
-    <input type="date" id="cp_to" style="width:130px;">
-    <select id="cp_cust" style="width:120px;">
-      <option value="">전체 고객사</option>
-      <option>LG전자</option><option>상신전자</option>
-    </select>
-    <select id="cp_stat" style="width:100px;">
-      <option value="">전체 상태</option>
-      <option value="대기">대기</option>
-      <option value="진행중">진행중</option>
-      <option value="완료">완료</option>
-      <option value="DROP">DROP</option>
-    </select>
-    <button class="btn btn-pri btn-sm" onclick="loadCp()">🔍 조회</button>
-    <button class="btn btn-ok btn-sm" onclick="openCpAdd()">＋ 등록</button>
-  </div>
-
-  <div class="kpi-row" id="cp_kpi">
-    <div class="kpi"><div class="kpi-l">전체 계획</div><div><span class="kpi-v" id="cp_k1">-</span><span class="kpi-u"> 건</span></div></div>
-    <div class="kpi" style="border-color:var(--warn);"><div class="kpi-l">진행중</div><div><span class="kpi-v" id="cp_k2" style="color:var(--warn)">-</span><span class="kpi-u"> 건</span></div></div>
-    <div class="kpi" style="border-color:var(--ok);"><div class="kpi-l">완료</div><div><span class="kpi-v" id="cp_k3" style="color:var(--ok)">-</span><span class="kpi-u"> 건</span></div></div>
-    <div class="kpi" style="border-color:var(--ng);"><div class="kpi-l">잔여수량 합계</div><div><span class="kpi-v" id="cp_k4" style="color:var(--ng)">-</span><span class="kpi-u"> 대</span></div></div>
-  </div>
-
-  <div class="tw">
-    <table>
-      <thead><tr>
-        <th>납기일</th><th>고객사</th><th>모델코드</th><th style="text-align:right">계획(대)</th>
-        <th>상태</th><th>비고</th><th>등록자</th><th>등록일</th><th>관리</th>
-      </tr></thead>
-      <tbody id="cp_body"><tr><td colspan="9" style="text-align:center;padding:24px;color:#bbb">조회하세요</td></tr></tbody>
-    </table>
-  </div>
-</div>
-
-<!-- ══════════════════════
-     탭2: 일일 생산계획
-══════════════════════ -->
-<div class="pnl sc" id="pnl_dp">
-  <div class="fbar">
-    <span class="fl">작업일</span>
-    <input type="date" id="dp_date" style="width:140px;">
-    <button class="btn btn-pri btn-sm" onclick="loadDp()">🔍 조회</button>
-    <button class="btn btn-ok btn-sm" onclick="openDpAdd()">＋ 계획 추가</button>
-    <button class="btn btn-gray btn-sm" onclick="openDpFromCp()">📋 고객계획에서 가져오기</button>
-  </div>
-
-  <!-- 일일 계획 목록 -->
-  <div id="dp_list">
-    <div class="card"><div style="text-align:center;padding:24px;color:#bbb;font-size:13px;">날짜를 선택하고 조회하세요</div></div>
-  </div>
-</div>
-
-<!-- ══════════════════════
-     탭3: 생산 실행
-══════════════════════ -->
-<div class="pnl" id="pnl_ex" style="height:calc(100vh - 112px);overflow:hidden;padding:12px;">
-  <div class="fbar" style="margin-bottom:8px;">
-    <span class="fl">작업일</span>
-    <input type="date" id="ex_date" style="width:140px;">
-    <span class="fl">라인</span>
-    <select id="ex_line" style="width:110px;" onchange="loadEx()">
-      <option value="">선택</option>
-      <option>1라인</option><option>2라인</option><option>3라인</option><option>조립라인</option>
-    </select>
-    <button class="btn btn-pri btn-sm" onclick="loadEx()">🔍 조회</button>
-    <span id="ex_date_label" style="font-size:12px;color:var(--text-s);margin-left:4px;"></span>
-  </div>
-
-  <div class="exec-grid">
-    <!-- 좌: 작업 목록 -->
-    <div class="exec-left">
-      <div class="card-hdr" style="margin-bottom:8px;">
-        📋 작업 목록
-        <span id="ex_progress" style="font-size:12px;color:var(--text-s);font-weight:600;"></span>
+  <div class="sumg" id="rs_sum"></div>
+  <div class="bar" id="rs_wip"></div>
+  <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start">
+    <div class="box" style="flex:999 1 700px;min-width:0"><div class="tbl-scroll" id="rs_wrap" style="max-height:520px"><table class="dt" id="rs_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div class="foot" id="rs_foot"></div></div>
+    <div class="box" style="flex:1 1 340px"><div class="sec-h"><h2 id="rf_t">실적 등록</h2><span class="grow"></span><button class="btn sm" data-perm="c" onclick="rsNew();drawRes()">＋ 새로 입력</button></div>
+      <div class="rsf">
+        <label style="grid-column:span 3">공정<select class="inp" id="rf_process" onchange="rfProc()"><option>SMT TOP</option><option>SMT BOT</option><option>조립</option></select></label>
+        <label style="grid-column:span 3">라인<select class="inp" id="rf_line"><option>1라인</option><option>2라인</option><option>3라인</option><option>조립라인</option></select></label>
+        <label style="grid-column:span 6">모델<input class="inp" id="rf_model" list="models" placeholder="예: EBR850649_85" onchange="rfModel()" autocomplete="off"></label>
+        <label style="grid-column:span 6">연결할 생산계획<select class="inp" id="rf_plan" onchange="RF.auto=false"></select></label>
+        <label style="grid-column:span 2">계획<input class="inp" id="rf_plan_qty" type="number" min="0" step="1"></label>
+        <label style="grid-column:span 2">양품<input class="inp" id="rf_good_qty" type="number" min="0" step="1" oninput="rfCalc()"></label>
+        <label style="grid-column:span 2">불량<input class="inp" id="rf_bad_qty" type="number" min="0" step="1"></label>
+        <label style="grid-column:span 3">시작<input class="inp" id="rf_start_time" type="time" oninput="rfCalc()"></label>
+        <label style="grid-column:span 3">종료<input class="inp" id="rf_end_time" type="time" oninput="rfCalc()"></label>
+        <label style="grid-column:span 2">휴식(분)<input class="inp" id="rf_rest_min" type="number" min="0" step="1" oninput="rfCalc()"></label>
+        <label style="grid-column:span 2">비가동(분)<input class="inp" id="rf_down_min" type="number" min="0" step="1" oninput="rfCalc()"></label>
+        <label style="grid-column:span 2">인원<input class="inp" id="rf_men" type="number" min="1" step="1" oninput="rfCalc()"></label>
+        <label style="grid-column:span 6">비가동 사유<select class="inp" id="rf_down_reason"></select></label>
+        <label style="grid-column:span 6">작업자 · 비고<input class="inp" id="rf_note" autocomplete="off"></label>
       </div>
-      <div id="ex_list">
-        <div style="text-align:center;padding:32px;color:#bbb;font-size:13px;">라인과 날짜를 선택하세요</div>
-      </div>
-    </div>
-
-    <!-- 우: 현재 WO 상세 -->
-    <div class="exec-right">
-      <div id="ex_cur_empty" class="card" style="text-align:center;padding:32px;color:#bbb;">
-        <div style="font-size:36px;margin-bottom:10px;">🏭</div>
-        <div style="font-size:13px;font-weight:700;">생산 시작을 눌러주세요</div>
-      </div>
-      <div id="ex_cur_wo" style="display:none;">
-        <div class="cur-wo">
-          <div class="cur-wo-no" id="cw_no">WO-</div>
-          <div class="cur-wo-model" id="cw_model">-</div>
-          <div class="cur-wo-info">
-            <span id="cw_line">-</span>
-            <span id="cw_type">-</span>
-            <span>계획 <b id="cw_plan">-</b>장</span>
-          </div>
-          <div style="font-size:11px;opacity:.7;margin-bottom:6px;">시작: <span id="cw_start">-</span></div>
-          <div class="cur-wo-timer" id="cw_timer">00:00:00</div>
-          <div class="cur-wo-qty">
-            <div class="cur-wo-kpi"><div class="cur-wo-kpi-l">계획</div><div class="cur-wo-kpi-v" id="cw_k_plan">-</div></div>
-            <div class="cur-wo-kpi"><div class="cur-wo-kpi-l">상태</div><div class="cur-wo-kpi-v" id="cw_k_stat">-</div></div>
-          </div>
-        </div>
-
-        <!-- 피더체크 버튼 (피더체크 중 상태) -->
-        <div id="cw_fc_section" style="display:none;">
-          <button class="btn btn-pri btn-lg" style="width:100%;margin-bottom:8px;" onclick="goFeederCheck()">
-            🔍 피더 세팅 체크 진행
-          </button>
-          <div style="font-size:11px;color:var(--text-s);text-align:center;">mfg_lot.html로 이동하여 피더 체크를 완료하세요</div>
-        </div>
-
-        <!-- 생산중 액션 -->
-        <div id="cw_run_section" style="display:none;">
-          <button class="btn btn-ok btn-lg" style="width:100%;margin-bottom:8px;" onclick="openComplete()">
-            ✅ 생산 완료 등록
-          </button>
-          <button class="btn btn-gray" style="width:100%;" onclick="goFeederCheck()">
-            🔄 피더체크 화면으로
-          </button>
-        </div>
-      </div>
+      <div class="calc" id="rf_calc"></div>
+      <div class="md-f"><button class="btn btn-r" data-perm="d" id="rf_del" onclick="rsDel()">삭제</button><span class="grow"></span><button class="btn btn-p" id="rf_save" data-perm="c" onclick="rsSave()">저장</button></div>
     </div>
   </div>
 </div>
 
-<!-- ══════════════════════
-     탭4: 일일 실적
-══════════════════════ -->
-<div class="pnl sc" id="pnl_rp">
-  <div class="fbar">
-    <span class="fl">날짜</span>
-    <input type="date" id="rp_date" style="width:140px;">
-    <select id="rp_line" style="width:110px;">
-      <option value="">전체 라인</option>
-      <option>1라인</option><option>2라인</option><option>3라인</option><option>조립라인</option>
-    </select>
-    <button class="btn btn-pri btn-sm" onclick="loadRp()">🔍 조회</button>
-    <button class="btn btn-gray btn-sm" onclick="exportRp()">📥 엑셀</button>
+<div class="pnl" id="pnl_cp">
+  <div class="toolbar">
+    <button class="btn" data-perm="v" onclick="cpMove(-1)" aria-label="지난달">◀</button><b id="cp_m" style="font-size:15px;padding:0 4px"></b><button class="btn" data-perm="v" onclick="cpMove(1)" aria-label="다음 달">▶</button>
+    <span id="cp_mode" style="display:contents"></span><span id="cp_help"></span><span class="grow"></span>
+    <button class="btn" data-perm="v" onclick="exportT('cm')">엑셀 내려받기</button>
   </div>
-
-  <div class="kpi-row" id="rp_kpi">
-    <div class="kpi"><div class="kpi-l">총 WO</div><div><span class="kpi-v" id="rp_k1">-</span><span class="kpi-u"> 건</span></div></div>
-    <div class="kpi" style="border-color:var(--ok);"><div class="kpi-l">총 양품</div><div><span class="kpi-v" id="rp_k2" style="color:var(--ok)">-</span><span class="kpi-u"> 장</span></div></div>
-    <div class="kpi" style="border-color:#7c3aed;"><div class="kpi-l">평균 가동율</div><div><span class="kpi-v" id="rp_k3" style="color:#7c3aed">-</span><span class="kpi-u"> %</span></div></div>
-    <div class="kpi" style="border-color:var(--warn);"><div class="kpi-l">총 실장점수</div><div><span class="kpi-v" id="rp_k4" style="color:var(--warn)">-</span><span class="kpi-u"> 점</span></div></div>
-    <div class="kpi" style="border-color:#0e7490;"><div class="kpi-l">총 매출금액</div><div><span class="kpi-v" id="rp_k5" style="color:#0e7490">-</span><span class="kpi-u"> 원</span></div></div>
-  </div>
-
-  <div class="tw">
-    <table>
-      <thead><tr>
-        <th>WO번호</th><th>라인</th><th>공정</th><th>모델</th><th>고객사</th>
-        <th style="text-align:right">계획</th><th style="text-align:right">양품</th>
-        <th>시작</th><th>완료</th><th style="text-align:right">실가동(분)</th>
-        <th style="text-align:right">실장점수</th><th style="text-align:right">가동율(%)</th>
-        <th style="text-align:right">매출(원)</th><th>상태</th>
-      </tr></thead>
-      <tbody id="rp_body"><tr><td colspan="14" style="text-align:center;padding:24px;color:#bbb">조회하세요</td></tr></tbody>
-    </table>
-  </div>
+  <div class="box" id="cp_tr"></div>
+  <div class="two"><div class="box" style="flex:999 1 640px"><div class="sec-h"><h2>모델별 — 이번 달</h2></div><div class="tbl-scroll low" id="cm_wrap"><table class="dt" id="cm_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div></div>
+    <div class="box" style="flex:1 1 320px"><div class="sec-h"><h2>비가동 사유 — 이번 달</h2></div><div id="cp_down"></div></div></div>
 </div>
 
-<!-- ══════════════════════
-     탭5: 주/월 집계
-══════════════════════ -->
-<div class="pnl sc" id="pnl_ag">
-  <div class="fbar">
-    <select id="ag_mode" style="width:90px;">
-      <option value="week">주별</option>
-      <option value="month">월별</option>
-    </select>
-    <input type="date" id="ag_from" style="width:140px;">
-    <span style="font-size:12px;color:var(--text-s);">~</span>
-    <input type="date" id="ag_to" style="width:140px;">
-    <button class="btn btn-pri btn-sm" onclick="loadAg()">🔍 조회</button>
+<div class="pnl" id="pnl_cb">
+  <div class="toolbar">
+    <span id="cb_seg" style="display:contents"></span><span id="cb_chips" style="display:contents"></span>
+    <input class="inp" id="cb_q" style="width:150px" placeholder="모델 검색" oninput="BV.q=this.value;drawBase()"><span class="grow"></span>
+    <button class="btn" data-perm="v" onclick="template('capa')">엑셀 양식 받기</button>
+    <button class="btn" data-perm="u" onclick="$('cb_file').click()">엑셀 올리기</button>
+    <button class="btn" data-perm="v" onclick="exportT('cb')">엑셀 내려받기</button>
+    <button class="btn btn-p" data-perm="u" id="cb_save" onclick="capaSave()">저장</button>
+    <input type="file" id="cb_file" accept=".xlsx,.xls" onchange="upload('capa',this)">
   </div>
-
-  <div id="ag_content">
-    <div class="card"><div style="text-align:center;padding:24px;color:#bbb;font-size:13px;">기간을 선택하고 조회하세요</div></div>
+  <div class="two" style="margin-top:0">
+    <div class="box" style="flex:999 1 720px"><div class="tbl-scroll" id="cb_wrap"><table class="dt" id="cb_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div class="foot" id="cb_note"></div></div>
+    <div class="box" style="flex:1 1 340px"><div class="sec-h"><h2>조립라인에 1명 더 넣으면</h2></div>
+      <div class="fgrid" style="padding:12px 14px"><div class="fg"><label for="cx_m">모델</label><select class="inp" id="cx_m" onchange="drawCmp()"></select></div><div class="fg"><label for="cx_q">만들 수량(대)</label><input class="inp" id="cx_q" type="number" min="1" value="500" oninput="drawCmp()"></div></div>
+      <div id="cx_b"></div></div>
   </div>
 </div>
+<datalist id="models"></datalist>
 
-<!-- ══════════════════════
-     팝업들
-══════════════════════ -->
-
-<!-- 고객계획 등록 팝업 -->
-<div class="overlay" id="cp_popup">
-  <div class="popup">
-    <div class="popup-tit" id="cp_popup_tit">고객사 생산계획 등록</div>
-    <input type="hidden" id="cp_edit_id">
-    <div class="popup-row">
-      <div class="popup-lbl">고객사 *</div>
-      <select id="cp_f_cust" style="width:100%;">
-        <option value="">선택</option><option>LG전자</option><option>상신전자</option>
-        <option>직접입력</option>
-      </select>
-      <input type="text" id="cp_f_cust_etc" placeholder="고객사명 직접 입력" style="width:100%;margin-top:6px;display:none;">
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">모델코드 * (예: EBR267931-01)</div>
-      <input type="text" id="cp_f_model" placeholder="EBR267931-01" style="width:100%;" oninput="this.value=this.value.toUpperCase()">
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">계획수량(대) *</div>
-      <input type="number" id="cp_f_qty" placeholder="500" style="width:100%;" min="1">
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">납기목표일 *</div>
-      <input type="date" id="cp_f_date" style="width:100%;">
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">비고</div>
-      <input type="text" id="cp_f_rem" placeholder="비고 (선택)" style="width:100%;">
-    </div>
-    <div class="popup-btns">
-      <button class="btn btn-gray" style="flex:1;" onclick="closePop('cp_popup')">취소</button>
-      <button class="btn btn-ok" style="flex:2;" onclick="saveCp()">✓ 저장</button>
-    </div>
-  </div>
-</div>
-
-<!-- 일일계획 추가 팝업 -->
-<div class="overlay" id="dp_popup">
-  <div class="popup">
-    <div class="popup-tit">일일 생산계획 추가</div>
-    <input type="hidden" id="dp_edit_id">
-    <div class="popup-row">
-      <div class="popup-lbl">작업일</div>
-      <input type="date" id="dp_f_date" style="width:100%;">
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-      <div class="popup-row">
-        <div class="popup-lbl">라인 *</div>
-        <select id="dp_f_line" style="width:100%;">
-          <option value="">선택</option>
-          <option>1라인</option><option>2라인</option><option>3라인</option><option>조립라인</option>
-        </select>
-      </div>
-      <div class="popup-row">
-        <div class="popup-lbl">공정 *</div>
-        <select id="dp_f_proc" style="width:100%;">
-          <option value="">선택</option>
-          <option value="SMT_TOP">SMT_TOP</option>
-          <option value="SMT_BOT">SMT_BOT</option>
-          <option value="ASSY">조립(ASSY)</option>
-        </select>
-      </div>
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">고객사</div>
-      <select id="dp_f_cust" style="width:100%;">
-        <option value="">선택</option><option>LG전자</option><option>상신전자</option>
-      </select>
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">모델코드 (BOM기준, 예: EBR267931-01_TOP)</div>
-      <input type="text" id="dp_f_model" placeholder="EBR267931-01_TOP" style="width:100%;" oninput="this.value=this.value.toUpperCase()">
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-      <div class="popup-row">
-        <div class="popup-lbl">계획수량(장)</div>
-        <input type="number" id="dp_f_qty" placeholder="500" style="width:100%;" min="1">
-      </div>
-      <div class="popup-row">
-        <div class="popup-lbl">작업순서</div>
-        <input type="number" id="dp_f_seq" placeholder="1" style="width:100%;" min="1" value="1">
-      </div>
-    </div>
-    <div class="popup-btns">
-      <button class="btn btn-gray" style="flex:1;" onclick="closePop('dp_popup')">취소</button>
-      <button class="btn btn-ok" style="flex:2;" onclick="saveDp()">✓ 저장</button>
-    </div>
-  </div>
-</div>
-
-<!-- 고객계획에서 가져오기 팝업 -->
-<div class="overlay" id="dp_from_cp_popup">
-  <div class="popup" style="width:560px;">
-    <div class="popup-tit">고객계획에서 일일계획 생성</div>
-    <div class="popup-row">
-      <div class="popup-lbl">작업일</div>
-      <input type="date" id="dfc_date" style="width:160px;">
-    </div>
-    <div id="dfc_list" style="max-height:280px;overflow-y:auto;margin-bottom:14px;">
-      <div style="text-align:center;padding:20px;color:#bbb;font-size:12px;">대기중인 고객계획 목록...</div>
-    </div>
-    <div class="popup-btns">
-      <button class="btn btn-gray" style="flex:1;" onclick="closePop('dp_from_cp_popup')">취소</button>
-      <button class="btn btn-ok" style="flex:2;" onclick="createDpFromCp()">✓ 선택 항목 일일계획 생성</button>
-    </div>
-  </div>
-</div>
-
-<!-- 현품표 리딩 팝업 -->
-<div class="overlay" id="ex_start_popup">
-  <div class="popup">
-    <div class="popup-tit">현품표 리딩 — 생산 시작</div>
-    <div style="background:var(--pri-l);border-radius:10px;padding:12px 16px;margin-bottom:16px;">
-      <div style="font-size:11px;font-weight:700;color:var(--text-s);margin-bottom:4px;">선택 모델</div>
-      <div style="font-family:var(--mono);font-size:16px;font-weight:900;color:var(--pri);" id="sp_model">-</div>
-      <div style="font-size:12px;color:var(--text-s);margin-top:2px;" id="sp_info">-</div>
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">바코드 스캔 (모델코드 포함된 현품표)</div>
-      <input type="text" id="sp_scan" placeholder="바코드 스캔 또는 직접 입력" style="width:100%;"
-        oninput="parseScan(this.value)" autocomplete="off">
-      <div style="font-size:11px;color:var(--text-s);margin-top:4px;">스캔 후 자동 파싱됩니다</div>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:4px;">
-      <div class="popup-row">
-        <div class="popup-lbl">모델코드 확인</div>
-        <input type="text" id="sp_model_val" style="width:100%;background:#f8fafc;" readonly>
-      </div>
-      <div class="popup-row">
-        <div class="popup-lbl">생산수량(장) *</div>
-        <input type="number" id="sp_qty" placeholder="500" style="width:100%;" min="1">
-      </div>
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">작업자</div>
-      <select id="sp_op" style="width:100%;">
-        <option value="">선택</option>
-      </select>
-    </div>
-    <div class="popup-btns">
-      <button class="btn btn-gray" style="flex:1;" onclick="closePop('ex_start_popup')">취소</button>
-      <button class="btn btn-ok btn-lg" style="flex:2;" onclick="startProduction()">🏭 생산 시작</button>
-    </div>
-  </div>
-</div>
-
-<!-- 생산 완료 팝업 -->
-<div class="overlay" id="ex_done_popup">
-  <div class="popup">
-    <div class="popup-tit">생산 완료 등록</div>
-    <div style="background:var(--ok-l);border-radius:10px;padding:12px 16px;margin-bottom:16px;border:1.5px solid #a7f3d0;">
-      <div style="font-family:var(--mono);font-size:15px;font-weight:900;color:var(--ok-d);" id="dp_wo_model">-</div>
-      <div style="font-size:12px;color:var(--ok-d);margin-top:2px;" id="dp_wo_info">시작: -</div>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-      <div class="popup-row">
-        <div class="popup-lbl">양품수량(장) *</div>
-        <input type="number" id="dp_good" placeholder="0" style="width:100%;font-size:18px;font-weight:800;" min="0" oninput="calcRemain()">
-      </div>
-      <div class="popup-row">
-        <div class="popup-lbl">계획대비 잔여</div>
-        <div id="dp_remain" style="padding:10px;background:#f8fafc;border-radius:8px;font-family:var(--mono);font-size:16px;font-weight:800;color:var(--text-s);">-</div>
-      </div>
-    </div>
-    <!-- 잔여 처리 -->
-    <div id="dp_remain_section" style="display:none;background:#fffbeb;border:1.5px solid #fde68a;border-radius:10px;padding:12px;margin-bottom:12px;">
-      <div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:8px;">⚠️ 잔여수량 처리</div>
-      <div style="display:flex;gap:10px;">
-        <button class="btn" id="dp_roll_btn" onclick="setRemainType('이월')" style="flex:1;background:#f5f3ff;color:#5b21b6;border:2px solid #ddd6fe;">📅 이월</button>
-        <button class="btn" id="dp_drop_btn" onclick="setRemainType('DROP')" style="flex:1;background:#fff1f2;color:#9f1239;border:2px solid #fecdd3;">❌ DROP</button>
-      </div>
-      <input type="text" id="dp_drop_reason" placeholder="DROP 사유 입력 (필수)" style="width:100%;margin-top:8px;display:none;">
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">완료시간</div>
-      <input type="datetime-local" id="dp_end_time" style="width:100%;">
-    </div>
-    <div class="popup-row">
-      <div class="popup-lbl">비고</div>
-      <input type="text" id="dp_rem" placeholder="비고 (선택)" style="width:100%;">
-    </div>
-    <div class="popup-btns">
-      <button class="btn btn-gray" style="flex:1;" onclick="closePop('ex_done_popup')">취소</button>
-      <button class="btn btn-ok btn-lg" style="flex:2;" onclick="saveDone()">✓ 완료 저장</button>
-    </div>
-  </div>
-</div>
-
-<!-- 토스트 -->
+<div class="ov" id="ed"><div class="md">
+  <div class="md-h"><h2 id="ed_t"></h2><button class="btn sm" data-perm="v" onclick="closeOv('ed')" aria-label="닫기">✕</button></div>
+  <div class="md-b"><div class="fgrid" id="ed_b"></div></div>
+  <div class="md-f"><button class="btn btn-r" id="ed_del" data-perm="d">삭제</button><span class="grow"></span><button class="btn" data-perm="v" onclick="closeOv('ed')">취소</button><button class="btn btn-p" id="ed_save" data-perm="u">저장</button></div>
+</div></div>
+<div class="ov" id="up"><div class="md" style="width:940px">
+  <div class="md-h"><h2 id="up_t"></h2><button class="btn sm" data-perm="v" onclick="closeOv('up')" aria-label="닫기">✕</button></div>
+  <div class="md-b" id="up_b"></div>
+  <div class="md-f"><span class="grow"></span><button class="btn" data-perm="v" onclick="closeOv('up')">취소</button><button class="btn btn-p" id="up_go" data-perm="v">저장</button></div>
+</div></div>
 <div class="toast" id="toast"></div>
-
 <script>
-const sb = supabase.createClient(
-  'https://muxuhrbsbrstmrrvlupw.supabase.co',
-  'sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb'
-);
-
-// ── 전역 상태 ──
-let _ops = [];           // 작업자 목록
-let _curWo = null;       // 현재 진행중 WO
-let _exPlan = [];        // 생산실행 탭 계획 목록
-let _selDp = null;       // 현품표 팝업용 선택된 일일계획
-let _remainType = '';    // 잔여처리 타입
-let _timerInv = null;    // 경과시간 타이머
-let _cpPending = [];     // 고객계획에서 가져오기 체크 목록
-
-// ── 유틸 ──
-function today(){const d=new Date();return kstStr(d).slice(0,10);}
-function kstNow(){return new Date(new Date().getTime()+9*60*60*1000);}
-function kstStr(dt){
-  const d=new Date(dt instanceof Date?dt.getTime():new Date(dt).getTime());
-  const kst=new Date(d.getTime()+(d.getTimezoneOffset()+540)*60000);
-  return kst.toISOString().slice(0,19).replace('T',' ');
-}
-function fmtDt(dt){
-  if(!dt)return'-';
-  const s=kstStr(dt);
-  return s.slice(5,16).replace(' ',' ');
-}
-function fmtDate(s){if(!s)return'-';return s.slice(0,10);}
-function num(v){return v!=null?Number(v).toLocaleString():'-';}
-function pct(v){return v!=null?Number(v).toFixed(1)+'%':'-';}
-function normModel(s){return (s||'').replace(/-/g,'_').toUpperCase();}
+const sb = supabase.createClient('https://muxuhrbsbrstmrrvlupw.supabase.co','sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb');
+const K=MfgCalc,PS=K.PS;
+const $=id=>document.getElementById(id);
+const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nf=(v,d)=>v==null||!isFinite(v)?'-':(+v).toLocaleString('ko-KR',{maximumFractionDigits:d||0});
+const pct=v=>v==null||!isFinite(v)?'-':Math.round(v)+'%';
+const WD='일월화수목금토';
+const md=s=>{if(!s)return'-';const d=new Date(s+'T00:00:00Z');return (d.getUTCMonth()+1)+'/'+d.getUTCDate()+' '+WD[d.getUTCDay()];};
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const unit=p=>p==='조립'?'대':'장';
+const errMsg=e=>{if(e&&e.code==='23505')return'같은 모델·LG 생산일·EMS 업체의 계획이 이미 있습니다';return (e&&(e.message||e.details))||String(e);};
 let _tt;
-function showToast(msg){const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(_tt);_tt=setTimeout(()=>t.classList.remove('show'),2800);}
-function closePop(id){document.getElementById(id).classList.remove('show');}
+function showToast(msg,ms){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(_tt);_tt=setTimeout(()=>el.classList.remove('show'),ms||2800);}
+function openNewWindow(){const w=window.open('../index.html','_blank');if(!w)alert('팝업이 차단되어 새 탭을 열 수 없습니다.\n주소창의 팝업 차단 아이콘에서 허용해주세요.');}
+function closeOv(id){$(id).classList.remove('on');}
+const canDo=a=>!window.SMERP_AUTH||SMERP_AUTH.can(a);
 
-// ── 로그인 ──
-async function loadOps(){
-  try{
-    const{data}=await sb.from('mfg_operators').select('name').eq('active','Y').order('name');
-    _ops=data||[];
-    const lo=document.getElementById('lo_name');
-    lo.innerHTML='<option value="">이름 선택</option>';
-    _ops.forEach(r=>{const o=document.createElement('option');o.value=o.textContent=r.name;lo.appendChild(o);});
-    ['sp_op'].forEach(id=>{
-      const sel=document.getElementById(id);
-      sel.innerHTML='<option value="">선택</option>';
-      _ops.forEach(r=>{const o=document.createElement('option');o.value=o.textContent=r.name;sel.appendChild(o);});
-    });
-  }catch(e){console.error(e);}
-}
-function doLogin(){
-  const name=document.getElementById('lo_name').value;
-  const pw=document.getElementById('lo_pw').value;
-  if(!name){document.getElementById('lo_err').textContent='이름을 선택하세요.';return;}
-  localStorage.setItem('sme_auth','1');
-  localStorage.setItem('mfg_operator',name);
-  document.getElementById('hdr_user').textContent='👤 '+name;
-  document.getElementById('lo').style.display='none';
-  init();
-}
-function doLogout(){
-  // SMERP 개인 계정 로그아웃(메인과 동일) — 옛 1120 로그인창 사용 안 함 (V20261123-22)
-  if(!confirm('로그아웃 하시겠습니까?'))return;
-  const tk=localStorage.getItem('sme_token');
-  const done=()=>{['sme_user','sme_auth','sme_hq_auth','sme_entity','sme_token','sme_emp_no','sme_perms','sme_private','sme_must_change','sme_login_at','wf_session','sb-muxuhrbsbrstmrrvlupw-auth-token'].forEach(k=>localStorage.removeItem(k));
-    try{sessionStorage.removeItem('po_auth');sessionStorage.removeItem('hq_auth');}catch(e){}
-    location.href='../index.html';};
-  if(tk){sb.rpc('app_logout',{p_token:tk}).then(done,done);}else done();
-}
-
-// ── 탭 전환 ──
-function chTab(name){
-  document.querySelectorAll('.pnl').forEach(p=>{p.classList.remove('on');p.style.display='none';});
-  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('on'));
-  const p=document.getElementById('pnl_'+name);
-  p.style.display='block'; p.classList.add('on');
-  document.getElementById('tab_'+name).classList.add('on');
-  if(name==='ex'){p.style.display='block';}
-}
-
-// ── 초기화 ──
-async function init(){
-  // 기본 날짜 세팅
-  const td=today();
-  ['cp_from','cp_to','dp_date','ex_date','rp_date','dfc_date'].forEach(id=>{
-    const el=document.getElementById(id);
-    if(el)el.value=td;
-  });
-  // 주/월 집계 기간
-  const d=new Date(); d.setDate(1);
-  document.getElementById('ag_from').value=d.toISOString().slice(0,10);
-  document.getElementById('ag_to').value=td;
-
-  await loadOps();
-
-  // sessionStorage에서 피더체크 복귀 확인
-  const fcDone=sessionStorage.getItem('mfg_fc_done');
-  if(fcDone){
-    sessionStorage.removeItem('mfg_fc_done');
-    const woData=JSON.parse(sessionStorage.getItem('prod_wo')||'{}');
-    if(woData.wo_no){
-      // WO 상태를 생산중으로 업데이트
-      await sb.from('mfg_work_order').update({status:'생산중'}).eq('wo_no',woData.wo_no);
-      showToast('✅ 피더체크 완료 — 생산중 상태로 전환');
-      chTab('ex');
-      document.getElementById('ex_date').value=woData.work_date||today();
-      document.getElementById('ex_line').value=woData.line||'';
-      await loadEx();
-    }
+// ══ 자료 ══
+const D={plan:[],job:[],result:[],capa:[],set:null,bom:[],bm:[],stock:[],hol:new Set(),lm:[]};
+let READY=false,CAPA=K.capaIndex([]),PT={},MODELS=[],BOMOF={};
+async function fetchAll(tb,ords,sel){
+  let page=0,all=[];
+  while(true){
+    let q=sb.from(tb).select(sel||'*');(ords||['id']).forEach(o=>q=q.order(o));
+    const {data,error}=await q.range(page*1000,(page+1)*1000-1);
+    if(error)throw error;
+    if(!data||!data.length)break;
+    all=all.concat(data);if(data.length<1000)break;page++;
   }
-
-  // 저장된 작업자 복원
-  const savedOp=localStorage.getItem('mfg_operator')||'';
-  if(savedOp){
-    document.getElementById('hdr_user').textContent='👤 '+savedOp;
-    const sel=document.getElementById('sp_op');
-    if(sel)sel.value=savedOp;
-  }
+  return all;
 }
-
-// ════════════════════════════════
-// 탭1: 고객사 생산계획
-// ════════════════════════════════
-async function loadCp(){
-  const from=document.getElementById('cp_from').value;
-  const to=document.getElementById('cp_to').value;
-  const cust=document.getElementById('cp_cust').value;
-  const stat=document.getElementById('cp_stat').value;
-  const tbody=document.getElementById('cp_body');
-  tbody.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#bbb">조회 중...</td></tr>';
-  try{
-    let q=sb.from('mfg_customer_plan').select('*').order('plan_date',{ascending:false});
-    if(from)q=q.gte('plan_date',from);
-    if(to)q=q.lte('plan_date',to);
-    if(cust)q=q.eq('customer',cust);
-    if(stat)q=q.eq('status',stat);
-    const{data}=await q.limit(200);
-    if(!data||!data.length){tbody.innerHTML='<tr><td colspan="9" style="text-align:center;padding:20px;color:#bbb">데이터 없음</td></tr>';updateCpKpi([]);return;}
-    updateCpKpi(data);
-    const statBadge=s=>({
-      '대기':'<span class="badge b-wait">대기</span>',
-      '진행중':'<span class="badge b-run">진행중</span>',
-      '완료':'<span class="badge b-ok">완료</span>',
-      'DROP':'<span class="badge b-drop">DROP</span>',
-    }[s]||`<span class="badge b-wait">${s}</span>`);
-    tbody.innerHTML=data.map(r=>`<tr>
-      <td style="font-family:var(--mono);font-size:12px;white-space:nowrap">${fmtDate(r.plan_date)}</td>
-      <td><span style="font-size:12px;font-weight:700">${r.customer||'-'}</span></td>
-      <td style="font-family:var(--mono);font-weight:800;font-size:13px;color:var(--pri)">${r.model_code||'-'}</td>
-      <td style="text-align:right;font-family:var(--mono);font-weight:700">${num(r.plan_qty)}</td>
-      <td>${statBadge(r.status)}</td>
-      <td style="font-size:12px;color:var(--text-s)">${r.remarks||''}</td>
-      <td style="font-size:12px">${r.created_by||'-'}</td>
-      <td style="font-size:11px;color:var(--text-s)">${fmtDt(r.created_at)}</td>
-      <td>
-        <button class="btn btn-gray btn-sm" onclick="editCp(${r.id})">편집</button>
-        <button class="btn btn-sm" style="background:#fef2f2;color:var(--ng);border:1px solid #fca5a5;" onclick="deleteCp(${r.id})">삭제</button>
-      </td>
-    </tr>`).join('');
-  }catch(e){tbody.innerHTML='<tr><td colspan="9" style="text-align:center;color:var(--ng)">조회 실패</td></tr>';console.error(e);}
-}
-
-function updateCpKpi(data){
-  document.getElementById('cp_k1').textContent=data.length;
-  document.getElementById('cp_k2').textContent=data.filter(r=>r.status==='진행중').length;
-  document.getElementById('cp_k3').textContent=data.filter(r=>r.status==='완료').length;
-  const remain=data.filter(r=>r.status!=='완료'&&r.status!=='DROP').reduce((s,r)=>s+(r.plan_qty||0),0);
-  document.getElementById('cp_k4').textContent=num(remain);
-}
-
-function openCpAdd(){
-  document.getElementById('cp_edit_id').value='';
-  document.getElementById('cp_popup_tit').textContent='고객사 생산계획 등록';
-  ['cp_f_cust','cp_f_model','cp_f_qty','cp_f_date','cp_f_rem'].forEach(id=>{
-    const el=document.getElementById(id);if(el)el.value='';
+const LOAD={
+  plan:()=>fetchAll('mfg_prod_plan',['lg_date','id']),job:()=>fetchAll('mfg_prod_job'),result:()=>fetchAll('mfg_prod_result'),capa:()=>fetchAll('mfg_prod_capa'),
+  set:async()=>{const {data,error}=await sb.from('mfg_prod_set').select('*').eq('id',1).single();if(error)throw error;return data;},
+  bom:()=>fetchAll('mfg_bom',['id'],'id,lg_pn,process,description'),bm:()=>fetchAll('mfg_bom_model',['lg_pn','model_code'],'lg_pn,model_code,qty'),
+  stock:()=>fetchAll('mfg_stock_current',['location','lg_pn','lot_no'],'location,lg_pn,lot_no,qty'),
+  hol:async()=>new Set((await fetchAll('kr_holidays',['d'],'d')).map(r=>r.d)),lm:()=>fetchAll('mfg_line_model',['id'],'id,barcode_val')
+};
+function index(){
+  CAPA=K.capaIndex(D.capa);PT={};BOMOF={};
+  const pr={},ds={};D.bom.forEach(b=>{pr[b.lg_pn]=b.process;ds[b.lg_pn]=b.description;});
+  const set=new Set();
+  D.bm.forEach(r=>{
+    const f=(String(r.model_code).toUpperCase().match(/(TOP|BOT)$/)||[])[1],m=K.model(r.model_code);set.add(m);
+    const smt=pr[r.lg_pn]==='SMT',p=smt?(f==='BOT'?'SMT BOT':'SMT TOP'):'조립';     // PCB·마이컴·조립 부품은 조립 공정에서 쓰는 것으로 봄
+    if(smt)PT[p+'|'+m]=(PT[p+'|'+m]||0)+(+r.qty||0);
+    (BOMOF[m]=BOMOF[m]||[]).push({pn:r.lg_pn,p,q:+r.qty||0,ds:ds[r.lg_pn],pr:pr[r.lg_pn]});
   });
-  document.getElementById('cp_f_cust_etc').style.display='none';
-  document.getElementById('cp_popup').classList.add('show');
+  D.lm.forEach(r=>set.add(K.model(r.barcode_val)));D.plan.concat(D.capa).forEach(r=>set.add(r.model_code));set.delete('');
+  MODELS=[...set].sort();
+  $('models').innerHTML=MODELS.map(m=>`<option value="${esc(m)}">`).join('');
 }
-
-async function editCp(id){
-  const{data}=await sb.from('mfg_customer_plan').select('*').eq('id',id).single();
-  if(!data)return;
-  document.getElementById('cp_edit_id').value=id;
-  document.getElementById('cp_popup_tit').textContent='고객사 생산계획 수정';
-  document.getElementById('cp_f_cust').value=data.customer||'';
-  document.getElementById('cp_f_model').value=data.model_code||'';
-  document.getElementById('cp_f_qty').value=data.plan_qty||'';
-  document.getElementById('cp_f_date').value=data.plan_date||'';
-  document.getElementById('cp_f_rem').value=data.remarks||'';
-  document.getElementById('cp_popup').classList.add('show');
-}
-
-async function saveCp(){
-  let cust=document.getElementById('cp_f_cust').value;
-  if(cust==='직접입력')cust=document.getElementById('cp_f_cust_etc').value.trim();
-  const model=document.getElementById('cp_f_model').value.trim().toUpperCase();
-  const qty=parseInt(document.getElementById('cp_f_qty').value);
-  const date=document.getElementById('cp_f_date').value;
-  if(!cust||!model||!qty||!date){showToast('⚠️ 필수 항목을 입력하세요');return;}
-  const op=localStorage.getItem('mfg_operator')||'';
-  const id=document.getElementById('cp_edit_id').value;
-  const payload={customer:cust,model_code:model,plan_qty:qty,plan_date:date,
-    remarks:document.getElementById('cp_f_rem').value,created_by:op};
+async function reload(ks){
   try{
-    if(id){await sb.from('mfg_customer_plan').update(payload).eq('id',id);}
-    else{await sb.from('mfg_customer_plan').insert({...payload,status:'대기'});}
-    closePop('cp_popup');showToast('✅ 저장 완료');loadCp();
-  }catch(e){showToast('❌ 저장 실패');console.error(e);}
-}
-document.getElementById('cp_f_cust').addEventListener('change',function(){
-  document.getElementById('cp_f_cust_etc').style.display=this.value==='직접입력'?'':'none';
-});
-
-async function deleteCp(id){
-  if(!confirm('삭제하시겠습니까?'))return;
-  await sb.from('mfg_customer_plan').delete().eq('id',id);
-  showToast('🗑 삭제 완료');loadCp();
+    const got=await Promise.all(ks.map(k=>LOAD[k]()));ks.forEach((k,i)=>D[k]=got[i]);
+    index();READY=true;$('loadErr').style.display='none';initOpt();calcPlan();draw();return true;
+  }catch(e){console.error(e);$('loadErr').style.display='block';$('loadErr').textContent='자료를 읽지 못했습니다: '+errMsg(e)+' — 새로고침 후 다시 확인해 주세요.';return false;}
 }
 
-// ════════════════════════════════
-// 탭2: 일일 생산계획
-// ════════════════════════════════
-async function loadDp(){
-  const date=document.getElementById('dp_date').value;
-  if(!date){showToast('⚠️ 날짜를 선택하세요');return;}
-  const{data}=await sb.from('mfg_daily_plan').select('*').eq('plan_date',date).order('line').order('seq');
-  renderDpList(data||[]);
+// ══ 표 공용: 정렬 · 제목 고정 · 독립 칸 너비 · 페이지 ══
+const T={};['pl','jb','ld','pt','rs','cm','cb'].forEach(k=>T[k]={sort:null,asc:true,page:1,cols:[],rows:[]});
+const C=(k,label,w,val,o)=>Object.assign({k,label,w,val,cls:'',sort:true},o||{});
+function sorted(id){
+  const s=T[id],c=s.cols.find(x=>x.k===s.sort);if(!c)return s.rows;
+  const g=r=>c.num?c.num(r):(c.val(r)==null?'':c.val(r));
+  return s.rows.slice().sort((a,b)=>{const x=g(a),y=g(b);const d=typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'ko',{numeric:true});return s.asc?d:-d;});
+}
+function table(id,cols,rows,o){
+  o=o||{};const s=T[id];s.cols=cols;s.rows=rows;s.opt=o;
+  const L=sorted(id),size=o.pager?SmerpPager.size('mfg_prod_'+id,L.length):Math.max(1,L.length);
+  if(o.pager)s.page=Math.min(Math.max(1,s.page),Math.max(1,Math.ceil(L.length/size)));else s.page=1;
+  const from=(s.page-1)*size,tbl=$(id+'_tbl');
+  tbl.querySelector('thead').innerHTML='<tr>'+cols.map(c=>`<th class="${c.th||''}${c.sort?' sortable':''}" title="${esc(c.label.replace(/\n/g,' '))}"${c.sort?` onclick="sortT('${id}','${esc(c.k)}')"`:''}>${esc(c.label)}${s.sort===c.k?`<span class="sort-icon">${s.asc?'↑':'↓'}</span>`:''}<div class="col-resizer" onclick="event.stopPropagation()"></div></th>`).join('')+'</tr>';
+  tbl.querySelector('tbody').innerHTML=!READY?`<tr><td colspan="${cols.length}"><div class="empty">자료를 불러오는 중입니다</div></td></tr>`
+    :!L.length?`<tr><td colspan="${cols.length}"><div class="empty">${esc(o.empty||'자료가 없습니다')}</div></td></tr>`
+    :L.slice(from,from+size).map((r,i)=>`<tr class="${o.row?o.row(r):''}"${o.click?` data-i="${from+i}"`:''}>`+cols.map(c=>{
+      const cls=typeof c.cls==='function'?c.cls(r):c.cls;
+      if(c.html)return `<td class="${cls}">${c.html(r)}</td>`;
+      const v=c.val(r),tx=v==null||v===''?'-':v;return `<td class="${cls}" title="${esc(c.tip?c.tip(r):tx)}">${esc(tx)}</td>`;
+    }).join('')+'</tr>').join('');
+  if(o.click)tbl.querySelectorAll('tbody tr[data-i]').forEach(tr=>tr.onclick=e=>{if(!e.target.closest('button,input,select'))o.click(L[+tr.dataset.i]);});
+  widths(id,cols);
+  if(o.pager){$(id+'_cntText').innerHTML=`조회 <b>${L.length.toLocaleString()}</b>건`+(o.all!=null?` / 전체 ${o.all.toLocaleString()}건`:'');
+    SmerpPager.render({key:'mfg_prod_'+id,total:L.length,page:s.page,go:p=>{s.page=p;table(id,s.cols,s.rows,s.opt);},box:id+'_pg',slot:id+'_cnt',wrap:'#'+id+'_wrap'});}
+}
+function sortT(id,k){const s=T[id];if(s.sort===k)s.asc=!s.asc;else{s.sort=k;s.asc=true;}s.page=1;table(id,s.cols,s.rows,s.opt);}
+const WKEY=id=>'mfg_prod_col_'+id+'_v1';
+function savedW(id){try{return JSON.parse(localStorage.getItem(WKEY(id))||'{}')||{};}catch(e){return {};}}
+function widths(id,cols){
+  const tbl=$(id+'_tbl'),wrap=$(id+'_wrap'),sv=savedW(id);
+  let w=cols.map(c=>sv[c.k]||c.w);const sum=w.reduce((a,b)=>a+b,0),room=wrap.clientWidth;
+  if(!Object.keys(sv).length&&room>sum){const x=room/sum;w=w.map(v=>Math.floor(v*x));}
+  tbl.querySelector('colgroup').innerHTML=w.map(v=>`<col style="width:${v}px">`).join('');
+  tbl.style.width=w.reduce((a,b)=>a+b,0)+'px';
+  tbl.querySelectorAll('.col-resizer').forEach((h,i)=>{h.onmousedown=e=>{
+    e.preventDefault();e.stopPropagation();const el=tbl.querySelectorAll('col'),x0=e.clientX,w0=w[i];
+    const mv=ev=>{w[i]=Math.max(36,w0+ev.clientX-x0);el[i].style.width=w[i]+'px';tbl.style.width=w.reduce((a,b)=>a+b,0)+'px';};
+    const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);const o=savedW(id);cols.forEach((c,j)=>o[c.k]=w[j]);try{localStorage.setItem(WKEY(id),JSON.stringify(o));}catch(err){}};
+    document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);};});
+}
+function chips(box,L,cur,fn){$(box).innerHTML=L.map((c,i)=>`<button class="chip${cur===c[0]?' on':''}${c[3]?' red':''}" data-perm="v" onclick="${fn}(${esc(JSON.stringify(c[0]))})">${esc(c[1])}${c[2]==null?'':' '+c[2].toLocaleString()}</button>`).join('');}
+const NAMES={pl:'생산계획',jb:'SME 작업순서',pt:'필요자재',rs:'일일생산실적',cm:'CAPA대비실적',cb:'CAPA기준'};
+function exportT(id){
+  const cols=T[id].cols.filter(c=>c.val),L=sorted(id);if(!L.length)return showToast('내려받을 자료가 없습니다');
+  const aoa=[cols.map(c=>c.label.replace(/\n/g,' '))].concat(L.map(r=>cols.map(c=>{const v=c.xl?c.xl(r):c.val(r);return v==null?'':v;})));
+  const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=cols.map(c=>({wch:Math.max(8,Math.round(c.w/7))}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,NAMES[id]);XLSX.writeFile(wb,'제조_'+NAMES[id].replace(/ /g,'')+'_'+today().replace(/-/g,'')+'.xlsx');
 }
 
-function renderDpList(list){
-  const el=document.getElementById('dp_list');
-  if(!list.length){el.innerHTML='<div class="card"><div style="text-align:center;padding:24px;color:#bbb;font-size:13px;">계획이 없습니다. 추가하거나 고객계획에서 가져오세요.</div></div>';return;}
-  const byLine={};
-  list.forEach(r=>{if(!byLine[r.line])byLine[r.line]=[];byLine[r.line].push(r);});
-  const stBadge=s=>({
-    '대기':'<span class="badge b-wait">대기</span>',
-    '진행중':'<span class="badge b-run">진행중</span>',
-    '완료':'<span class="badge b-ok">완료</span>',
-    '이월':'<span class="badge b-roll">이월</span>',
-    'DROP':'<span class="badge b-drop">DROP</span>',
-  }[s]||`<span class="badge b-wait">${s}</span>`);
-  el.innerHTML=Object.entries(byLine).map(([line,rows])=>`
-    <div class="card" style="margin-bottom:10px;">
-      <div class="card-hdr">
-        🏭 ${line}
-        <span style="font-size:12px;color:var(--text-s);font-weight:600">${rows.length}개 모델</span>
-      </div>
-      <div class="tw">
-        <table>
-          <thead><tr>
-            <th style="width:40px">순서</th><th>모델(BOM)</th><th>공정</th><th>고객사</th>
-            <th style="text-align:right">계획(장)</th><th>상태</th><th>관리</th>
-          </tr></thead>
-          <tbody>${rows.map(r=>`<tr>
-            <td style="text-align:center;font-weight:800;color:var(--pri)">${r.seq}</td>
-            <td style="font-family:var(--mono);font-weight:800;font-size:12px">${r.model_bom||'-'}</td>
-            <td><span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;padding:3px 8px;border-radius:5px;">${r.process_type||'-'}</span></td>
-            <td style="font-size:12px">${r.customer||'-'}</td>
-            <td style="text-align:right;font-family:var(--mono);font-weight:700">${num(r.plan_qty)}</td>
-            <td>${stBadge(r.status)}</td>
-            <td>
-              <button class="btn btn-gray btn-sm" onclick="editDp(${r.id})">편집</button>
-              <button class="btn btn-sm" style="background:#fef2f2;color:var(--ng);border:1px solid #fca5a5;" onclick="deleteDp(${r.id})">삭제</button>
-            </td>
-          </tr>`).join('')}</tbody>
-        </table>
-      </div>
-    </div>
-  `).join('');
-}
+// ══ 화면 전환 ══
+let cur='pl';
+function showTab(k){cur=k;['pl','rs','cp','cb'].forEach(x=>{$('pnl_'+x).classList.toggle('on',x===k);$('tab_'+x).classList.toggle('active',x===k);});draw();}
+function draw(){({pl:drawPlan,rs:drawRes,cp:drawCp,cb:drawBase})[cur]();}
 
-function openDpAdd(){
-  document.getElementById('dp_edit_id').value='';
-  document.getElementById('dp_f_date').value=document.getElementById('dp_date').value||today();
-  document.getElementById('dp_popup').classList.add('show');
+// ══ ① 생산계획 ══
+const OPT={start:null,men:null,ot:0,smt:null};
+const PV={v:1,q:'',f:'on',pt:'short'};
+let SC=null,PX={};                                              // 계산 결과, 계획별 판정
+function nextWork(s){while(K.isOff(s,D.hol))s=K.plus(s,1);return s;}
+function initOpt(){
+  if(OPT.start===null)OPT.start=nextWork(today());
+  if(OPT.men===null)OPT.men=D.set.asm_men;if(OPT.smt===null)OPT.smt=D.set.smt_lead_days;
+  const m=D.set.asm_men,sel=(id,L,v)=>{$(id).innerHTML=L.map(x=>`<option value="${x[0]}"${x[0]===v?' selected':''}>${esc(x[1])}</option>`).join('');};
+  $('o_start').value=OPT.start;
+  const ms=[...new Set([m-1,m,m+1,m+2,OPT.men])].filter(x=>x>0).sort((a,b)=>a-b);sel('o_men',ms.map(x=>[x,x+'명'+(x===m?' (지금)':'')]),OPT.men);
+  sel('o_ot',[[0,'정상 '+nf(D.set.day_hours,1)+'시간'],[1,'잔업 포함 '+nf(+D.set.day_hours+ +D.set.ot_hours,1)+'시간']],OPT.ot);
+  const ss=[...new Set([1,2,3,4,5,OPT.smt])].sort((a,b)=>a-b);sel('o_smt',ss.map(x=>[x,'조립 완료 '+x+'근무일 전']),OPT.smt);
+  $('pl_rule').innerHTML=`조립 완료 = LG 생산일 <b style="display:inline;font-size:12.5px">${D.set.asm_lead_days}일 전</b>, 거기서 SMT를 거꾸로 계산`;
 }
-
-async function editDp(id){
-  const{data}=await sb.from('mfg_daily_plan').select('*').eq('id',id).single();
-  if(!data)return;
-  document.getElementById('dp_edit_id').value=id;
-  document.getElementById('dp_f_date').value=data.plan_date||'';
-  document.getElementById('dp_f_line').value=data.line||'';
-  document.getElementById('dp_f_proc').value=data.process_type||'';
-  document.getElementById('dp_f_cust').value=data.customer||'';
-  document.getElementById('dp_f_model').value=data.model_bom||'';
-  document.getElementById('dp_f_qty').value=data.plan_qty||'';
-  document.getElementById('dp_f_seq').value=data.seq||1;
-  document.getElementById('dp_popup').classList.add('show');
+function setOpt(k,v){
+  if(k==='start'){if(!v)v=today();v=nextWork(v);if(v<today()){showToast('계획 시작일은 오늘부터 고를 수 있습니다');v=nextWork(today());}$('o_start').value=v;}
+  OPT[k]=v;calcPlan();drawPlan();
 }
-
-async function saveDp(){
-  const line=document.getElementById('dp_f_line').value;
-  const proc=document.getElementById('dp_f_proc').value;
-  const model=document.getElementById('dp_f_model').value.trim().toUpperCase();
-  const qty=parseInt(document.getElementById('dp_f_qty').value);
-  const date=document.getElementById('dp_f_date').value;
-  if(!line||!proc||!model||!qty||!date){showToast('⚠️ 필수 항목을 입력하세요');return;}
-  const id=document.getElementById('dp_edit_id').value;
-  const payload={plan_date:date,line,process_type:proc,customer:document.getElementById('dp_f_cust').value,
-    model_bom:model,plan_qty:qty,seq:parseInt(document.getElementById('dp_f_seq').value)||1};
-  try{
-    if(id){await sb.from('mfg_daily_plan').update(payload).eq('id',id);}
-    else{await sb.from('mfg_daily_plan').insert({...payload,status:'대기'});}
-    closePop('dp_popup');showToast('✅ 저장 완료');loadDp();
-  }catch(e){showToast('❌ 저장 실패');console.error(e);}
-}
-
-async function deleteDp(id){
-  if(!confirm('삭제하시겠습니까?'))return;
-  await sb.from('mfg_daily_plan').delete().eq('id',id);
-  showToast('🗑 삭제 완료');loadDp();
-}
-
-async function openDpFromCp(){
-  const date=document.getElementById('dp_date').value||today();
-  document.getElementById('dfc_date').value=date;
-  document.getElementById('dp_from_cp_popup').classList.add('show');
-  await loadDfcList();
-}
-
-async function loadDfcList(){
-  const{data}=await sb.from('mfg_customer_plan').select('*')
-    .in('status',['대기','진행중']).order('plan_date').limit(50);
-  const el=document.getElementById('dfc_list');
-  _cpPending=data||[];
-  if(!_cpPending.length){el.innerHTML='<div style="text-align:center;padding:20px;color:#bbb;font-size:12px;">대기중인 고객계획 없음</div>';return;}
-  el.innerHTML=_cpPending.map((r,i)=>`
-    <div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1.5px solid var(--border);border-radius:8px;margin-bottom:6px;">
-      <input type="checkbox" id="dfc_chk_${i}" value="${i}" style="width:16px;height:16px;accent-color:var(--pri);">
-      <label for="dfc_chk_${i}" style="flex:1;cursor:pointer;">
-        <div style="font-family:var(--mono);font-weight:800;font-size:13px;color:var(--pri)">${r.model_code}</div>
-        <div style="font-size:11px;color:var(--text-s);">${r.customer} · 납기 ${fmtDate(r.plan_date)} · ${num(r.plan_qty)}대</div>
-      </label>
-      <div style="display:flex;gap:4px;flex-direction:column;">
-        <div style="display:flex;gap:4px;">
-          <label style="font-size:10px;font-weight:700;color:#1d4ed8;">TOP라인</label>
-          <select id="dfc_top_line_${i}" style="font-size:11px;padding:3px 6px;border-radius:5px;border:1px solid var(--border);">
-            <option value="">-</option><option>1라인</option><option>2라인</option><option>3라인</option>
-          </select>
-        </div>
-        <div style="display:flex;gap:4px;">
-          <label style="font-size:10px;font-weight:700;color:#854d0e;">BOT라인</label>
-          <select id="dfc_bot_line_${i}" style="font-size:11px;padding:3px 6px;border-radius:5px;border:1px solid var(--border);">
-            <option value="">-</option><option>1라인</option><option>2라인</option><option>3라인</option>
-          </select>
-        </div>
-        <div style="display:flex;gap:4px;">
-          <label style="font-size:10px;font-weight:700;color:#065f46;">조립</label>
-          <select id="dfc_asy_line_${i}" style="font-size:11px;padding:3px 6px;border-radius:5px;border:1px solid var(--border);">
-            <option value="">-</option><option>조립라인</option>
-          </select>
-        </div>
-      </div>
-      <input type="number" id="dfc_qty_${i}" placeholder="수량" value="${r.plan_qty||''}" style="width:70px;font-size:12px;font-weight:700;padding:6px 8px;border-radius:6px;border:1.5px solid var(--border);">
-    </div>
-  `).join('');
-}
-
-async function createDpFromCp(){
-  const date=document.getElementById('dfc_date').value;
-  if(!date){showToast('⚠️ 작업일을 선택하세요');return;}
-  const entries=[];
-  _cpPending.forEach((r,i)=>{
-    const chk=document.getElementById(`dfc_chk_${i}`);
-    if(!chk||!chk.checked)return;
-    const qty=parseInt(document.getElementById(`dfc_qty_${i}`).value)||r.plan_qty||0;
-    const topLine=document.getElementById(`dfc_top_line_${i}`).value;
-    const botLine=document.getElementById(`dfc_bot_line_${i}`).value;
-    const asyLine=document.getElementById(`dfc_asy_line_${i}`).value;
-    const modelBase=normModel(r.model_code);
-    if(topLine)entries.push({plan_date:date,line:topLine,customer:r.customer,
-      model_bom:modelBase+'_TOP',process_type:'SMT_TOP',plan_qty:qty,seq:1,status:'대기',customer_plan_id:r.id});
-    if(botLine)entries.push({plan_date:date,line:botLine,customer:r.customer,
-      model_bom:modelBase+'_BOT',process_type:'SMT_BOT',plan_qty:qty,seq:2,status:'대기',customer_plan_id:r.id});
-    if(asyLine)entries.push({plan_date:date,line:asyLine,customer:r.customer,
-      model_bom:modelBase+'_ASSY',process_type:'ASSY',plan_qty:qty,seq:3,status:'대기',customer_plan_id:r.id});
+const active=()=>D.plan.filter(p=>p.status!=='취소');
+function doneMap(){const m={};D.result.forEach(r=>{if(r.plan_id){const x=m[r.plan_id]=m[r.plan_id]||{};x[r.process]=(x[r.process]||0)+r.good_qty;}});return m;}
+function calcPlan(){
+  if(!READY)return;
+  const by={};D.result.forEach(r=>{if(r.job_id)by[r.job_id]=(by[r.job_id]||0)+r.good_qty;});
+  const kept=D.job.filter(j=>j.work_date>=OPT.start&&by[j.id]!=null).map(j=>({plan_id:j.plan_id,process:j.process,work_date:j.work_date,qty:j.qty,good:by[j.id]}));
+  SC=K.schedule({plans:active(),done:doneMap(),kept,start:OPT.start,hol:D.hol,capa:CAPA,men:OPT.men,max:+D.set.day_hours+(OPT.ot?+D.set.ot_hours:0),asmLead:D.set.asm_lead_days,smtLead:OPT.smt});
+  // 확정한 작업과 지금 계산이 같은지
+  const sig=(L,d,q,p)=>{const m={};L.forEach(x=>{const k=x[p]+'|'+x[d];m[k]=(m[k]||0)+x[q];});return Object.keys(m).sort().map(k=>k+'='+m[k]).join(';');};
+  PX={};
+  D.plan.forEach(p=>{
+    const r=SC.plan[p.id];
+    if(!r){PX[p.id]={t:'취소',c:'c',st:'취소',late:false};return;}
+    const end=r.asm?r.asm[1]:null,x={end,late:false,ems:false};
+    if(r.need===0){x.t='재고로 가능';x.c='c grn';x.ok=true;}
+    else if(r.done){x.t='완료';x.c='c grn';x.ok=true;}
+    else if(r.left.some(v=>v>0)){x.t='기간 안에 못 만듦';x.c='c red';x.late=true;}
+    else if(p.ems_date&&end>=p.ems_date){x.t='EMS보다 늦음';x.c='c red';x.late=x.ems=true;}
+    else if(end>r.due){x.t=K.gap(end,r.due)+'일 늦음';x.c='c red';x.late=true;}
+    else if(r.nocapa.length){x.t='날짜만 계산';x.c='c amb';x.tip='CAPA 없음: '+r.nocapa.join(', ');}
+    else if(r.est){x.t='맞음(추정)';x.c='c amb';x.tip=OPT.men+'명 조립 시간을 아직 재지 않아 인원 비율로 추정';}
+    else{x.t='맞음';x.c='c grn';}
+    const cj=D.job.filter(j=>j.plan_id===p.id&&j.work_date>=OPT.start&&by[j.id]==null),nj=SC.jobs.filter(b=>b.plan===p.id);
+    x.st=p.status!=='확정'?'미확정':sig(cj,'work_date','qty','process')===sig(nj,'date','q','p')?'확정':'확정 후 바뀜';
+    PX[p.id]=x;
   });
-  if(!entries.length){showToast('⚠️ 항목을 선택하고 라인을 지정하세요');return;}
-  try{
-    await sb.from('mfg_daily_plan').insert(entries);
-    closePop('dp_from_cp_popup');
-    showToast(`✅ ${entries.length}개 일일계획 생성 완료`);
-    document.getElementById('dp_date').value=date;
-    loadDp();
-  }catch(e){showToast('❌ 생성 실패');console.error(e);}
+}
+const span=x=>!x?'-':x[0]===x[1]?md(x[0]):md(x[0]).split(' ')[0]+'~'+md(x[1]).split(' ')[0];
+const emsDiff=p=>p.ems_qty==null?null:p.ems_qty-p.lg_qty;
+function planHit(p){const q=PV.q.trim().toLowerCase();return !q||[p.model_code,p.model_code.replace(/_/g,''),p.ems_name,p.note].some(v=>String(v||'').toLowerCase().includes(q));}
+const PF={on:['진행',p=>p.status!=='취소'&&!PX[p.id].ok],late:['늦음',p=>PX[p.id].late],diff:['LG·EMS 수량 다름',p=>p.status!=='취소'&&!!emsDiff(p)],done:['완료',p=>p.status!=='취소'&&!!PX[p.id].ok],cancel:['취소',p=>p.status==='취소'],all:['전체',()=>true]};
+function setPF(k){PV.f=k;T.pl.page=1;drawPlan();}
+function setPV(v){PV.v=v;drawPlan();}
+function setPt(k){PV.pt=k;drawParts();}
+function drawPlan(){
+  chips('pl_view',[[1,'LG → EMS → SME 계획표'],[2,'SME 작업 순서']],PV.v,'setPV');
+  $('pl_v1').style.display=PV.v===1?'':'none';$('pl_v2').style.display=PV.v===2?'':'none';
+  const base=READY?D.plan.filter(planHit):[];
+  if(PV.v===1)chips('pl_chips',Object.keys(PF).map(k=>[k,PF[k][0],READY?base.filter(PF[k][1]).length:0,k==='late']),PV.f,'setPF');else $('pl_chips').innerHTML='';
+  const R=p=>SC.plan[p.id]||{};
+  const pcols=[
+    C('model','모델',128,p=>p.model_code,{cls:'b',tip:p=>p.model_code+(p.note?' — '+p.note:'')}),
+    C('lg','LG 생산일',82,p=>md(p.lg_date),{cls:'c b',th:'lg',num:p=>Date.parse(p.lg_date),xl:p=>p.lg_date}),C('lgq','LG 수량',70,p=>nf(p.lg_qty),{cls:'c',th:'lg',num:p=>p.lg_qty,xl:p=>p.lg_qty}),
+    C('chg','지난 계획\n대비',74,p=>{const d=p.prev_lg_qty==null?0:p.lg_qty-p.prev_lg_qty;return d?(d>0?'+':'')+nf(d):'-';},{cls:'c',th:'lg',num:p=>p.prev_lg_qty==null?0:p.lg_qty-p.prev_lg_qty}),
+    C('emn','EMS 업체',84,p=>p.ems_name,{cls:'c',th:'em'}),C('emd','EMS 생산일',82,p=>md(p.ems_date),{cls:'c',th:'em',num:p=>p.ems_date?Date.parse(p.ems_date):0,xl:p=>p.ems_date||''}),C('emq','EMS 수량',70,p=>p.ems_qty==null?'-':nf(p.ems_qty),{cls:'c',th:'em',num:p=>p.ems_qty||0,xl:p=>p.ems_qty}),
+    C('df','LG와\n차이',62,p=>{const d=emsDiff(p);return d?(d>0?'+':'')+nf(d):'-';},{cls:p=>emsDiff(p)?'c amb':'c',th:'em',num:p=>emsDiff(p)||0}),
+    C('fg','완제품\n재고',64,p=>nf(p.fg_stock),{cls:'c',th:'sm2',num:p=>p.fg_stock,xl:p=>p.fg_stock}),C('need','만들\n수량',64,p=>nf(K.needQty(p)),{cls:'c b',th:'sm2',num:K.needQty,xl:K.needQty}),
+    C('made','조립\n완료 수량',72,p=>nf(K.needQty(p)-((R(p).rem||[0,0,K.needQty(p)])[2])),{cls:'c',th:'sm2',num:p=>K.needQty(p)-((R(p).rem||[0,0,K.needQty(p)])[2])}),
+    C('top','SMT TOP',86,p=>span(R(p).top),{cls:'c',th:'sm2',num:p=>R(p).top?Date.parse(R(p).top[0]):0}),C('bot','SMT BOT',86,p=>span(R(p).bot),{cls:'c',th:'sm2',num:p=>R(p).bot?Date.parse(R(p).bot[0]):0}),
+    C('due',`조립 완료\n기준(−${D.set?D.set.asm_lead_days:7}일)`,86,p=>md(R(p).due),{cls:'c',th:'sm2',num:p=>R(p).due?Date.parse(R(p).due):0,xl:p=>R(p).due||''}),
+    C('end','조립 완료\n예정',86,p=>md((PX[p.id]||{}).end)+(p.fix_date?' 지정':''),{cls:'c b',th:'sm2',num:p=>PX[p.id].end?Date.parse(PX[p.id].end):0,xl:p=>PX[p.id].end||''}),
+    C('res','판정',100,p=>PX[p.id].t,{cls:p=>PX[p.id].c,th:'sm2',tip:p=>PX[p.id].tip||PX[p.id].t}),C('st','확정',88,p=>PX[p.id].st,{cls:p=>PX[p.id].st==='확정 후 바뀜'?'c amb':'c',th:'sm2'}),
+    C('note','비고',110,p=>p.note)];
+  if(PV.v===1)table('pl',pcols,READY?base.filter(PF[PV.f][1]):[],{pager:true,all:D.plan.length,empty:D.plan.length?'조건에 맞는 계획이 없습니다':'생산계획이 없습니다. 「＋ 직접 추가」 또는 「엑셀 올리기」로 LG 생산계획을 넣어 주세요',row:p=>(p.status==='취소'?'stop ':'')+'pk',click:p=>openPlan(p.id)});
+  if(!READY)return;
+  const pm={};D.plan.forEach(p=>pm[p.id]=p);
+  const hr=b=>{const c=CAPA.get(b.p,b.model,OPT.men);return c?b.q/c.hour:null;};
+  if(PV.v===2)table('jb',[C('d','작업일',100,b=>md(b.date),{cls:'c b',num:b=>Date.parse(b.date),xl:b=>b.date}),C('p','공정',90,b=>b.p,{cls:'c navy',num:b=>PS.indexOf(b.p)}),C('m','모델',150,b=>b.model,{cls:'c b'}),C('q','수량',90,b=>nf(b.q)+unit(b.p),{cls:'c b',num:b=>b.q,xl:b=>b.q}),
+      C('h','걸리는 시간',100,b=>hr(b)==null?'CAPA 없음':nf(hr(b),1)+'시간',{cls:b=>hr(b)==null?'c amb':'c',num:b=>hr(b)||0}),C('lg','맞춰야 할 LG 생산일',140,b=>md(pm[b.plan].lg_date),{cls:'c',num:b=>Date.parse(pm[b.plan].lg_date),xl:b=>pm[b.plan].lg_date}),C('e','EMS 업체',110,b=>pm[b.plan].ems_name,{cls:'c'}),C('s','확정',100,b=>PX[b.plan].st,{cls:b=>PX[b.plan].st==='확정 후 바뀜'?'c amb':'c'})],
+    SC.jobs.filter(b=>planHit(pm[b.plan])),{pager:true,empty:'작업할 계획이 없습니다'});
+  // 요약
+  const A=active(),sum=f=>A.reduce((a,p)=>a+f(p),0),need=sum(p=>SC.plan[p.id].need),ok=sum(p=>Math.min(SC.plan[p.id].need,SC.plan[p.id].inTime));
+  $('pl_sum').innerHTML=`<span>만들 수량 <b>${nf(need)}대</b></span><span>${D.set.asm_lead_days}일 전 기준 맞음 <b style="color:var(--ok)">${nf(ok)}대</b></span><span>기준보다 늦음 <b style="color:${need>ok?'var(--red)':'inherit'}">${nf(need-ok)}대</b></span><span>EMS 생산일보다 늦음 <b style="color:${A.some(p=>PX[p.id].ems)?'var(--red)':'inherit'}">${A.filter(p=>PX[p.id].ems).length}건</b></span><span>확정 필요 <b>${A.filter(p=>!PX[p.id].ok&&PX[p.id].st!=='확정').length}건</b></span>`;
+  const nc=[...new Set(A.filter(p=>SC.plan[p.id].nocapa.length).map(p=>p.model_code))];
+  $('pl_warn').style.display=nc.length?'':'none';
+  $('pl_warn').innerHTML=nc.length?`<b>CAPA가 없는 모델 ${nc.length}개</b> — ${esc(nc.slice(0,6).join(', '))}${nc.length>6?' 외':''}. 날짜만 계산했고, 하루에 다 만들 수 있는지는 확인하지 못했습니다. 「④ CAPA 기준」에 작업시간을 넣으면 반영됩니다.`:'';
+  // 날짜별 부하
+  const max=+D.set.day_hours+(OPT.ot?+D.set.ot_hours:0),LR=SC.days.map((d,i)=>({d,h:PS.map(p=>SC.load[p][i].h),q:PS.map(p=>SC.jobs.filter(b=>b.d===i&&b.p===p).reduce((a,b)=>a+b.q,0))})).filter(r=>r.h.some(v=>v>0)||r.q.some(v=>v>0));
+  table('ld',[C('d','작업일',90,r=>md(r.d),{cls:'c b',num:r=>Date.parse(r.d)})].concat(PS.map((p,i)=>C('p'+i,p==='조립'?'조립(코팅 포함)':p,130,r=>r.h[i]?nf(r.h[i],1)+'시간 ('+pct(r.h[i]/max*100)+')':r.q[i]?nf(r.q[i])+unit(p)+' (CAPA 없음)':'-',{cls:r=>r.h[i]>max+.05?'c red':'c',num:r=>r.h[i]}))),LR,{empty:'계획이 없습니다'});
+  drawParts();
+}
+function partRows(){
+  const st={};D.stock.forEach(s=>{const x=st[s.lg_pn]=st[s.lg_pn]||{q:0};if(s.location==='자재실')x.q+=(+s.qty||0);});
+  const U={};SC.jobs.forEach(b=>(BOMOF[b.model]||[]).forEach(x=>{if(x.p!==b.p||!x.q)return;const u=U[x.pn]=U[x.pn]||{pn:x.pn,ds:x.ds,pr:x.pr,need:0,by:[]};u.need+=x.q*b.q;u.by.push([b.date,x.q*b.q]);}));
+  return Object.values(U).map(u=>{
+    const s=st[u.pn];u.st=s?s.q:null;u.sh=s?Math.max(0,u.need-s.q):null;u.from=null;
+    if(u.sh>0){let c=0;for(const [d,q] of u.by.sort((a,b)=>a[0]<b[0]?-1:1)){c+=q;if(c>u.st){u.from=d;break;}}}
+    return u;
+  }).sort((a,b)=>(b.sh||0)-(a.sh||0)||a.pn.localeCompare(b.pn));
+}
+function drawParts(){
+  const L=partRows(),F={short:u=>u.sh>0,none:u=>u.st===null,all:()=>true};
+  chips('pt_chips',[['short','부족',L.filter(F.short).length,1],['none','재고 자료 없음',L.filter(F.none).length],['all','전체',L.length]],PV.pt,'setPt');
+  table('pt',[C('pn','LG품번',125,u=>u.pn,{cls:'b'}),C('ds','품명',150,u=>u.ds),C('pr','구분',85,u=>u.pr,{cls:'c'}),C('need','필요',85,u=>nf(u.need),{cls:'r',num:u=>u.need,xl:u=>u.need}),C('st','자재실 재고',90,u=>u.st===null?'자료 없음':nf(u.st),{cls:'r',num:u=>u.st===null?-1:u.st}),
+    C('sh','부족',85,u=>u.sh>0?nf(u.sh):'-',{cls:u=>u.sh>0?'r red':'r',num:u=>u.sh||0}),C('from','부족 시작',85,u=>md(u.from),{cls:'c',num:u=>u.from?Date.parse(u.from):0,xl:u=>u.from||''})],L.filter(F[PV.pt]),{empty:PV.pt==='short'?'부족한 부품이 없습니다':'자료가 없습니다'});
+  const nb=[...new Set(SC.jobs.filter(b=>!BOMOF[b.model]).map(b=>b.model))];$('pt_nobom').innerHTML=nb.length?`<br><b style="color:var(--red)">BOM이 없어 계산하지 못한 모델: ${esc(nb.join(', '))}</b>`:'';
+}
+async function confirmPlan(){
+  const A=active().filter(p=>!PX[p.id].ok||PX[p.id].st==='확정 후 바뀜');if(!A.length)return showToast('확정할 계획이 없습니다');
+  const ids=A.map(p=>p.id),jobs=SC.jobs.filter(b=>ids.includes(b.plan)).map(b=>({plan_id:b.plan,process:b.p,work_date:b.date,qty:b.q,men:b.p==='조립'?OPT.men:null}));
+  const late=A.filter(p=>PX[p.id].late).length,nc=A.filter(p=>SC.plan[p.id].nocapa.length).length;
+  if(!confirm(`계획 ${A.length}건을 확정할까요?\n작업 ${jobs.length}개가 일일 생산실적의 계획으로 나옵니다.`+(late?`\n· 늦는 계획 ${late}건 포함`:'')+(nc?`\n· CAPA가 없어 날짜만 계산한 계획 ${nc}건 포함`:'')+`\n${md(OPT.start)}부터의 이전 확정 작업은 새 내용으로 바뀝니다(실적이 들어간 작업은 그대로).`))return;
+  const bt=$('pl_ok');bt.disabled=true;
+  try{const {data,error}=await sb.rpc('mfg_plan_confirm',{p_from:OPT.start,p_plans:ids,p_jobs:jobs});if(error)throw error;await reload(['plan','job','result']);showToast('확정했습니다 — 작업 '+data+'개');}
+  catch(e){console.error(e);alert('확정하지 못했습니다.\n'+errMsg(e));}finally{bt.disabled=false;}
 }
 
-// ════════════════════════════════
-// 탭3: 생산 실행
-// ════════════════════════════════
-async function loadEx(){
-  const date=document.getElementById('ex_date').value;
-  const line=document.getElementById('ex_line').value;
-  if(!date||!line){document.getElementById('ex_list').innerHTML='<div style="text-align:center;padding:32px;color:#bbb;font-size:13px;">날짜와 라인을 선택하세요</div>';return;}
-  document.getElementById('ex_date_label').textContent=`${date} · ${line}`;
-  const{data}=await sb.from('mfg_daily_plan').select('*').eq('plan_date',date).eq('line',line).order('seq');
-  _exPlan=data||[];
-
-  // 진행중 WO 조회
-  const{data:wos}=await sb.from('mfg_work_order').select('*')
-    .eq('work_date',date).eq('line',line).order('created_at',{ascending:false});
-  const woMap={};
-  (wos||[]).forEach(w=>woMap[w.daily_plan_id]=w);
-
-  renderExList(_exPlan,woMap);
-  // 현재 진행중 WO 표시
-  const running=(wos||[]).find(w=>w.status==='생산중'||w.status==='피더체크중'||w.status==='준비중');
-  if(running)showCurWo(running);
-  else hideCurWo();
-
-  // 진행상황 표시
-  const done=_exPlan.filter(p=>p.status==='완료'||p.status==='이월'||p.status==='DROP').length;
-  document.getElementById('ex_progress').textContent=`${done}/${_exPlan.length} 완료`;
+// ══ 입력 창 ══
+function field(id,label,val,o){
+  o=o||{};let inp;
+  if(o.opts)inp=`<select class="inp" id="${id}">${o.opts.map(x=>{const v=Array.isArray(x)?x[0]:x,l=Array.isArray(x)?x[1]:x;return `<option value="${esc(v)}"${String(val==null?'':val)===String(v)?' selected':''}>${esc(l)}</option>`;}).join('')}</select>`;
+  else inp=`<input class="inp" id="${id}" type="${o.type||'text'}" value="${esc(val)}"${o.type==='number'?` min="${o.min||0}" step="${o.step||1}"`:''}${o.list?` list="${o.list}"`:''}${o.ph?` placeholder="${esc(o.ph)}"`:''} autocomplete="off">`;
+  return `<div class="fg${o.wide?' w':''}"><label for="${id}">${esc(label)}</label>${inp}${o.hint?`<div class="hint">${esc(o.hint)}</div>`:''}</div>`;
+}
+function openEd(title,html,save,del,isNew){
+  $('ed_t').textContent=title;$('ed_b').innerHTML=html;$('ed').classList.add('on');
+  const sv=$('ed_save');sv.setAttribute('data-perm',isNew?'c':'u');if(window.SMERP_AUTH&&SMERP_AUTH.apply&&SMERP_AUTH.personal)SMERP_AUTH.apply($('ed'));sv.disabled=false;
+  sv.onclick=async()=>{if(sv.disabled)return;sv.disabled=true;try{if(await save())closeOv('ed');}catch(e){console.error(e);alert('저장하지 못했습니다.\n'+errMsg(e));}finally{sv.disabled=false;}};
+  $('ed_del').style.visibility=del?'visible':'hidden';$('ed_del').onclick=del?async()=>{if(await del())closeOv('ed');}:null;
+}
+const val=id=>$(id).value.trim();
+function int(id,label,must){const s=val(id);if(s===''){if(must)throw new Error(label+'을(를) 적어 주세요');return null;}const n=Number(s);if(!Number.isInteger(n)||n<0)throw new Error(label+'은(는) 0 이상의 정수로 적어 주세요');return n;}
+async function writeRow(tb,id,p){
+  const q=id?sb.from(tb).update(p).eq('id',id):sb.from(tb).insert(p);const {data,error}=await q.select('id');
+  if(error)throw error;if(!data||!data.length)throw new Error('저장된 줄이 없습니다. 다른 사람이 지웠거나 권한이 없을 수 있습니다. 새로고침 후 확인해 주세요');return data[0].id;
+}
+async function delRow(tb,id){
+  if(!confirm('정말 삭제하시겠습니까?'))return false;
+  try{const {data,error}=await sb.from(tb).delete().eq('id',id).select('id');if(error)throw error;if(!data||!data.length)throw new Error('이미 삭제되었거나 권한이 없습니다');showToast('삭제했습니다');return true;}
+  catch(e){console.error(e);alert('삭제하지 못했습니다.\n'+errMsg(e));return false;}
+}
+function openPlan(id){
+  const p=id?D.plan.find(x=>x.id===id):{status:'계획',fg_stock:0,ems_name:'대영전자'};if(!p||!READY)return;
+  const used=id?D.result.filter(r=>r.plan_id===id).length:0;
+  openEd(id?'생산계획 수정':'생산계획 직접 추가',
+    field('e_m','모델 (필수)',p.model_code,{wide:1,list:'models',ph:'예: EBR850649_85'})+field('e_ld','LG 생산일 (필수)',p.lg_date,{type:'date'})+field('e_lq','LG 수량 (필수)',p.lg_qty,{type:'number'})+
+    field('e_en','EMS 업체',p.ems_name)+field('e_ed','EMS 생산일',p.ems_date,{type:'date'})+field('e_eq','EMS 수량',p.ems_qty,{type:'number',hint:'비우면 LG 수량으로 만듭니다'})+field('e_fg','완제품 재고',p.fg_stock,{type:'number',hint:'만들 수량에서 뺍니다'})+
+    field('e_fx','조립일 직접 지정',p.fix_date,{type:'date',hint:'비우면 자동 계산'})+field('e_st','상태',p.status==='취소'?'취소':'계획',{opts:[['계획','진행'],['취소','취소']]})+field('e_nt','비고',p.note,{wide:1}),
+    async()=>{
+      const m=K.model(val('e_m')),ld=val('e_ld');if(!m)throw new Error('모델을 적어 주세요');if(!ld)throw new Error('LG 생산일을 적어 주세요');
+      if(!BOMOF[m]&&(!id||m!==p.model_code)&&!confirm(m+'은(는) BOM에 없는 모델입니다. 그대로 저장할까요?'))return false;
+      if(used&&m!==p.model_code)throw new Error('이미 실적이 '+used+'건 들어간 계획이라 모델은 바꿀 수 없습니다');
+      await writeRow('mfg_prod_plan',id,{model_code:m,lg_date:ld,lg_qty:int('e_lq','LG 수량',1),ems_name:val('e_en'),ems_date:val('e_ed')||null,ems_qty:int('e_eq','EMS 수량'),fg_stock:int('e_fg','완제품 재고')||0,fix_date:val('e_fx')||null,status:val('e_st')==='취소'?'취소':(p.status==='취소'?'계획':p.status),note:val('e_nt')||null});
+      await reload(['plan']);showToast('저장하고 SME 계획을 다시 계산했습니다');return true;
+    },id?async()=>{if(used){alert('실적이 '+used+'건 들어간 계획은 지울 수 없습니다. 상태를 「취소」로 바꿔 주세요.');return false;}if(!await delRow('mfg_prod_plan',id))return false;await reload(['plan','job']);return true;}:null,!id);
+}
+function openSet(){
+  const s=D.set;if(!s)return;
+  openEd('생산관리 기준값',field('s_dh','정상 근무 가동시간(시간)',s.day_hours,{type:'number',step:'0.1'})+field('s_oh','잔업 가동시간(시간)',s.ot_hours,{type:'number',step:'0.1'})+field('s_al','조립 완료 — LG 생산일 며칠 전(달력)',s.asm_lead_days,{type:'number'})+field('s_sl','SMT — 조립 완료 며칠 전(근무일)',s.smt_lead_days,{type:'number',min:1})+
+    field('s_mn','조립라인 지금 인원',s.asm_men,{type:'number',min:1})+field('s_gd','목표: 하루 CAPA 대비(%)',s.goal_day,{type:'number',hint:'비우면 목표 표시 안 함'})+field('s_gr','목표: 작업시간 CAPA 대비(%)',s.goal_run,{type:'number'})+field('s_dr','비가동 사유 (쉼표로 구분)',s.down_reasons.join(', '),{wide:1}),
+    async()=>{
+      const n=(id,l,min,max)=>{const v=Number(val(id));if(val(id)===''||!isFinite(v)||v<min||v>max)throw new Error(l+': '+min+'~'+max+' 사이로 적어 주세요');return v;};
+      const g=id=>val(id)===''?null:n(id,'목표',1,200),dr=[...new Set(val('s_dr').split(',').map(x=>x.trim()).filter(Boolean))];if(!dr.length)throw new Error('비가동 사유를 하나 이상 적어 주세요');
+      const w=(id,l,a,b)=>{const v=n(id,l,a,b);if(!Number.isInteger(v))throw new Error(l+'은(는) 정수로 적어 주세요');return v;};
+      const {data,error}=await sb.from('mfg_prod_set').update({day_hours:n('s_dh','정상 근무 가동시간',1,24),ot_hours:n('s_oh','잔업 가동시간',0,16),asm_lead_days:w('s_al','조립 완료 기준',0,60),smt_lead_days:w('s_sl','SMT 기준',1,30),asm_men:w('s_mn','조립 인원',1,50),goal_day:g('s_gd'),goal_run:g('s_gr'),down_reasons:dr}).eq('id',1).select('id');
+      if(error)throw error;if(!data.length)throw new Error('권한이 없습니다');OPT.men=OPT.smt=null;await reload(['set']);showToast('저장했습니다');return true;
+    },null,false);
 }
 
-function renderExList(list,woMap){
-  const el=document.getElementById('ex_list');
-  if(!list.length){el.innerHTML='<div style="text-align:center;padding:32px;color:#bbb;font-size:13px;">해당 날짜·라인의 계획이 없습니다</div>';return;}
-  el.innerHTML=list.map(r=>{
-    const wo=woMap[r.id];
-    const stClass={대기:'',진행중:'run',피더체크중:'fc',완료:'done',이월:'roll',DROP:'drop'}[r.status]||'';
-    const stBadge={
-      '대기':'<span class="badge b-wait">대기</span>',
-      '진행중':'<span class="badge b-run">생산중</span>',
-      '피더체크중':'<span class="badge b-fc">피더체크</span>',
-      '완료':'<span class="badge b-ok">완료</span>',
-      '이월':'<span class="badge b-roll">이월</span>',
-      'DROP':'<span class="badge b-drop">DROP</span>',
-    }[r.status]||`<span class="badge b-wait">${r.status}</span>`;
-    let btns='';
-    if(r.status==='대기'){
-      btns=`<button class="btn btn-ok btn-sm" onclick="openStartPopup(${r.id})">▶ 생산 시작</button>`;
-    } else if(r.status==='피더체크중'){
-      btns=`<button class="btn btn-pri btn-sm" onclick="goFeederCheck()">🔍 피더체크 계속</button>`;
-    } else if(r.status==='생산중'){
-      btns=`<button class="btn btn-warn btn-sm" onclick="openComplete()">✅ 완료 등록</button>`;
-    }
-    const woInfo=wo?`<span style="font-size:11px;color:var(--text-s);font-family:var(--mono);">${wo.wo_no||''}</span>`:'';
-    return `<div class="wo-item ${stClass}">
-      <div class="wo-top">
-        <span style="background:#1e3a8a;color:#fff;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:800;">${r.seq}</span>
-        <span class="wo-model">${r.model_bom||'-'}</span>
-        <span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;padding:2px 8px;border-radius:5px;">${r.process_type||'-'}</span>
-        ${stBadge}
-        ${woInfo}
-      </div>
-      <div class="wo-info">
-        <span>📦 계획 <b>${num(r.plan_qty)}</b>장</span>
-        <span>🏢 ${r.customer||'-'}</span>
-        ${wo&&wo.good_qty!=null?`<span>✅ 양품 <b>${num(wo.good_qty)}</b>장</span>`:''}
-        ${wo&&wo.capa_rate!=null?`<span>⚡ 가동율 <b>${pct(wo.capa_rate)}</b></span>`:''}
-      </div>
-      ${btns?`<div class="wo-btn-row">${btns}</div>`:''}
-    </div>`;
+// ══ ② 일일 생산실적 ══
+const RV={d:today(),q:'',f:'전체'};
+let RF={id:null,job:null,auto:true};
+const capaOf=r=>r.capa_hour!=null?+r.capa_hour:((CAPA.get(r.process,r.model_code,r.men||(D.set?D.set.asm_men:3))||{}).hour||null);
+const needH=r=>{const c=capaOf(r);return c?r.good_qty/c:null;};
+function ratio(L){   // 하루·작업시간 CAPA 대비에 쓰는 합계
+  let nh=0,rn=0,rh=0,miss=0;L.forEach(r=>{const h=needH(r),m=K.runMin(r);if(h===null){miss++;return;}nh+=h;if(m>0){rn+=h;rh+=m/60;}});
+  return {nh,miss,run:rh?rn/rh*100:null,rh};
+}
+function setRF(k){RV.f=k;drawRes();}
+function rsDay(n){RV.d=K.plus(RV.d,n);rsNew(true);drawRes();}
+function drawRes(){
+  $('rs_date').value=RV.d;if(!READY)return;
+  const res=D.result.filter(r=>r.work_date===RV.d),usedJ=new Set(D.result.map(r=>r.job_id).filter(Boolean)),pm={};D.plan.forEach(p=>pm[p.id]=p);
+  const wait=D.job.filter(j=>j.work_date===RV.d&&!usedJ.has(j.id)&&pm[j.plan_id]&&pm[j.plan_id].status!=='취소').map(j=>({wait:true,job:j,process:j.process,model_code:pm[j.plan_id].model_code,plan_id:j.plan_id,plan_qty:j.qty,men:j.men,line:LINE[j.process]}));
+  const all=res.concat(wait),q=RV.q.trim().toLowerCase();
+  chips('rs_chips',['전체'].concat(PS).map(p=>[p,p,all.filter(r=>p==='전체'||r.process===p).length]),RV.f,'setRF');
+  const L=all.filter(r=>(RV.f==='전체'||r.process===RV.f)&&(!q||[r.model_code,r.note].some(v=>String(v||'').toLowerCase().includes(q)))).sort((a,b)=>PS.indexOf(a.process)-PS.indexOf(b.process)||(a.wait?1:0)-(b.wait?1:0)||String(a.start_time||'').localeCompare(String(b.start_time||'')));
+  const rate=r=>{const h=needH(r),m=K.runMin(r);return h!==null&&m>0?h/(m/60)*100:null;};
+  const nv=(k,l,w)=>C(k,l,w,r=>r[k]==null?'-':nf(r[k]),{cls:'c',num:r=>r[k]==null?-1:r[k],xl:r=>r[k]});
+  table('rs',[C('s','상태',60,r=>r.wait?'대기':'실적',{cls:r=>r.wait?'c amb':'c grn'}),C('process','공정',80,r=>r.process,{cls:'c navy',num:r=>PS.indexOf(r.process)}),C('line','라인',76,r=>r.line,{cls:'c'}),C('m','모델',130,r=>r.model_code,{cls:'c b'}),nv('plan_qty','계획',64),nv('good_qty','양품',64),nv('bad_qty','불량',56),
+    C('t','시작~종료',100,r=>r.start_time&&r.end_time?r.start_time.slice(0,5)+'~'+r.end_time.slice(0,5):'-',{cls:'c'}),C('run','가동(분)',68,r=>{const m=r.wait?null:K.runMin(r);return m===null?'-':nf(m);},{cls:'c',num:r=>K.runMin(r)||0}),
+    C('dn','비가동',110,r=>r.down_min?(r.down_reason||'')+' '+r.down_min+'분':'-',{cls:'c',num:r=>r.down_min||0}),nv('men','인원',54),C('rt','작업시간\nCAPA 대비',80,r=>r.wait?'-':capaOf(r)?pct(rate(r)):'CAPA 없음',{cls:r=>r.wait||capaOf(r)?'c b':'c amb',num:r=>rate(r)||0}),
+    C('lg','연결 계획',90,r=>r.plan_id&&pm[r.plan_id]?'LG '+md(pm[r.plan_id].lg_date):'-',{cls:'c'}),C('note','작업자·비고',120,r=>r.note),C('by','등록자',70,r=>r.created_by,{cls:'c'})],
+    L,{empty:'이 날의 계획과 실적이 없습니다. 오른쪽에서 실적을 바로 등록할 수 있습니다',row:r=>'pk'+((r.wait?RF.job&&RF.job.id===r.job.id&&!RF.id:RF.id===r.id)?' sel':''),click:r=>{r.wait?rsJob(r):rsEdit(r);drawRes();}});
+  $('rs_foot').textContent='실적 '+res.length+'건 · 대기 '+wait.length+'건 — 줄을 누르면 오른쪽에서 등록하거나 고칠 수 있습니다';
+  $('rs_sum').innerHTML=PS.map(p=>{
+    const A=res.filter(r=>r.process===p),s=(L2,k)=>L2.reduce((a,r)=>a+(+r[k]||0),0),good=s(A,'good_qty'),pl=s(A,'plan_qty')+s(wait.filter(r=>r.process===p),'plan_qty'),x=ratio(A),dy=A.length&&x.miss<A.length?x.nh/D.set.day_hours*100:null;
+    const g=(l,v,c)=>`<span>${l}</span><i><u class="${c}" style="width:${Math.min(100,Math.max(0,v||0))}%"></u></i><b>${pct(v)}</b>`;
+    return `<div><div style="display:flex;gap:8px;align-items:baseline"><h2>${p}</h2><span class="grow">${p==='조립'?'라인 1개 · 코팅 포함':LINE[p]}</span><span>계획 ${nf(pl)} · 불량 ${nf(s(A,'bad_qty'))}</span></div><div><span class="big">${nf(good)}</span> ${unit(p)} 양품 <span style="margin-left:12px">계획 달성 <b>${pl?pct(good/pl*100):'-'}</b></span></div><div class="gauge">${g('하루 CAPA 대비',dy,'')}${g('작업시간 대비',x.run,'l')}</div>${x.miss?`<span style="color:var(--warn);font-size:12px;font-weight:700">CAPA 없는 실적 ${x.miss}건은 비율에서 뺐습니다</span>`:''}</div>`;
   }).join('');
+  const w={};D.result.forEach(r=>{const m=w[r.model_code]=w[r.model_code]||{'SMT TOP':0,'SMT BOT':0,'조립':0};m[r.process]+=r.good_qty+(r.process==='조립'?r.bad_qty:0);});
+  let df=0,wt=0;Object.values(w).forEach(m=>{df+=Math.abs(m['SMT TOP']-m['SMT BOT']);wt+=Math.max(0,Math.min(m['SMT TOP'],m['SMT BOT'])-m['조립']);});
+  $('rs_wip').innerHTML=`<b style="color:var(--point)">공정 사이에 남은 수량(등록된 실적 전체)</b><span>TOP·BOT 수량 차이 <b>${nf(df)}장</b></span><span>조립 대기 <b>${nf(wt)}장</b></span><span>조립 대기 = TOP·BOT 중 적은 양품 − 조립 투입(양품+불량), 모델별 합</span>`;
+  const rs=$('rf_down_reason'),cv=rs.value;const op=[''].concat(D.set.down_reasons);if(cv&&!op.includes(cv))op.push(cv);rs.innerHTML=op.map(x=>`<option value="${esc(x)}">${esc(x||'없음')}</option>`).join('');rs.value=cv;
+  rfCalc();
 }
-
-function showCurWo(wo){
-  _curWo=wo;
-  document.getElementById('ex_cur_empty').style.display='none';
-  document.getElementById('ex_cur_wo').style.display='block';
-  document.getElementById('cw_no').textContent=wo.wo_no||'-';
-  document.getElementById('cw_model').textContent=wo.model_display||wo.model_bom||'-';
-  document.getElementById('cw_line').textContent=wo.line||'-';
-  document.getElementById('cw_type').textContent=wo.process_type||'-';
-  document.getElementById('cw_plan').textContent=num(wo.plan_qty);
-  document.getElementById('cw_start').textContent=fmtDt(wo.start_time);
-  document.getElementById('cw_k_plan').textContent=num(wo.plan_qty);
-  document.getElementById('cw_k_stat').textContent=wo.status||'-';
-
-  // 피더체크중 vs 생산중 버튼
-  const isFc=wo.status==='피더체크중';
-  document.getElementById('cw_fc_section').style.display=isFc?'block':'none';
-  document.getElementById('cw_run_section').style.display=(!isFc&&wo.status!=='완료')?'block':'none';
-
-  // 타이머 시작
-  clearInterval(_timerInv);
-  if(wo.start_time&&wo.status!=='완료'){
-    _timerInv=setInterval(()=>{
-      const elapsed=Math.floor((Date.now()-new Date(wo.start_time).getTime())/1000);
-      const h=Math.floor(elapsed/3600),m=Math.floor((elapsed%3600)/60),s=elapsed%60;
-      document.getElementById('cw_timer').textContent=
-        `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`;
-    },1000);
-  }
+const LINE={'SMT TOP':'1라인','SMT BOT':'2라인','조립':'조립라인'};
+const RFK=['process','line','plan_qty','good_qty','bad_qty','start_time','end_time','rest_min','down_min','men','down_reason','note'];
+function rfFill(r){
+  RFK.forEach(k=>{const el=$('rf_'+k);let v=r[k];if(k==='start_time'||k==='end_time')v=v?v.slice(0,5):'';if(k==='down_reason'&&v&&![...el.options].some(o=>o.value===v))el.add(new Option(v,v));el.value=v==null?'':v;});
+  $('rf_model').value=r.model_code||'';rfPlans(r.plan_id);
+  const ed=!!RF.id;$('rf_t').textContent=ed?'실적 수정':RF.job?'실적 등록 — 계획 '+nf(RF.job.qty)+unit(RF.job.process):'실적 등록';$('rf_del').style.visibility=ed?'visible':'hidden';$('rf_save').setAttribute('data-perm',ed?'u':'c');
+  if(window.SMERP_AUTH&&SMERP_AUTH.personal)SMERP_AUTH.apply($('pnl_rs'));rfCalc();
 }
-
-function hideCurWo(){
-  _curWo=null;
-  clearInterval(_timerInv);
-  document.getElementById('ex_cur_empty').style.display='block';
-  document.getElementById('ex_cur_wo').style.display='none';
+function rsNew(keep){const p=keep===true?$('rf_process').value:'SMT TOP';RF={id:null,job:null,auto:true};rfFill({process:p,line:LINE[p],bad_qty:0,rest_min:0,down_min:0,men:p==='조립'&&D.set?D.set.asm_men:null});}
+function rsJob(r){RF={id:null,job:r.job,auto:false};rfFill({process:r.process,line:LINE[r.process],model_code:r.model_code,plan_id:r.plan_id,plan_qty:r.plan_qty,bad_qty:0,rest_min:0,down_min:0,men:r.men});}
+function rsEdit(r){RF={id:r.id,job:null,auto:false,old:r};rfFill(r);}
+function rfProc(){const p=$('rf_process').value;$('rf_line').value=LINE[p];if(p==='조립'){if(!$('rf_men').value)$('rf_men').value=D.set.asm_men;}else if(!RF.id)$('rf_men').value='';if(RF.job&&RF.job.process!==p){RF.job=null;RF.auto=true;}rfPlans(RF.auto?undefined:$('rf_plan').value);rfCalc();}
+function rfModel(){$('rf_model').value=K.model($('rf_model').value);RF.job=null;RF.auto=true;rfPlans();rfCalc();}
+function autoPlan(p,m,dn){const L=active().filter(x=>x.model_code===m).sort((a,b)=>a.lg_date<b.lg_date?-1:1);dn=dn||doneMap();return L.find(x=>((dn[x.id]||{})[p]||0)<K.needQty(x))||null;}
+function rfPlans(sel){
+  const p=$('rf_process').value,m=K.model($('rf_model').value),dn=doneMap(),L=D.plan.filter(x=>x.model_code===m&&(x.status!=='취소'||String(x.id)===String(sel)));
+  if(sel===undefined||sel===null&&RF.auto){const a=autoPlan(p,m,dn);sel=a?a.id:'';}
+  $('rf_plan').innerHTML='<option value="">연결 안 함</option>'+L.map(x=>`<option value="${x.id}">LG ${md(x.lg_date)} · ${esc(x.ems_name||'EMS 없음')} · ${nf(K.needQty(x))}대 중 ${nf((dn[x.id]||{})[p]||0)} 완료</option>`).join('');$('rf_plan').value=sel==null?'':String(sel);
 }
-
-async function openStartPopup(planId){
-  const plan=_exPlan.find(p=>p.id===planId);
-  if(!plan)return;
-  _selDp=plan;
-  document.getElementById('sp_model').textContent=plan.model_bom||'-';
-  document.getElementById('sp_info').textContent=`${plan.line} · ${plan.process_type} · 계획 ${num(plan.plan_qty)}장`;
-  document.getElementById('sp_model_val').value=plan.model_bom||'';
-  document.getElementById('sp_qty').value=plan.plan_qty||'';
-  document.getElementById('sp_scan').value='';
-  const op=localStorage.getItem('mfg_operator')||'';
-  document.getElementById('sp_op').value=op;
-  document.getElementById('ex_start_popup').classList.add('show');
+function rfRow(){return {process:$('rf_process').value,model_code:K.model($('rf_model').value),good_qty:+$('rf_good_qty').value||0,start_time:$('rf_start_time').value||null,end_time:$('rf_end_time').value||null,rest_min:+$('rf_rest_min').value||0,down_min:+$('rf_down_min').value||0,men:+$('rf_men').value||null};}
+function keepCapa(r){const o=RF.old;return o&&o.capa_hour!=null&&o.process===r.process&&o.model_code===r.model_code&&(o.men||null)===(r.men||null)?+o.capa_hour:null;}
+function rfCalc(){
+  if(!READY)return;const r=rfRow();r.capa_hour=RF.id?keepCapa(r):null;
+  const m=K.runMin(r),e=CAPA.get(r.process,r.model_code,r.men||D.set.asm_men),c=capaOf(r),h=needH(r);
+  $('rf_calc').innerHTML=`가동 <b>${m===null?'-':nf(m)+'분'}</b> · 이 모델 시간당 CAPA <b>${c?nf(c)+unit(r.process)+(r.capa_hour==null&&e&&e.est?' (추정)':''):r.model_code?'없음':'-'}</b><br>작업시간 CAPA 대비 <b style="font-size:15px;color:var(--point)">${m>0&&h!==null&&r.good_qty?pct(h/(m/60)*100):'-'}</b>`;
 }
-
-function parseScan(val){
-  if(!val)return;
-  const parts=val.split(/[|;,\t]/);
-  const model=parts.find(p=>p.trim().length>4);
-  if(model)document.getElementById('sp_model_val').value=model.trim().toUpperCase();
-  const qty=parts.find(p=>/^\d{1,6}$/.test(p.trim()));
-  if(qty)document.getElementById('sp_qty').value=parseInt(qty.trim());
-}
-
-async function startProduction(){
-  const qty=parseInt(document.getElementById('sp_qty').value);
-  const op=document.getElementById('sp_op').value;
-  if(!qty||qty<=0){showToast('⚠️ 생산수량을 입력하세요');return;}
-  if(!op){showToast('⚠️ 작업자를 선택하세요');return;}
-  if(!_selDp){showToast('⚠️ 계획을 선택하세요');return;}
-
-  // WO 번호 생성
-  const lineCode={'1라인':'L1','2라인':'L2','3라인':'L3','조립라인':'LA'}[_selDp.line]||'LX';
-  const td=today().replace(/-/g,'');
-  const{data:existing}=await sb.from('mfg_work_order')
-    .select('wo_no').like('wo_no',`WO-${td}-${lineCode}-%`).order('wo_no',{ascending:false}).limit(1);
-  let seq=1;
-  if(existing&&existing.length){
-    const last=existing[0].wo_no;
-    seq=parseInt(last.split('-').pop()||'0')+1;
-  }
-  const woNo=`WO-${td}-${lineCode}-${String(seq).padStart(3,'0')}`;
-  const startTime=new Date().toISOString();
-
+async function rsSave(){
+  const b=$('rf_save');if(b.disabled)return;
   try{
-    // WO 생성
-    const{data:wo}=await sb.from('mfg_work_order').insert({
-      wo_no:woNo,work_date:today(),line:_selDp.line,
-      process_type:_selDp.process_type,model_bom:_selDp.model_bom,
-      model_display:_selDp.model_bom,customer:_selDp.customer,
-      plan_qty:qty,start_time:startTime,status:'피더체크중',
-      operator:op,daily_plan_id:_selDp.id
-    }).select().single();
+    const r=rfRow(),g=int('rf_good_qty','양품',1),bad=int('rf_bad_qty','불량')||0;if(!r.model_code)throw new Error('모델을 적어 주세요');if(g+bad===0)throw new Error('양품이나 불량 수량을 적어 주세요');
+    if(!!r.start_time!==!!r.end_time)throw new Error('시작과 종료 시간을 함께 적어 주세요');
+    const m=K.runMin(r);if(m!==null&&m<=0)throw new Error('가동시간이 0분 이하입니다. 시작·종료·휴식·비가동을 확인해 주세요');if(m>960&&!confirm('가동시간이 '+nf(m/60,1)+'시간입니다. 시작·종료 시간이 맞습니까?'))return;
+    if(r.down_min>0&&!$('rf_down_reason').value)throw new Error('비가동 사유를 골라 주세요');
+    if(!BOMOF[r.model_code]&&!RF.id&&!confirm(r.model_code+'은(는) BOM에 없는 모델입니다. 그대로 저장할까요?'))return;
+    const e=CAPA.get(r.process,r.model_code,r.men||D.set.asm_men),pid=$('rf_plan').value?+$('rf_plan').value:null;
+    const p={work_date:RF.id?RF.old.work_date:RV.d,process:r.process,line:$('rf_line').value,model_code:r.model_code,plan_id:pid,plan_qty:int('rf_plan_qty','계획'),good_qty:g,bad_qty:bad,start_time:r.start_time,end_time:r.end_time,rest_min:int('rf_rest_min','휴식')||0,down_min:int('rf_down_min','비가동')||0,down_reason:r.down_min?$('rf_down_reason').value:null,men:int('rf_men','인원')||null,capa_hour:(RF.id?keepCapa(r):null)||(e&&!e.est?Math.round(e.hour*100)/100:null),note:val('rf_note')||null};
+    const jp=RF.id?RF.old.job_id:RF.job?RF.job.id:null;p.job_id=jp&&D.job.some(j=>j.id===jp&&j.plan_id===pid&&j.process===p.process)?jp:null;
+    b.disabled=true;await writeRow('mfg_prod_result',RF.id,p);await reload(['plan','job','result']);rsNew(true);drawRes();showToast('저장했습니다');
+  }catch(e){console.error(e);alert('저장하지 못했습니다.\n'+errMsg(e));}finally{b.disabled=false;}
+}
+async function rsDel(){if(RF.id&&await delRow('mfg_prod_result',RF.id)){await reload(['result']);rsNew(true);drawRes();}}
 
-    // 일일계획 상태 업데이트
-    await sb.from('mfg_daily_plan').update({status:'진행중',work_order_id:wo.id}).eq('id',_selDp.id);
-
-    // sessionStorage 저장 (mfg_lot으로 인계)
-    sessionStorage.setItem('prod_wo',JSON.stringify({
-      wo_no:woNo,work_date:today(),line:_selDp.line,
-      model_bom:_selDp.model_bom,model_display:_selDp.model_bom,
-      plan_qty:qty,process_type:_selDp.process_type,operator:op
-    }));
-
-    closePop('ex_start_popup');
-    showToast(`✅ ${woNo} 생성 완료 — 피더체크 화면으로 이동합니다`);
-    setTimeout(()=>{goFeederCheck();},1200);
-  }catch(e){showToast('❌ WO 생성 실패');console.error(e);}
+// ══ ③ CAPA 대비 실적 ══
+const CV={m:today().slice(0,7),mode:'day'};
+function cpMove(n){const [y,m]=CV.m.split('-').map(Number),d=new Date(Date.UTC(y,m-1+n,1));CV.m=d.toISOString().slice(0,7);drawCp();}
+function setCM(k){CV.mode=k;drawCp();}
+function drawCp(){
+  $('cp_m').textContent=CV.m.slice(0,4)+'년 '+(+CV.m.slice(5))+'월';chips('cp_mode',[['day','하루 CAPA 대비'],['run','작업시간 CAPA 대비']],CV.mode,'setCM');
+  $('cp_help').textContent=CV.mode==='day'?'하루 가동시간을 얼마나 채웠는지 봅니다':'기계가 도는 동안 제 속도가 나왔는지 봅니다';if(!READY)return;
+  const A=D.result.filter(r=>r.work_date.slice(0,7)===CV.m),goal=CV.mode==='day'?D.set.goal_day:D.set.goal_run,DH=+D.set.day_hours;
+  $('cp_tr').innerHTML=PS.map(p=>{
+    const L=A.filter(r=>r.process===p),days=[...new Set(L.map(r=>r.work_date))].sort();
+    const V=days.map(d=>{const x=ratio(L.filter(r=>r.work_date===d));return {d,v:CV.mode==='day'?(x.nh?x.nh/DH*100:null):x.run};}),tr=ratio(L),n=V.filter(x=>x.v!==null).length,avg=CV.mode==='day'?(n?tr.nh/(DH*n)*100:null):tr.run;
+    return `<div class="trend"><div class="t"><h2 style="font-size:15px;color:var(--point)">${p}</h2><div style="font-size:12px">${p==='조립'?'라인 1개 · 코팅 포함':LINE[p]} · 실적 ${days.length}일</div><b style="font-size:24px">${pct(avg)}</b> <span style="font-size:12px">월평균</span></div>${V.length?`<div class="bars" role="img" aria-label="${p} 날짜별 CAPA 대비 실적, 월평균 ${pct(avg)}">${V.map(x=>`<div title="${x.d} ${pct(x.v)}"><span>${pct(x.v)}</span><u class="${goal!=null&&x.v!==null&&x.v<goal?'lo':''}" style="height:${Math.round(Math.min(120,x.v||0)*.68)}px"></u><span>${+x.d.slice(8)}일</span></div>`).join('')}</div>`:'<div class="empty" style="flex:1;padding:24px">이 달의 실적이 없습니다</div>'}</div>`;
+  }).join('')+`<div class="foot" style="border:none">${goal!=null?`파란 막대 = 목표 ${nf(goal)}% 이상, 주황 막대 = 목표 미만. `:'목표를 정하면 목표 미만인 날이 주황색으로 표시됩니다(생산계획 → 기준값). '}월평균은 실적이 있는 날만 계산하며, CAPA 없는 실적은 뺍니다.</div>`;
+  const g={};A.forEach(r=>{const k=r.process+'|'+r.model_code+'|'+(r.process==='조립'?r.men||'':'');(g[k]=g[k]||{p:r.process,m:r.model_code,men:r.process==='조립'?r.men:null,L:[]}).L.push(r);});
+  const G=Object.values(g).map(x=>{const tr=ratio(x.L),good=x.L.reduce((a,r)=>a+r.good_qty,0),T1=x.L.filter(r=>K.runMin(r)>0),h=T1.reduce((a,r)=>a+K.runMin(r)/60,0);return Object.assign(x,{good,bad:x.L.reduce((a,r)=>a+r.bad_qty,0),h,ph:h?T1.reduce((a,r)=>a+r.good_qty,0)/h:null,cap:tr.nh?good&&x.L.filter(r=>capaOf(r)).reduce((a,r)=>a+r.good_qty,0)/tr.nh:null,run:tr.run});}).sort((a,b)=>PS.indexOf(a.p)-PS.indexOf(b.p)||b.good-a.good);
+  const pts=x=>x.p==='조립'||!x.ph||!PT[x.p+'|'+x.m]?null:x.ph*PT[x.p+'|'+x.m];
+  table('cm',[C('p','공정',85,x=>x.p,{cls:'c navy',num:x=>PS.indexOf(x.p)}),C('m','모델',140,x=>x.m,{cls:'c b'}),C('men','인원',55,x=>x.men?x.men+'명':'-',{cls:'c',num:x=>x.men||0}),C('cap','시간당 CAPA',90,x=>x.cap?nf(x.cap):'없음',{cls:x=>x.cap?'c':'c amb',num:x=>x.cap||0}),C('ph','시간당 실적',90,x=>nf(x.ph),{cls:'c',num:x=>x.ph||0}),C('pt','시간당 점수',95,x=>nf(pts(x)),{cls:'c',num:x=>pts(x)||0}),
+    C('g','양품',80,x=>nf(x.good),{cls:'c',num:x=>x.good,xl:x=>x.good}),C('b','불량',65,x=>nf(x.bad),{cls:'c',num:x=>x.bad,xl:x=>x.bad}),C('h','가동(시간)',80,x=>nf(x.h,1),{cls:'c',num:x=>x.h}),C('r','작업시간\nCAPA 대비',95,x=>pct(x.run),{cls:x=>D.set.goal_run!=null&&x.run!==null&&x.run<D.set.goal_run?'c amb':'c b',num:x=>x.run||0})],G,{empty:'이 달의 실적이 없습니다'});
+  const dn={};A.forEach(r=>{if(r.down_min)dn[r.down_reason||'사유 없음']=(dn[r.down_reason||'사유 없음']||0)+r.down_min;});const E=Object.entries(dn).sort((a,b)=>b[1]-a[1]);
+  $('cp_down').innerHTML=E.length?`<div class="dl">${E.map(([k,v])=>`<span>${esc(k)}</span><i><u style="width:${v/E[0][1]*100}%"></u></i><b>${nf(v)}분</b>`).join('')}</div>`:'<div class="empty">비가동 기록이 없습니다</div>';
 }
 
-function goFeederCheck(){
-  const wo=JSON.parse(sessionStorage.getItem('prod_wo')||'{}');
-  if(!wo.wo_no&&!_curWo){showToast('⚠️ 진행중인 WO가 없습니다');return;}
-  if(_curWo&&!wo.wo_no){
-    sessionStorage.setItem('prod_wo',JSON.stringify({
-      wo_no:_curWo.wo_no,work_date:_curWo.work_date,line:_curWo.line,
-      model_bom:_curWo.model_bom,model_display:_curWo.model_display,
-      plan_qty:_curWo.plan_qty,process_type:_curWo.process_type,operator:_curWo.operator
-    }));
-  }
-  location.href='mfg_lot.html';
+// ══ ④ CAPA 기준 ══   men=0 줄: SMT 1장 시간 + 모델 교체 / 조립 인원별 줄: 1대 시간
+const BV={p:'SMT TOP',q:'',f:'plan',ed:{}};
+const crow=(p,m,n)=>D.capa.find(r=>r.process===p&&r.model_code===m&&r.men===n);
+const cval=(p,m,n,k)=>{const e=BV.ed[[p,m,n,k].join('|')];if(e!==undefined)return e;const r=crow(p,m,n);return r&&r[k]!=null?String(+r[k]):'';};
+function setBP(p){BV.p=p;drawBase();}
+function setBF(f){BV.f=f;drawBase();}
+function cedit(el){const k=el.dataset.k,[p,m,n,f]=k.split('|'),r=crow(p,m,+n),old=r&&r[f]!=null?String(+r[f]):'',v=el.value.trim();if(v===old)delete BV.ed[k];else BV.ed[k]=v;
+  setTimeout(()=>{const a=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.k:null;drawBase();if(a){const x=[...document.querySelectorAll('#cb_tbl input')].find(i=>i.dataset.k===a);if(x){x.focus();x.select();}}},0);}
+function asm2(m){   // 지금 인원 / 1명 추가
+  const a=D.set.asm_men,s=n=>{const v=parseFloat(cval('조립',m,n,'sec'));return v>0?v:null;},s1=s(a),s2=s(a+1);return {a,s1,s2:s2||(s1?s1*a/(a+1):null),est:!s2&&!!s1};
 }
-
-function openComplete(){
-  if(!_curWo){showToast('⚠️ 진행중인 WO가 없습니다');return;}
-  document.getElementById('dp_wo_model').textContent=_curWo.model_display||_curWo.model_bom||'-';
-  document.getElementById('dp_wo_info').textContent=`시작: ${fmtDt(_curWo.start_time)} · ${_curWo.line}`;
-  document.getElementById('dp_good').value='';
-  document.getElementById('dp_remain').textContent='-';
-  document.getElementById('dp_remain_section').style.display='none';
-  document.getElementById('dp_drop_reason').style.display='none';
-  _remainType='';
-  // 현재 시간을 완료시간 기본값으로
-  const now=new Date();
-  const localStr=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,16);
-  document.getElementById('dp_end_time').value=localStr;
-  document.getElementById('dp_rem').value='';
-  document.getElementById('ex_done_popup').classList.add('show');
+function drawBase(){
+  chips('cb_seg',PS.map(p=>[p,p]),BV.p,'setBP');if(!READY)return;
+  const p=BV.p,A=p==='조립',inPlan=new Set(active().map(x=>x.model_code)),has=m=>D.capa.some(r=>r.process===p&&r.model_code===m&&r.sec!=null)||Object.keys(BV.ed).some(k=>k.startsWith(p+'|'+m+'|'));
+  const F={plan:['계획에 있는 모델',m=>inPlan.has(m)],no:['아직 안 잰 모델',m=>!has(m)],yes:['잰 모델',has],all:['전체',()=>true]};if(BV.f==='plan'&&!inPlan.size)BV.f='all';
+  const q=BV.q.trim().toLowerCase(),B=MODELS.filter(m=>!q||m.toLowerCase().includes(q)||m.replace(/_/g,'').toLowerCase().includes(q));
+  chips('cb_chips',Object.keys(F).map(k=>[k,F[k][0],B.filter(F[k][1]).length]),BV.f,'setBF');
+  const dh=+D.set.day_hours*3600,ip=(m,n,f,l,ph)=>`<input class="inp" inputmode="decimal" aria-label="${esc(m+' '+l)}" data-k="${esc([p,m,n,f].join('|'))}" value="${esc(cval(p,m,n,f))}" placeholder="${ph||''}"${canDo('u')?'':' disabled'} onchange="cedit(this)">`;
+  const sec=m=>{const v=parseFloat(cval(p,m,0,'sec'));return v>0?v:null;},I=(k,l,w,m0,f,lb,ph)=>C(k,l,w,m=>cval(p,m,m0,f),{cls:'c',html:m=>ip(m,m0,f,lb,ph),num:m=>parseFloat(cval(p,m,m0,f))||0,xl:m=>{const v=parseFloat(cval(p,m,m0,f));return isFinite(v)?v:'';}});
+  const a=D.set.asm_men,cols=A?[C('m','모델',140,m=>m,{cls:'b'}),I('s1',`${a}명\n1대 시간(초)`,95,a,'sec',a+'명 1대 시간'),I('s2',`${a+1}명\n1대 시간(초)`,95,a+1,'sec',(a+1)+'명 1대 시간','안 잼'),I('ch','모델 교체\n(분)',85,0,'change_min','모델 교체 분'),
+      C('d1',`${a}명\n하루`,75,m=>{const x=asm2(m);return x.s1?nf(Math.floor(dh/x.s1)):'-';},{cls:'c'}),C('d2',`${a+1}명\n하루`,75,m=>{const x=asm2(m);return x.s2?nf(Math.floor(dh/x.s2)):'-';},{cls:'c b'}),
+      C('up','늘어난 수량',105,m=>{const x=asm2(m);if(!x.s1||!x.s2)return'-';const u=Math.floor(dh/x.s1),v=Math.floor(dh/x.s2);return (v-u>=0?'+':'')+nf(v-u)+'대 ('+pct((v/u-1)*100)+')';},{cls:'c grn'}),C('pp',`1인당 하루\n${a}명 → ${a+1}명`,100,m=>{const x=asm2(m);return x.s1&&x.s2?nf(dh/x.s1/a)+' → '+nf(dh/x.s2/(a+1)):'-';},{cls:'c'}),C('k',(a+1)+'명 값',85,m=>{const x=asm2(m);return !x.s2?'-':x.est?'추정(최대)':'실측';},{cls:m=>asm2(m).est?'c amb':'c'})]
+    :[C('m','모델',150,m=>m,{cls:'b'}),C('pt','1장 점수',80,m=>PT[p+'|'+m]?nf(PT[p+'|'+m]):'BOM 없음',{cls:m=>PT[p+'|'+m]?'c':'c amb',num:m=>PT[p+'|'+m]||0}),I('s','1장 시간\n(초)',100,0,'sec','1장 시간'),I('ch','모델 교체\n(분)',95,0,'change_min','모델 교체 분'),
+      C('h','시간당(장)',90,m=>sec(m)?nf(3600/sec(m)):'-',{cls:'c b',num:m=>sec(m)?3600/sec(m):0}),C('ph','시간당 점수',100,m=>sec(m)&&PT[p+'|'+m]?nf(3600/sec(m)*PT[p+'|'+m]):'-',{cls:'c',num:m=>sec(m)?3600/sec(m)*(PT[p+'|'+m]||0):0}),C('d','하루 '+nf(D.set.day_hours,1)+'시간(장)',110,m=>sec(m)?nf(Math.floor(dh/sec(m))):'-',{cls:'c b',num:m=>sec(m)?dh/sec(m):0})];
+  const mo=m=>{const r=D.capa.filter(x=>x.process===p&&x.model_code===m&&x.measured_on).sort((x,y)=>x.measured_on<y.measured_on?1:-1)[0];return r;};
+  cols.push(C('mo','잰 날',90,m=>(mo(m)||{}).measured_on,{cls:'c'}),C('mb','잰 사람',75,m=>(mo(m)||{}).measured_by,{cls:'c'}));
+  table('cb',cols,B.filter(F[BV.f][1]),{empty:'모델이 없습니다'});
+  const n=Object.keys(BV.ed).length;$('cb_save').textContent=n?'저장 ('+n+'칸)':'저장';$('cb_save').disabled=!n;
+  $('cb_note').innerHTML=A?`조립라인은 1개이며 <b>코팅 작업까지 포함한 시간</b>을 적습니다. ${a+1}명을 아직 재지 않은 모델은 ${a}명 속도에 인원 비율을 곱한 「추정(최대)」으로 보여줍니다. 실제로는 이보다 덜 늘 수 있습니다. 하루 수량은 모델 교체시간을 빼기 전입니다.`:'노란 칸에 바로 적거나 양식을 받아 올립니다. 한 판에 여러 장이면 판 시간을 장수로 나눠 적습니다(양식은 자동으로 나눕니다). 점수는 BOM의 SMT 부품만 더한 값이고, 하루 수량은 모델 교체시간을 빼기 전입니다.';
+  const cx=$('cx_m'),L=MODELS.filter(m=>asm2(m).s1),cv=cx.value;cx.innerHTML=L.length?L.map(m=>`<option>${esc(m)}</option>`).join(''):'<option value="">조립 시간을 잰 모델 없음</option>';if(L.includes(cv))cx.value=cv;drawCmp();
 }
-
-function calcRemain(){
-  if(!_curWo)return;
-  const good=parseInt(document.getElementById('dp_good').value)||0;
-  const plan=_curWo.plan_qty||0;
-  const remain=plan-good;
-  const el=document.getElementById('dp_remain');
-  el.textContent=remain>0?`${num(remain)}장 잔여`:remain===0?'정량':'-';
-  el.style.color=remain>0?'var(--warn)':remain===0?'var(--ok)':'var(--text-s)';
-  document.getElementById('dp_remain_section').style.display=remain>0?'block':'none';
+function drawCmp(){
+  const m=$('cx_m').value,q=+$('cx_q').value||0;if(!m||!q){$('cx_b').innerHTML=`<div class="empty">조립 탭에 ${D.set?D.set.asm_men:3}명일 때 1대 시간을 넣으면 비교가 나옵니다</div>`;return;}
+  const x=asm2(m),b=x.a+1,dh=+D.set.day_hours,h1=q*x.s1/3600,h2=q*x.s2/3600,R=[['시간당',nf(3600/x.s1)+'대',nf(3600/x.s2)+'대'],['하루',nf(Math.floor(dh*3600/x.s1))+'대',nf(Math.floor(dh*3600/x.s2))+'대'],['작업 시간',nf(h1,1)+'시간',nf(h2,1)+'시간'],['걸리는 날',nf(h1/dh,1)+'일',nf(h2/dh,1)+'일'],['총 투입(인원×시간)',nf(h1*x.a,1)+'시간',nf(h2*b,1)+'시간']],d=Math.floor(dh*3600/x.s2)-Math.floor(dh*3600/x.s1),g=h2*b-h1*x.a;
+  $('cx_b').innerHTML=`<table class="dt" style="width:100%"><thead><tr><th style="width:44%">항목</th><th>${x.a}명</th><th>${b}명</th></tr></thead><tbody>${R.map(r=>`<tr><td>${r[0]}</td><td class="c">${r[1]}</td><td class="c b">${r[2]}</td></tr>`).join('')}</tbody></table><div class="foot"><b>${x.est?b+'명 값은 추정입니다. 실제로 재야 판단할 수 있습니다.':'하루 '+nf(d)+'대 '+(d>=0?'더 만들고':'차이가 나고')+', 총 투입은 '+(Math.abs(g)<.05?'같습니다.':nf(Math.abs(g),1)+'시간 '+(g>0?'늘어납니다.':'줄어듭니다.'))}</b></div>`;
 }
-
-function setRemainType(type){
-  _remainType=type;
-  document.getElementById('dp_roll_btn').style.fontWeight=type==='이월'?'900':'700';
-  document.getElementById('dp_roll_btn').style.borderWidth=type==='이월'?'2.5px':'2px';
-  document.getElementById('dp_drop_btn').style.fontWeight=type==='DROP'?'900':'700';
-  document.getElementById('dp_drop_btn').style.borderWidth=type==='DROP'?'2.5px':'2px';
-  document.getElementById('dp_drop_reason').style.display=type==='DROP'?'block':'none';
+async function capaWrite(ch){   // ch: {'공정|모델|인원':{sec,change_min,measured_on,measured_by}} — 없는 칸은 지금 값 유지
+  const up=[],del=[];
+  Object.keys(ch).forEach(k=>{const [p,m,n]=k.split('|'),o=crow(p,m,+n)||{},c=ch[k],g=f=>c[f]!==undefined?c[f]:(o[f]==null?null:o[f]),r={process:p,model_code:m,men:+n,sec:g('sec'),change_min:g('change_min'),measured_on:g('measured_on'),measured_by:g('measured_by')};if(r.sec==null&&r.change_min==null){if(o.id)del.push(o.id);}else up.push(r);});
+  if(up.length){const {data,error}=await sb.from('mfg_prod_capa').upsert(up,{onConflict:'process,model_code,men'}).select('id');if(error)throw error;if(!data||data.length!==up.length)throw new Error('저장 권한이 없습니다');}
+  if(del.length){const {error}=await sb.from('mfg_prod_capa').delete().in('id',del);if(error)throw error;}
 }
-
-async function saveDone(){
-  if(!_curWo){showToast('⚠️ 진행중인 WO가 없습니다');return;}
-  const good=parseInt(document.getElementById('dp_good').value)||0;
-  const plan=_curWo.plan_qty||0;
-  const remain=plan-good;
-  if(good<=0){showToast('⚠️ 양품수량을 입력하세요');return;}
-  if(remain>0&&!_remainType){showToast('⚠️ 잔여수량 처리를 선택하세요');return;}
-  if(_remainType==='DROP'){
-    const reason=document.getElementById('dp_drop_reason').value.trim();
-    if(!reason){showToast('⚠️ DROP 사유를 입력하세요');return;}
-  }
-
-  const endTimeVal=document.getElementById('dp_end_time').value;
-  const endTime=endTimeVal?new Date(endTimeVal).toISOString():new Date().toISOString();
-  const startTime=new Date(_curWo.start_time);
-  const workMin=calcWorkMinutes(startTime,new Date(endTime));
-
-  // BOM 총 점수 조회
-  const bomScore=await getBomTotalScore(_curWo.model_bom);
-  // CAPA 조회
-  const{data:capa}=await sb.from('mfg_capa_master')
-    .select('*').eq('line',_curWo.line).eq('model_bom',_curWo.model_bom).limit(1);
-  const capaData=capa&&capa.length?capa[0]:null;
-
-  // 가동율 계산
-  let placementPoints=null,capaRate=null;
-  if(capaData&&capaData.capa_per_hour>0&&workMin>0){
-    if(_curWo.process_type!=='ASSY'){
-      placementPoints=bomScore*good;
-      const maxPoints=capaData.capa_per_hour*(workMin/60);
-      capaRate=maxPoints>0?Math.round(placementPoints/maxPoints*100*10)/10:null;
-    } else {
-      // 조립라인: 수량 기준
-      const maxQty=capaData.capa_per_hour*(workMin/60);
-      capaRate=maxQty>0?Math.round(good/maxQty*100*10)/10:null;
-    }
-  }
-
-  // 단가 조회
-  const{data:price}=await sb.from('mfg_model_price')
-    .select('unit_price').eq('model_bom',_curWo.model_bom).order('effective_date',{ascending:false}).limit(1);
-  const unitPrice=price&&price.length?price[0].unit_price:null;
-  const salesAmount=unitPrice!=null?good*unitPrice:null;
-
-  const dropReason=_remainType==='DROP'?document.getElementById('dp_drop_reason').value.trim():null;
-  const finalStatus=remain>0?_remainType:good>=plan?'완료':'완료';
-
+async function capaSave(){
+  const b=$('cb_save');if(b.disabled)return;
   try{
-    await sb.from('mfg_work_order').update({
-      good_qty:good,end_time:endTime,work_minutes:workMin,
-      placement_points:placementPoints,capa_rate:capaRate,
-      unit_price:unitPrice,sales_amount:salesAmount,
-      status:'완료',drop_reason:dropReason,
-      remarks:document.getElementById('dp_rem').value
-    }).eq('id',_curWo.id);
-
-    // 일일계획 상태 업데이트
-    await sb.from('mfg_daily_plan').update({status:finalStatus}).eq('id',_curWo.daily_plan_id);
-
-    // 이월 처리: 다음날 새 계획 추가
-    if(_remainType==='이월'&&remain>0){
-      const nextDate=new Date(_curWo.work_date);
-      nextDate.setDate(nextDate.getDate()+1);
-      const nextDateStr=nextDate.toISOString().slice(0,10);
-      await sb.from('mfg_daily_plan').insert({
-        plan_date:nextDateStr,line:_curWo.line,
-        process_type:_curWo.process_type,model_bom:_curWo.model_bom,
-        customer:_curWo.customer,plan_qty:remain,seq:99,
-        status:'대기',customer_plan_id:null
-      });
-    }
-
-    closePop('ex_done_popup');
-    showToast(`✅ 완료 등록 · 가동율 ${capaRate!=null?pct(capaRate):'계산불가'} · 실장점수 ${num(placementPoints)}`);
-    hideCurWo();
-    await loadEx();
-  }catch(e){showToast('❌ 저장 실패');console.error(e);}
+    const ch={};
+    for(const k of Object.keys(BV.ed)){const [p,m,n,f]=k.split('|'),s=BV.ed[k],v=s===''?null:Number(s);if(v!==null&&(!isFinite(v)||(f==='sec'?v<=0:v<0)))throw new Error(m+' '+p+': 「'+s+'」은(는) 숫자로 고쳐 주세요');
+      const c=ch[p+'|'+m+'|'+n]=ch[p+'|'+m+'|'+n]||{};c[f]=v;if(f==='sec'){c.measured_on=v===null?null:today();if(v===null)c.measured_by=null;}}
+    b.disabled=true;await capaWrite(ch);BV.ed={};await reload(['capa']);showToast('저장했습니다');
+  }catch(e){console.error(e);alert('저장하지 못했습니다.\n'+errMsg(e));}finally{drawBase();}
 }
+window.addEventListener('beforeunload',e=>{if(Object.keys(BV.ed).length){e.preventDefault();e.returnValue='';}});
 
-// 실가동 시간 계산 (정상/잔업 분리)
-function calcWorkMinutes(startDt, endDt){
-  const sH=startDt.getHours()+startDt.getMinutes()/60;
-  const eH=endDt.getHours()+endDt.getMinutes()/60;
-  const normalEnd=17.5, otStart=18.0, otEnd=23.0;
-  const breakMin=70; // 중식50+휴식20
-  let mins=0;
-  if(eH<=normalEnd){
-    // 정상 내 완료
-    mins=Math.round((endDt-startDt)/60000)-breakMin;
-  } else if(sH>=otStart){
-    // 잔업만
-    mins=Math.round((endDt-startDt)/60000);
-  } else if(eH>normalEnd&&eH<=otStart){
-    // 정상 완료 후 인터벌 중
-    const normalMins=Math.round((normalEnd-Math.max(sH,8+20/60))*60)-breakMin;
-    mins=Math.max(0,normalMins);
-  } else {
-    // 정상+잔업
-    const normalMins=Math.max(0,Math.round((normalEnd-Math.max(sH,8+20/60))*60)-breakMin);
-    const otMins=Math.round((Math.min(eH,otEnd)-otStart)*60);
-    mins=normalMins+Math.max(0,otMins);
+// ══ 엑셀 양식 ══
+async function template(kind){
+  if(!READY)return;
+  const wb=new ExcelJS.Workbook(),fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+c}}),bd={style:'thin',color:{argb:'FFC7CCD4'}},B={top:bd,left:bd,bottom:bd,right:bd};
+  const sheet=(name,title,guide,H,rows,blank,ex)=>{
+    const ws=wb.addWorksheet(name,{views:[{state:'frozen',ySplit:3,xSplit:0}]});ws.getCell('A1').value=title;ws.getCell('A1').font={name:'맑은 고딕',size:14,bold:true,color:{argb:'FF1B3A6B'}};ws.getCell('A2').value=guide;ws.getCell('A2').font={name:'맑은 고딕',size:10};
+    H.forEach((h,i)=>{const c=ws.getCell(3,i+1);c.value=h[0];c.font={name:'맑은 고딕',size:10,bold:true,color:{argb:'FFFFFFFF'}};c.fill=fill('1B3A6B');c.alignment={horizontal:'center',vertical:'middle',wrapText:true};c.border=B;ws.getColumn(i+1).width=h[1];});ws.getRow(3).height=32;
+    const all=(ex?[ex]:[]).concat(rows);for(let r=0;r<all.length+blank;r++)H.forEach((h,i)=>{const c=ws.getCell(r+4,i+1),v=(all[r]||[])[i];c.value=v===undefined||v===''?null:v;c.border=B;c.font={name:'맑은 고딕',size:10,color:{argb:ex&&r===0?'FF6B7280':'FF111827'}};c.alignment={horizontal:'center',vertical:'middle'};c.fill=fill(ex&&r===0?'EEEEEE':h[2]==='ro'?'FFFFFF':'FFF9DB');if(h[3])c.numFmt=h[3];if(h[4]&&!(ex&&r===0))c.dataValidation={type:'list',allowBlank:true,formulae:['"'+h[4].join(',')+'"']};});
+  };
+  const EX='쓰는 방법 예시 — 올릴 때 빠집니다',DF='yyyy-mm-dd';
+  if(kind==='plan')sheet('생산계획','생산계획 — LG → EMS → SME','노란 칸만 적습니다. 구분을 「취소」로 하면 그 계획을 취소합니다. EMS 칸을 비우면 이미 등록된 EMS 내용은 그대로 둡니다.',[['구분',9,'','',['신규','변경','취소']],['모델',18],['LG 생산일',13,'',DF],['LG 수량(대)',11],['EMS 업체',14],['EMS 생산일',13,'',DF],['EMS 수량(대)',11],['완제품 재고(대)',13],['비고',34]],[],200,['신규','EBR850649_85','2027-01-15',144,'대영전자','2027-01-14',144,20,EX]);
+  else if(kind==='result')sheet('일일 생산실적','일일 생산실적 — 공정별','한 모델·한 공정이 끝날 때마다 한 줄씩 적습니다. 시작·종료는 08:30처럼 적습니다.',[['작업일',13,'',DF],['공정',11,'','',PS],['라인',11,'','',['1라인','2라인','3라인','조립라인']],['모델',18],['계획',9],['양품',9],['불량',8],['시작',9,'','@'],['종료',9,'','@'],['휴식(분)',9],['비가동(분)',10],['비가동 사유',14,'','',D.set.down_reasons],['인원',7],['작업자·비고',34]],[],300,['2026-12-28','조립','조립라인','EBR850649_85',200,180,3,'08:30','15:00',60,15,D.set.down_reasons[0],D.set.asm_men,EX]);
+  else{
+    const five=[1,2,3,4,5].map(n=>[n+'회(초)',9]),tail=[['모델 교체(분)',10],['측정자',10],['비고',30]];
+    PS.slice(0,2).forEach((p,i)=>sheet(p,p+' — '+(i+1)+'라인','언로더에서 기판이 나오는 간격을 5번 재고, 한 판에 몇 장인지 적습니다. 적은 모델만 반영됩니다.',[['모델',18,'ro'],['1장 점수',9,'ro'],['측정일',13,'',DF],...five,['한 판 장수',9],...tail],MODELS.map(m=>[m,PT[p+'|'+m]||'']),0,['EBR000000_00',200,'2026-12-28',60,61,59,60,60,2,30,'홍길동',EX]));
+    const a=D.set.asm_men;sheet('조립','조립라인(1개, 코팅 포함)',`완성품이 나오는 간격을 ${a}명일 때와 ${a+1}명일 때 각각 5번 잽니다. ${a+1}명을 못 재면 비워 두세요. 앞의 1~5회는 앞 인원, 뒤의 1~5회는 뒤 인원입니다.`,[['모델',18,'ro'],['측정일',13,'',DF],['인원',7],...five,['인원',7],...five,...tail],MODELS.map(m=>[m,'',a,,,,,,a+1]),0,['EBR000000_00','2026-12-28',a,100,101,99,100,100,a+1,78,79,77,78,78,20,'홍길동',EX]);
   }
-  return Math.max(0,mins);
+  const buf=await wb.xlsx.writeBuffer(),l=document.createElement('a');l.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));l.download='제조_'+({plan:'생산계획',result:'일일생산실적',capa:'CAPA기준'})[kind]+'_양식.xlsx';l.click();setTimeout(()=>URL.revokeObjectURL(l.href),4000);
 }
 
-// BOM 총 실장점수 조회
-async function getBomTotalScore(modelBom){
+// ══ 엑셀 올리기 ══   읽기 → 바뀌는 내용 확인 → 저장
+const hn=v=>String(v==null?'':v).replace(/\([^)]*\)/g,'').replace(/[\s·]/g,'');
+function xDate(v){if(v==null||v==='')return null;if(typeof v==='number'){const o=XLSX.SSF.parse_date_code(v);return o&&o.y>1999?o.y+'-'+String(o.m).padStart(2,'0')+'-'+String(o.d).padStart(2,'0'):undefined;}
+  const m=String(v).trim().match(/^(\d{4})[-./년\s]+(\d{1,2})[-./월\s]+(\d{1,2})/);if(!m)return undefined;const s=m[1]+'-'+m[2].padStart(2,'0')+'-'+m[3].padStart(2,'0'),d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s?s:undefined;}
+function xTime(v){if(v==null||v==='')return null;if(typeof v==='number'){const m=Math.round((v%1)*1440)%1440;return String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');}const m=String(v).trim().match(/^(\d{1,2}):(\d{2})/);return m&&+m[1]<24&&+m[2]<60?m[1].padStart(2,'0')+':'+m[2]:undefined;}
+function xNum(v){if(v==null||String(v).trim()==='')return null;const n=typeof v==='number'?v:Number(String(v).replace(/,/g,'').trim());return isFinite(n)?n:undefined;}
+const xInt=v=>{const n=xNum(v);return n==null?n:Number.isInteger(n)&&n>=0?n:undefined;};
+function grid(wb,name,need){   // 제목 줄을 찾아 {H:[제목], rows:[[값]], at:[엑셀 줄번호]}
+  const nm=wb.SheetNames.find(s=>hn(s)===hn(name))||(wb.SheetNames.length===1?wb.SheetNames[0]:null);if(!nm)return null;
+  const A=XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,raw:true,defval:null,blankrows:true});
+  for(let i=0;i<Math.min(12,A.length);i++){const H=(A[i]||[]).map(hn);if(need.every(n=>H.includes(hn(n)))){const rows=[],at=[];for(let j=i+1;j<A.length;j++){const r=A[j]||[];if(r.some(v=>v!=null&&String(v).trim()!=='')){rows.push(r);at.push(j+1);}}return {H,rows,at};}}
+  return null;
+}
+const isEx=(r)=>r.some(v=>/^(예시|EBR000000_00)$/.test(String(v||'').trim())||String(v||'').includes('방법 예시'));
+function preview(title,sum,cols,rows,errs,go){
+  $('up_t').textContent=title;
+  $('up_b').innerHTML=`<div class="sumrow" style="margin-top:0">${sum.map(s=>`<span>${esc(s[0])} <b>${nf(s[1])}</b>건</span>`).join('')}</div>`+(errs.length?`<ul class="warnbox">${errs.slice(0,12).map(e=>`<li>${esc(e)}</li>`).join('')}${errs.length>12?`<li>외 ${errs.length-12}건</li>`:''}</ul>`:'')+
+    (rows.length?`<div class="tbl-scroll" style="max-height:340px;border:1px solid var(--line-lt)"><table class="dt" style="width:${cols.reduce((a,c)=>a+c[1],0)}px"><thead><tr>${cols.map(c=>`<th style="width:${c[1]}px">${esc(c[0])}</th>`).join('')}</tr></thead><tbody>${rows.slice(0,300).map(r=>'<tr>'+r.map(v=>`<td class="c" title="${esc(v)}">${esc(v==null||v===''?'-':v)}</td>`).join('')+'</tr>').join('')}</tbody></table></div>${rows.length>300?`<div class="hint">앞의 300건만 보여줍니다. 저장은 ${nf(rows.length)}건 모두 합니다.</div>`:''}`:'<div class="empty">바뀌는 내용이 없습니다</div>')+(errs.length?'<div class="hint no" style="margin-top:8px">잘못된 줄은 빼고 저장하지 않습니다. 파일을 고쳐 다시 올려 주세요.</div>':'');
+  const b=$('up_go');b.disabled=!!errs.length||!rows.length;b.textContent='저장';b.onclick=async()=>{if(b.disabled)return;b.disabled=true;b.textContent='저장 중';try{await go();closeOv('up');}catch(e){console.error(e);alert('저장하지 못했습니다.\n'+errMsg(e));b.disabled=false;b.textContent='저장';}};
+  $('up').classList.add('on');
+}
+async function upload(kind,inp){
+  const f=inp.files[0];inp.value='';if(!f||!READY)return;
   try{
-    const nm=normModel(modelBom);
-    const{data}=await sb.from('mfg_bom_model').select('qty').eq('model_code',nm);
-    if(!data||!data.length)return 0;
-    return data.reduce((s,r)=>s+(r.qty||0),0);
-  }catch{return 0;}
+    if(!await reload(['plan','job','result','capa']))return;
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'});({plan:upPlan,result:upResult,capa:upCapa})[kind](wb,f.name);
+  }catch(e){console.error(e);alert('파일을 읽지 못했습니다.\n'+errMsg(e));}
 }
-
-// ════════════════════════════════
-// 탭4: 일일 실적
-// ════════════════════════════════
-async function loadRp(){
-  const date=document.getElementById('rp_date').value;
-  const line=document.getElementById('rp_line').value;
-  const tbody=document.getElementById('rp_body');
-  tbody.innerHTML='<tr><td colspan="14" style="text-align:center;padding:20px;color:#bbb">조회 중...</td></tr>';
-  try{
-    let q=sb.from('mfg_work_order').select('*').eq('work_date',date).order('line').order('created_at');
-    if(line)q=q.eq('line',line);
-    const{data}=await q;
-    if(!data||!data.length){tbody.innerHTML='<tr><td colspan="14" style="text-align:center;padding:20px;color:#bbb">데이터 없음</td></tr>';updateRpKpi([]);return;}
-    updateRpKpi(data);
-    const stBadge=s=>({
-      '완료':'<span class="badge b-ok">완료</span>',
-      '생산중':'<span class="badge b-run">생산중</span>',
-      '피더체크중':'<span class="badge b-fc">피더체크</span>',
-      '이월':'<span class="badge b-roll">이월</span>',
-      'DROP':'<span class="badge b-drop">DROP</span>',
-    }[s]||`<span class="badge b-wait">${s||'-'}</span>`);
-    tbody.innerHTML=data.map(r=>`<tr>
-      <td style="font-family:var(--mono);font-size:11px;white-space:nowrap">${r.wo_no||'-'}</td>
-      <td><span style="font-size:12px;font-weight:700">${r.line||'-'}</span></td>
-      <td><span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;padding:2px 7px;border-radius:5px;">${r.process_type||'-'}</span></td>
-      <td style="font-family:var(--mono);font-size:12px;font-weight:800;color:var(--pri)">${r.model_display||r.model_bom||'-'}</td>
-      <td style="font-size:12px">${r.customer||'-'}</td>
-      <td style="text-align:right;font-family:var(--mono)">${num(r.plan_qty)}</td>
-      <td style="text-align:right;font-family:var(--mono);font-weight:700;color:var(--ok)">${num(r.good_qty)}</td>
-      <td style="font-size:11px;white-space:nowrap;color:var(--text-s)">${fmtDt(r.start_time)}</td>
-      <td style="font-size:11px;white-space:nowrap;color:var(--text-s)">${fmtDt(r.end_time)}</td>
-      <td style="text-align:right;font-family:var(--mono)">${r.work_minutes!=null?num(r.work_minutes):'-'}</td>
-      <td style="text-align:right;font-family:var(--mono)">${num(r.placement_points)}</td>
-      <td style="text-align:right;font-family:var(--mono);font-weight:700;color:#7c3aed">${r.capa_rate!=null?pct(r.capa_rate):'-'}</td>
-      <td style="text-align:right;font-family:var(--mono)">${r.sales_amount!=null?num(r.sales_amount):'-'}</td>
-      <td>${stBadge(r.status)}</td>
-    </tr>`).join('');
-  }catch(e){tbody.innerHTML='<tr><td colspan="14" style="text-align:center;color:var(--ng)">조회 실패</td></tr>';console.error(e);}
-}
-
-function updateRpKpi(data){
-  const done=data.filter(r=>r.status==='완료');
-  document.getElementById('rp_k1').textContent=data.length;
-  document.getElementById('rp_k2').textContent=num(done.reduce((s,r)=>s+(r.good_qty||0),0));
-  const rates=done.filter(r=>r.capa_rate!=null).map(r=>r.capa_rate);
-  document.getElementById('rp_k3').textContent=rates.length?pct(rates.reduce((s,v)=>s+v,0)/rates.length):'-';
-  document.getElementById('rp_k4').textContent=num(done.reduce((s,r)=>s+(r.placement_points||0),0));
-  document.getElementById('rp_k5').textContent=num(done.reduce((s,r)=>s+(r.sales_amount||0),0));
-}
-
-async function exportRp(){
-  const rows=document.querySelectorAll('#rp_body tr');
-  if(!rows.length||document.getElementById('rp_body').textContent.includes('데이터 없음')){showToast('⚠️ 먼저 조회하세요');return;}
-  const wb=new ExcelJS.Workbook();
-  const ws=wb.addWorksheet('일일생산실적');
-  const cols=['WO번호','라인','공정','모델','고객사','계획','양품','시작','완료','실가동(분)','실장점수','가동율(%)','매출(원)','상태'];
-  ws.columns=cols.map((_,i)=>({width:[20,8,10,22,8,7,7,16,16,10,10,8,12,8][i]||12}));
-  const hdr=ws.addRow(cols);hdr.height=18;
-  hdr.eachCell(c=>{c.font={bold:true,name:'Arial Narrow',size:10,color:{argb:'FF1e3a8a'}};
-    c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFdbeafe'}};
-    c.alignment={horizontal:'center',vertical:'middle'};
-    c.border={top:{style:'thin',color:{argb:'FFD0D0D0'}},bottom:{style:'thin',color:{argb:'FFD0D0D0'}},left:{style:'thin',color:{argb:'FFD0D0D0'}},right:{style:'thin',color:{argb:'FFD0D0D0'}}};
+function upPlan(wb,fn){
+  const g=grid(wb,'생산계획',['모델','LG 생산일','LG 수량']);if(!g)throw new Error('「모델 · LG 생산일 · LG 수량」 제목이 있는 표를 찾지 못했습니다. 양식을 받아 확인해 주세요');
+  const ix=n=>g.H.indexOf(hn(n)),V=(r,n)=>{const i=ix(n);return i<0?null:r[i];},errs=[],ins=[],upd=[],show=[],seen=new Set();let same=0;
+  g.rows.forEach((r,i)=>{
+    if(isEx(r))return;const at=g.at[i]+'번째 줄: ',m=K.model(V(r,'모델')),kd=String(V(r,'구분')||'').trim();if(!m&&V(r,'LG 생산일')==null&&V(r,'LG 수량')==null)return;
+    const ld=xDate(V(r,'LG 생산일')),lq=xInt(V(r,'LG 수량')),ed=xDate(V(r,'EMS 생산일')),eq=xInt(V(r,'EMS 수량')),fg=xInt(V(r,'완제품 재고')),en=String(V(r,'EMS 업체')||'').trim(),nt=String(V(r,'비고')||'').trim();
+    const e=[];if(!m)e.push('모델 없음');if(!ld)e.push('LG 생산일 확인');if(kd!=='취소'&&lq==null)e.push('LG 수량 확인');if(lq===undefined)e.push('LG 수량 확인');if(ed===undefined)e.push('EMS 생산일 확인');if(eq===undefined)e.push('EMS 수량 확인');if(fg===undefined)e.push('완제품 재고 확인');if(kd&&!['신규','변경','취소'].includes(kd))e.push('구분은 신규·변경·취소만');
+    if(e.length){errs.push(at+[...new Set(e)].join(', '));return;}
+    const S=D.plan.filter(p=>p.model_code===m&&p.lg_date===ld);let o=S.find(p=>p.ems_name===en);if(!o&&S.length===1&&(!en||!S[0].ems_name))o=S[0];if(!o&&!en&&S.length>1){errs.push(at+'같은 모델·날짜의 계획이 여러 개라 EMS 업체를 적어야 합니다');return;}
+    const k=o?'#'+o.id:m+'|'+ld+'|'+en;if(seen.has(k)){errs.push(at+m+' '+ld+' 계획이 파일에 두 번 있습니다');return;}seen.add(k);
+    if(kd==='취소'){if(!o){errs.push(at+'취소할 계획이 없습니다 ('+m+' '+ld+')');return;}if(o.status==='취소'){same++;return;}}
+    if(!o){ins.push({model_code:m,lg_date:ld,lg_qty:lq,ems_name:en,ems_date:ed,ems_qty:eq,fg_stock:fg||0,note:nt||null});show.push(['추가',m,ld,nf(lq),en,ed,eq==null?'':nf(eq),fg==null?'':nf(fg),BOMOF[m]?nt:'BOM 없음 '+nt]);return;}
+    const n={id:o.id,model_code:m,lg_date:ld,lg_qty:lq==null?o.lg_qty:lq,ems_name:en||o.ems_name,ems_date:ed||o.ems_date,ems_qty:eq==null?o.ems_qty:eq,fg_stock:fg==null?o.fg_stock:fg,note:nt||o.note,status:kd==='취소'?'취소':o.status==='취소'?'계획':o.status};
+    const d=['lg_qty','ems_name','ems_date','ems_qty','fg_stock','note','status'].filter(x=>n[x]!==o[x]);if(!d.length){same++;return;}
+    const s=x=>d.includes(x)?(o[x]==null||o[x]===''?'없음':o[x])+' → '+n[x]:n[x];upd.push(n);show.push([n.status==='취소'?'취소':'변경',m,ld,s('lg_qty'),s('ems_name'),s('ems_date'),s('ems_qty'),s('fg_stock'),s('note')]);
   });
-  rows.forEach(tr=>{
-    const tds=tr.querySelectorAll('td');if(!tds.length)return;
-    const row=ws.addRow([...tds].map(td=>td.textContent.trim()));
-    row.height=15;
-    row.eachCell(c=>{c.font={name:'Arial Narrow',size:9};
-      c.border={top:{style:'thin',color:{argb:'FFD0D0D0'}},bottom:{style:'thin',color:{argb:'FFD0D0D0'}},left:{style:'thin',color:{argb:'FFD0D0D0'}},right:{style:'thin',color:{argb:'FFD0D0D0'}}};
+  preview('생산계획 올리기 — '+fn,[['추가',ins.length],['변경',upd.filter(x=>x.status!=='취소').length],['취소',upd.filter(x=>x.status==='취소').length],['그대로',same]],[['구분',56],['모델',130],['LG 생산일',90],['LG 수량',100],['EMS 업체',120],['EMS 생산일',170],['EMS 수량',100],['완제품 재고',90],['비고',160]],show,errs,async()=>{
+    let done=0;if(upd.length){const {data,error}=await sb.from('mfg_prod_plan').upsert(upd,{onConflict:'id'}).select('id');if(error)throw error;if(!data||data.length!==upd.length)throw new Error('저장 권한이 없습니다');done=upd.length;}
+    if(ins.length){const {data,error}=await sb.from('mfg_prod_plan').insert(ins).select('id');if(error||!data||!data.length){if(done)await reload(['plan']);throw new Error((done?'변경 '+done+'건은 저장했고, 추가 '+ins.length+'건은 저장하지 못했습니다. ':'')+errMsg(error||'권한이 없습니다'));}}
+    await reload(['plan']);showToast('생산계획을 저장하고 SME 계획을 다시 계산했습니다');});
+}
+function upResult(wb,fn){
+  const g=grid(wb,'일일 생산실적',['작업일','공정','모델','양품']);if(!g)throw new Error('「작업일 · 공정 · 모델 · 양품」 제목이 있는 표를 찾지 못했습니다. 양식을 받아 확인해 주세요');
+  const V=(r,n)=>{const i=g.H.indexOf(hn(n));return i<0?null:r[i];},errs=[],ins=[],show=[];let same=0;const dn=doneMap(),used=new Set(D.result.map(r=>r.job_id).filter(Boolean)),sg=r=>[r.work_date,r.process,r.model_code,r.good_qty,r.bad_qty||0,(r.start_time||'').slice(0,5),(r.end_time||'').slice(0,5)].join('|'),have=new Set(D.result.map(sg));
+  g.rows.forEach((r,i)=>{
+    if(isEx(r))return;const m=K.model(V(r,'모델')),pr=String(V(r,'공정')||'').trim().toUpperCase().replace(/^(TOP|BOT)$/,'SMT $1').replace(/_/g,' ');if(!m&&V(r,'작업일')==null&&V(r,'양품')==null)return;
+    const x={work_date:xDate(V(r,'작업일')),process:pr,line:String(V(r,'라인')||'').trim()||LINE[pr]||'',model_code:m,plan_qty:xInt(V(r,'계획')),good_qty:xInt(V(r,'양품')),bad_qty:xInt(V(r,'불량')),start_time:xTime(V(r,'시작')),end_time:xTime(V(r,'종료')),rest_min:xInt(V(r,'휴식')),down_min:xInt(V(r,'비가동')),down_reason:String(V(r,'비가동 사유')||'').trim()||null,men:xInt(V(r,'인원')),note:String(V(r,'작업자·비고')||'').trim()||null},e=[];
+    if(!x.work_date)e.push('작업일');if(!PS.includes(pr))e.push('공정(SMT TOP·SMT BOT·조립)');if(!m)e.push('모델');if(x.good_qty==null)e.push('양품');[['plan_qty','계획'],['bad_qty','불량'],['start_time','시작'],['end_time','종료'],['rest_min','휴식'],['down_min','비가동'],['men','인원']].forEach(([k,l])=>{if(x[k]===undefined)e.push(l);});if(x.men===0)e.push('인원');
+    if(!e.length&&!!x.start_time!==!!x.end_time)e.push('시작·종료를 함께');if(!e.length&&x.start_time&&K.runMin(x)<=0)e.push('가동시간이 0분 이하');if(!e.length&&x.down_min>0&&!x.down_reason)e.push('비가동 사유');
+    if(e.length){errs.push(g.at[i]+'번째 줄: '+[...new Set(e)].join(', ')+' 확인');return;}
+    x.bad_qty=x.bad_qty||0;x.rest_min=x.rest_min||0;x.down_min=x.down_min||0;if(have.has(sg(x))){same++;return;}have.add(sg(x));if(pr==='조립'&&!x.men)x.men=D.set.asm_men;
+    const jb=D.job.find(j=>{const p=D.plan.find(q=>q.id===j.plan_id);return j.work_date===x.work_date&&j.process===pr&&!used.has(j.id)&&p&&p.status!=='취소'&&p.model_code===m;}),pl=jb?D.plan.find(p=>p.id===jb.plan_id):autoPlan(pr,m,dn);
+    x.job_id=jb?jb.id:null;x.plan_id=pl?pl.id:null;if(jb){used.add(jb.id);if(x.plan_qty==null)x.plan_qty=jb.qty;}if(pl){const y=dn[pl.id]=dn[pl.id]||{};y[pr]=(y[pr]||0)+x.good_qty;}
+    const c=CAPA.get(pr,m,x.men||0);x.capa_hour=c&&!c.est?Math.round(c.hour*100)/100:null;ins.push(x);show.push([x.work_date,pr,m,x.plan_qty==null?'':nf(x.plan_qty),nf(x.good_qty),nf(x.bad_qty),x.start_time?x.start_time+'~'+x.end_time:'',x.down_min?x.down_reason+' '+x.down_min+'분':'',x.men,pl?'LG '+md(pl.lg_date):'연결 안 됨',(BOMOF[m]?'':'BOM 없음 ')+(x.note||'')]);
+  });
+  preview('일일 생산실적 올리기 — '+fn,[['추가',ins.length],['이미 등록됨(제외)',same]],[['작업일',90],['공정',80],['모델',130],['계획',65],['양품',65],['불량',55],['시작~종료',105],['비가동',110],['인원',50],['연결 계획',90],['비고',150]],show,errs,async()=>{const {data,error}=await sb.from('mfg_prod_result').insert(ins).select('id');if(error)throw error;if(!data||data.length!==ins.length)throw new Error('저장 권한이 없습니다');await reload(['plan','job','result']);if(ins.length)RV.d=ins[ins.length-1].work_date;drawRes();showToast('실적 '+ins.length+'건을 저장했습니다');});
+}
+function upCapa(wb,fn){
+  const errs=[],ch={},show=[];let found=0;const r1=v=>Math.round(v*10)/10;
+  PS.forEach(p=>{
+    if(!wb.SheetNames.some(s=>hn(s)===hn(p)))return;const g=grid(wb,p,['모델','1회']);if(!g)return;found++;
+    const all=n=>g.H.map((h,i)=>h===hn(n)?i:-1).filter(i=>i>=0),one=n=>all(n)[0],runs=[1,2,3,4,5].map(n=>all(n+'회'));
+    g.rows.forEach((r,i)=>{
+      if(isEx(r))return;const m=K.model(r[one('모델')]);if(!m)return;const at=p+' '+g.at[i]+'번째 줄('+m+'): ',avg=k=>{const L=[];for(const c of runs){if(c[k]===undefined)continue;const v=xNum(r[c[k]]);if(v===undefined||v!==null&&v<=0){errs.push(at+'측정 시간은 0보다 큰 숫자로');return undefined;}if(v!==null)L.push(v);}return L.length?L.reduce((a,b)=>a+b,0)/L.length:null;};
+      const mo=one('측정일')===undefined?null:xDate(r[one('측정일')]),by=one('측정자')===undefined?'':String(r[one('측정자')]||'').trim(),cg=one('모델교체')===undefined?null:xNum(r[one('모델교체')]);if(mo===undefined){errs.push(at+'측정일 확인');return;}if(cg===undefined||cg!==null&&cg<0){errs.push(at+'모델 교체(분) 확인');return;}
+      const add=(n,o)=>{const k=p+'|'+m+'|'+n,c=crow(p,m,n)||{},x={};if(o.sec!=null){o.sec=Math.round(o.sec*100)/100;if(+c.sec!==o.sec)x.sec=o.sec;}if(o.chg!=null&&(c.change_min==null||+c.change_min!==o.chg))x.change_min=o.chg;if(!Object.keys(x).length)return;if(ch[k]){errs.push(at+'같은 모델이 두 번 있습니다');return;}if(x.sec!==undefined){x.measured_on=mo||today();x.measured_by=by||null;}ch[k]=x;
+        const w=(a,b)=>b===undefined?(a==null?'':r1(+a)):(a==null?'없음':r1(+a))+' → '+r1(b);show.push([p,m,n?n+'명':'',w(c.sec,x.sec),w(c.change_min,x.change_min),x.measured_on||'',x.measured_by||'']);};
+      if(p==='조립'){const mc=all('인원');[0,1].forEach(k=>{const s=avg(k);if(s==null)return;const n=mc[k]===undefined?D.set.asm_men+k:xInt(r[mc[k]]);if(!n){errs.push(at+'인원 확인');return;}add(n,{sec:s});});if(cg!==null)add(0,{chg:cg});}
+      else{const s=avg(0);if(s===undefined)return;const pc=one('한판장수')===undefined?1:xNum(r[one('한판장수')]);if(s!==null&&!(pc>0)){errs.push(at+'한 판 장수를 적어 주세요');return;}if(s!==null||cg!==null)add(0,{sec:s===null?null:s/pc,chg:cg});}
     });
   });
-  const d=new Date();const ds=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}`;
-  const buf=await wb.xlsx.writeBuffer();
-  const url=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
-  const a=document.createElement('a');a.href=url;a.download=`SME_일일생산실적_${ds}.xlsx`;a.click();URL.revokeObjectURL(url);
-  showToast('📥 다운로드 완료');
+  if(!found)throw new Error('SMT TOP · SMT BOT · 조립 시트를 찾지 못했습니다. 양식을 받아 확인해 주세요');
+  preview('CAPA 기준 올리기 — '+fn,[['바뀌는 값',show.length]],[['공정',85],['모델',140],['인원',60],['1장(대) 시간(초)',150],['모델 교체(분)',140],['잰 날',95],['잰 사람',85]],show,errs,async()=>{await capaWrite(ch);BV.ed={};await reload(['capa']);showToast('CAPA를 저장했습니다');});
 }
-
-// ════════════════════════════════
-// 탭5: 주/월 집계
-// ════════════════════════════════
-async function loadAg(){
-  const from=document.getElementById('ag_from').value;
-  const to=document.getElementById('ag_to').value;
-  if(!from||!to){showToast('⚠️ 기간을 선택하세요');return;}
-  const el=document.getElementById('ag_content');
-  el.innerHTML='<div class="card"><div style="text-align:center;padding:20px;color:#bbb">집계 중...</div></div>';
-  try{
-    const{data}=await sb.from('mfg_work_order').select('*')
-      .gte('work_date',from).lte('work_date',to).eq('status','완료');
-    if(!data||!data.length){el.innerHTML='<div class="card"><div style="text-align:center;padding:20px;color:#bbb">완료된 실적이 없습니다</div></div>';return;}
-    renderAg(data);
-  }catch(e){el.innerHTML='<div class="card"><div style="text-align:center;color:var(--ng)">조회 실패</div></div>';console.error(e);}
-}
-
-function renderAg(data){
-  // 라인별 집계
-  const byLine={};
-  data.forEach(r=>{
-    const k=r.line||'-';
-    if(!byLine[k])byLine[k]={line:k,cnt:0,good:0,points:0,sales:0,rates:[]};
-    byLine[k].cnt++;byLine[k].good+=(r.good_qty||0);byLine[k].points+=(r.placement_points||0);
-    byLine[k].sales+=(r.sales_amount||0);if(r.capa_rate!=null)byLine[k].rates.push(r.capa_rate);
-  });
-  // 모델별 집계
-  const byModel={};
-  data.forEach(r=>{
-    const k=r.model_display||r.model_bom||'-';
-    if(!byModel[k])byModel[k]={model:k,process:r.process_type||'-',cnt:0,good:0,sales:0,rates:[]};
-    byModel[k].cnt++;byModel[k].good+=(r.good_qty||0);byModel[k].sales+=(r.sales_amount||0);
-    if(r.capa_rate!=null)byModel[k].rates.push(r.capa_rate);
-  });
-  // 고객사별 집계
-  const byCust={};
-  data.forEach(r=>{
-    const k=r.customer||'-';
-    if(!byCust[k])byCust[k]={customer:k,cnt:0,good:0,sales:0};
-    byCust[k].cnt++;byCust[k].good+=(r.good_qty||0);byCust[k].sales+=(r.sales_amount||0);
-  });
-
-  const tblLine=Object.values(byLine).map(r=>`<tr>
-    <td style="font-weight:800">${r.line}</td>
-    <td style="text-align:right">${r.cnt}</td>
-    <td style="text-align:right;font-family:var(--mono);font-weight:700;color:var(--ok)">${num(r.good)}</td>
-    <td style="text-align:right;font-family:var(--mono)">${num(r.points)}</td>
-    <td style="text-align:right;font-family:var(--mono);font-weight:700;color:#7c3aed">${r.rates.length?pct(r.rates.reduce((s,v)=>s+v,0)/r.rates.length):'-'}</td>
-    <td style="text-align:right;font-family:var(--mono)">${num(r.sales)}</td>
-  </tr>`).join('');
-
-  const tblModel=Object.values(byModel).sort((a,b)=>b.good-a.good).map(r=>`<tr>
-    <td style="font-family:var(--mono);font-size:12px;font-weight:800;color:var(--pri)">${r.model}</td>
-    <td><span style="font-size:11px;font-weight:700;background:#eff6ff;color:#1d4ed8;padding:2px 7px;border-radius:5px;">${r.process}</span></td>
-    <td style="text-align:right">${r.cnt}</td>
-    <td style="text-align:right;font-family:var(--mono);font-weight:700;color:var(--ok)">${num(r.good)}</td>
-    <td style="text-align:right;font-family:var(--mono);font-weight:700;color:#7c3aed">${r.rates.length?pct(r.rates.reduce((s,v)=>s+v,0)/r.rates.length):'-'}</td>
-    <td style="text-align:right;font-family:var(--mono)">${num(r.sales)}</td>
-  </tr>`).join('');
-
-  const tblCust=Object.values(byCust).sort((a,b)=>b.sales-a.sales).map(r=>`<tr>
-    <td style="font-weight:800">${r.customer}</td>
-    <td style="text-align:right">${r.cnt}</td>
-    <td style="text-align:right;font-family:var(--mono);font-weight:700;color:var(--ok)">${num(r.good)}</td>
-    <td style="text-align:right;font-family:var(--mono);font-weight:700;color:#0e7490">${num(r.sales)}</td>
-  </tr>`).join('');
-
-  const totGood=data.reduce((s,r)=>s+(r.good_qty||0),0);
-  const totSales=data.reduce((s,r)=>s+(r.sales_amount||0),0);
-  const totPts=data.reduce((s,r)=>s+(r.placement_points||0),0);
-  const rates=data.filter(r=>r.capa_rate!=null).map(r=>r.capa_rate);
-  const avgRate=rates.length?rates.reduce((s,v)=>s+v,0)/rates.length:null;
-
-  document.getElementById('ag_content').innerHTML=`
-    <div class="kpi-row">
-      <div class="kpi"><div class="kpi-l">총 WO</div><div><span class="kpi-v">${data.length}</span><span class="kpi-u"> 건</span></div></div>
-      <div class="kpi" style="border-color:var(--ok)"><div class="kpi-l">총 양품</div><div><span class="kpi-v" style="color:var(--ok)">${num(totGood)}</span><span class="kpi-u"> 장</span></div></div>
-      <div class="kpi" style="border-color:#7c3aed"><div class="kpi-l">평균 가동율</div><div><span class="kpi-v" style="color:#7c3aed">${avgRate!=null?pct(avgRate):'-'}</span></div></div>
-      <div class="kpi" style="border-color:var(--warn)"><div class="kpi-l">총 실장점수</div><div><span class="kpi-v" style="color:var(--warn)">${num(totPts)}</span></div></div>
-      <div class="kpi" style="border-color:#0e7490"><div class="kpi-l">총 매출금액</div><div><span class="kpi-v" style="color:#0e7490;font-size:16px">${num(totSales)}</span><span class="kpi-u"> 원</span></div></div>
-    </div>
-
-    <div class="agg-section">
-      <div class="agg-title">🏭 라인별 집계</div>
-      <div class="tw"><table>
-        <thead><tr><th>라인</th><th style="text-align:right">WO수</th><th style="text-align:right">양품(장)</th><th style="text-align:right">실장점수</th><th style="text-align:right">평균가동율</th><th style="text-align:right">매출(원)</th></tr></thead>
-        <tbody>${tblLine}</tbody>
-      </table></div>
-    </div>
-
-    <div class="agg-section">
-      <div class="agg-title">📦 모델별 집계</div>
-      <div class="tw"><table>
-        <thead><tr><th>모델</th><th>공정</th><th style="text-align:right">WO수</th><th style="text-align:right">양품(장)</th><th style="text-align:right">평균가동율</th><th style="text-align:right">매출(원)</th></tr></thead>
-        <tbody>${tblModel}</tbody>
-      </table></div>
-    </div>
-
-    <div class="agg-section">
-      <div class="agg-title">🏢 고객사별 집계</div>
-      <div class="tw"><table>
-        <thead><tr><th>고객사</th><th style="text-align:right">WO수</th><th style="text-align:right">양품(장)</th><th style="text-align:right">매출합계(원)</th></tr></thead>
-        <tbody>${tblCust}</tbody>
-      </table></div>
-    </div>
-  `;
-}
-
-// ── 초기 실행 ──
-window.addEventListener('DOMContentLoaded',()=>{
-  loadOps();
-  // 로그인은 SMERP 개인 계정(smerp-session.js)이 확인 — 옛 1120 로그인창은 띄우지 않음, 작업자는 화면 안에서 선택 (V20261123-22)
-  document.getElementById('lo').style.display='none';
-  const saved=localStorage.getItem('mfg_operator')||'';
-  if(saved)document.getElementById('hdr_user').textContent='👤 '+saved;
-  init();
-});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')['up','ed'].forEach(closeOv);});
+let _rz;window.addEventListener('resize',()=>{clearTimeout(_rz);_rz=setTimeout(()=>{if(READY)draw();},200);});
+draw();
+reload(Object.keys(LOAD)).then(ok=>{if(ok)rsNew();});
 </script>
 </body>
 </html>
