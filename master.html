@@ -769,7 +769,7 @@ td.center .al-pline{justify-content:center;}
       기준을 바꿀 때는 새 적용 시작일을 넣습니다. 지난 기준은 그대로 남습니다.</div>
   </div>
   <div class="tbl-wrap">
-    <table id="zone-table" style="table-layout:fixed;width:1440px;">
+    <table id="zone-table" style="table-layout:fixed;width:1600px;">
       <thead><tr>
         <th style="width:120px;cursor:pointer;" onclick="sortZone('maker')">메이커 <span id="zn-sort-maker"></span></th>
         <th style="width:100px;cursor:pointer;" onclick="sortZone('label')">스마트 표기 <span id="zn-sort-label"></span></th>
@@ -779,18 +779,12 @@ td.center .al-pline{justify-content:center;}
         <th style="width:300px;cursor:pointer;" onclick="sortZone('note')">비고 <span id="zn-sort-note"></span></th>
         <th style="width:110px;cursor:pointer;" onclick="sortZone('from')">적용 시작일 <span id="zn-sort-from"></span></th>
         <th style="width:110px;cursor:pointer;" onclick="sortZone('to')">적용 종료일 <span id="zn-sort-to"></span></th>
+        <th style="width:160px;" title="창고마다 1명 — 이 창고에서 내보내는 창고이동(빌려주기)을 확정하는 사람">창고 담당자</th>
         <th style="width:130px;">관리</th>
       </tr></thead>
-      <tbody id="zone-tbody"><tr><td colspan="9"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody>
+      <tbody id="zone-tbody"><tr><td colspan="10"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody>
     </table>
   </div>
-  <!-- (V20261222) 창고 담당자 — 창고마다 1명. 이 창고에서 내보내는 창고이동(빌려주기)을 확정하는 사람 -->
-  <div class="up-section" style="margin-top:18px;">
-    <div class="up-section-title">창고 담당자</div>
-    <div class="up-info">💡 창고마다 담당자 1명. 다른 창고가 이 창고 재고를 빌려 가려면 <b>이 창고 담당자</b>가 매입매출관리 › 재고·수불 › 창고이동 요청에서 확정해야 옮겨집니다. 담당자를 비워 두면 지금처럼 누구나 이동할 수 있습니다.</div>
-  </div>
-  <div class="tbl-wrap"><table id="whm-table" style="table-layout:fixed;width:520px;"><thead><tr><th style="width:140px;">창고</th><th style="width:240px;">담당자</th><th style="width:140px;">변경</th></tr></thead>
-    <tbody id="whm-tbody"><tr><td colspan="3"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody></table></div>
 </div>
 
 <div class="modal-overlay" id="zoneModal">
@@ -2244,29 +2238,30 @@ async function loadZone(){
     const [r,p,c]=await Promise.all([sb.from('stock_zone_rule').select('*').eq('entity','KOREA').order('sort_no').order('valid_from',{ascending:false}), _znPt.length?_znPt:pts(), sb.rpc('can_edit_stock_zone')]);
     if(r.error) throw r.error;
     _znRows=r.data||[]; _znPt=p; _znEdit=c.data===true;
-  }catch(e){ _zv('zone-tbody').innerHTML='<tr><td colspan="9" style="text-align:center;color:var(--accent);padding:20px;">불러오기 실패: '+itmEsc(e.message)+'</td></tr>'; return; }
+  }catch(e){ _zv('zone-tbody').innerHTML='<tr><td colspan="10" style="text-align:center;color:var(--accent);padding:20px;">불러오기 실패: '+itmEsc(e.message)+'</td></tr>'; return; }
   _zv('zone-add').style.display=_znEdit?'':'none';
-  renderZone(); setTimeout(()=>initColResize('zone-table','master_zone_col_v1'),50);
-  loadWhm();
+  await loadWhm(); renderZone(); setTimeout(()=>initColResize('zone-table','master_zone_col_v2'),50);
 }
-// (V20261222) 창고 담당자 — stock_location.manager_emp
+// (V20261222) 창고 담당자 — stock_location.manager_emp, 창고·발주 구분 표 오른쪽 칸 (창고마다 1명 — 같은 창고 줄은 같이 바뀜)
 let _whLoc=[],_whEmp=[];
 async function loadWhm(){
   try{
-    const [l,e]=await Promise.all([sb.from('stock_location').select('id,name,sort_no,manager_emp').eq('entity','KOREA').eq('is_active',true).order('sort_no').order('id'),
+    const [l,e]=await Promise.all([sb.from('stock_location').select('id,name,manager_emp').eq('entity','KOREA').eq('is_active',true),
       _whEmp.length?{data:_whEmp}:sb.from('employees').select('emp_no,name,dept').eq('entity','KOREA').eq('active',true).order('emp_no')]);
     if(l.error) throw l.error; if(e.error) throw e.error; _whLoc=l.data||[]; _whEmp=e.data||[];
-  }catch(er){ _zv('whm-tbody').innerHTML='<tr><td colspan="3" style="text-align:center;color:var(--accent);padding:14px;">불러오기 실패: '+itmEsc(er.message)+'</td></tr>'; return; }
-  _zv('whm-tbody').innerHTML=_whLoc.map(w=>{const m=_whEmp.find(x=>x.emp_no===w.manager_emp);
-    return `<tr><td class="no-i18n" style="font-weight:700;text-align:center;">${itmEsc(w.name)}</td>
-      <td>${_znEdit?`<select id="whm-${w.id}" style="width:100%;height:28px;" onchange="saveWhm(${w.id},this.value)"><option value="">(지정 안 함)</option>${_whEmp.map(x=>`<option value="${x.emp_no}" ${x.emp_no===w.manager_emp?'selected':''}>${itmEsc(x.name)} · ${itmEsc(x.dept||'')}</option>`).join('')}</select>`:(m?itmEsc(m.name+' · '+(m.dept||'')):'<span style="color:var(--muted);">지정 안 함</span>')}</td>
-      <td style="text-align:center;color:var(--muted);" id="whm-st-${w.id}">${w.manager_emp&&!m?'퇴직·이동 직원':''}</td></tr>`;}).join('')||'<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:14px;">창고가 없습니다</td></tr>';
-  setTimeout(()=>initColResize('whm-table','master_whm_col_v1'),50);
+  }catch(er){ _whLoc=[]; }
+}
+function whmCell(name){
+  const w=_whLoc.find(x=>x.name===name); if(!w) return '<span style="color:var(--muted);">-</span>';
+  const m=_whEmp.find(x=>x.emp_no===w.manager_emp);
+  if(!_znEdit) return m?itmEsc(m.name):'<span style="color:var(--muted);">지정 안 함</span>';
+  return `<select class="whm-sel" data-loc="${w.id}" style="width:100%;height:28px;" onchange="saveWhm(${w.id},this.value)"><option value="">(지정 안 함)</option>${_whEmp.map(x=>`<option value="${x.emp_no}" ${x.emp_no===w.manager_emp?'selected':''}>${itmEsc(x.name)} · ${itmEsc(x.dept||'')}</option>`).join('')}${w.manager_emp&&!m?`<option value="${w.manager_emp}" selected>퇴직·이동 직원</option>`:''}</select>`;
 }
 async function saveWhm(id,v){
-  const st=_zv('whm-st-'+id);try{const r=await sb.from('stock_location').update({manager_emp:v?Number(v):null,updated_at:new Date().toISOString()}).eq('id',id);if(r.error)throw r.error;
-    const w=_whLoc.find(x=>x.id===id);if(w)w.manager_emp=v?Number(v):null;st.textContent='저장했습니다';st.style.color='#027A48';}
-  catch(e){alert('저장 실패: '+e.message);loadWhm();}
+  try{const r=await sb.from('stock_location').update({manager_emp:v?Number(v):null,updated_at:new Date().toISOString()}).eq('id',id);if(r.error)throw r.error;
+    const w=_whLoc.find(x=>x.id===id);if(w)w.manager_emp=v?Number(v):null;
+    document.querySelectorAll('.whm-sel[data-loc="'+id+'"]').forEach(x=>{x.value=v;});}
+  catch(e){alert('저장 실패: '+e.message);await loadWhm();renderZone();}
 }
 function sortZone(k){ if(_znSortK!==k){ _znSortK=k; _znSortAsc=true; } else if(_znSortAsc) _znSortAsc=false; else { _znSortK=''; _znSortAsc=true; } renderZone(); }
 function renderZone(){
@@ -2281,8 +2276,9 @@ function renderZone(){
       <td class="no-i18n" style="white-space:normal;">${itmEsc(znTarget(r))}</td><td class="no-i18n" style="font-weight:700;text-align:center;">${itmEsc(r.warehouse)}</td>
       <td class="no-i18n" style="text-align:center;">${itmEsc(r.buy_text||'-')}</td><td class="no-i18n" style="white-space:normal;">${itmEsc(r.note||'')}</td>
       <td style="text-align:center;">${r.valid_from}${fut?' <span style="color:#b45309;">예정</span>':''}</td><td style="text-align:center;">${r.valid_to||'-'}</td>
+      <td style="text-align:center;">${past?'-':whmCell(r.warehouse)}</td>
       <td style="text-align:center;">${_znEdit&&!r.valid_to?`<button class="row-btn row-btn-edit" onclick="openZoneModal(${r.id})">수정</button> <button class="row-btn row-btn-del" onclick="endZone(${r.id})">종료</button>`:'-'}</td></tr>`; }).join('')
-    ||'<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:20px;">등록된 기준이 없습니다</td></tr>';
+    ||'<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:20px;">등록된 기준이 없습니다</td></tr>';
   fitWraps();
 }
 function openZoneModal(id){
