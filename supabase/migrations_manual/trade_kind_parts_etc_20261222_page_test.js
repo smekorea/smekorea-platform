@@ -13,7 +13,8 @@ const DB={org_entity:[{entity:'KOREA',code:'SMEKR',name:'본사',sort_no:1}],tra
  partners:[{id:10,name:'파라콤',type:'매출처',entity:'KOREA',currency:'KRW'},{id:20,name:'스마트전자(주)',type:'매입처',entity:'KOREA',currency:'KRW'},{id:30,name:'(주)스카이로드',type:'매입처',entity:'KOREA',currency:'KRW'},{id:40,name:'TEXAS INSTRUMENTS',type:'매입처',entity:'KOREA',currency:'USD'}],
  employees:[{name:'배병대',dept:'구매영업2팀',emp_no:10,entity:'KOREA'},{name:'김종길',dept:'구매영업1팀',emp_no:11,entity:'KOREA'}],item_warn_rule:[],trade_kind:KINDS,
  stock_zone_rule:[{warehouse:'국내',maker_scope:'S',valid_from:'2026-01-01'},{warehouse:'본사',maker_scope:'O',valid_from:'2026-01-01'},{warehouse:'제조팀',maker_scope:'O',valid_from:'2026-01-01'}],fx_month:[],
- item_lookup_mv:[{item_code:'3000-2046',description:'RES 10K',brand:'SMART',maker_pn:'RC-80TRJ10K0',lg_pn:'EAA1'},{item_code:'5000-1',description:'IC',brand:'TI',maker_pn:'TPS54',lg_pn:'EAB2'},{item_code:'1000-200',description:'수입 물류비'},{item_code:'1000-01',description:'항공비/개발'},{item_code:'9001-9',description:'재작업'},{item_code:'959',description:'운임'}],
+ item_lookup_mv:[{item_code:'3000-2046',description:'RES 10K',brand:'SMART',maker_pn:'RC-80TRJ10K0',lg_pn:'EAA1'},{item_code:'5000-1',description:'IC',brand:'TI',maker_pn:'TPS54',lg_pn:'EAB2'},{item_code:'1000-200',description:'수입 물류비'},{item_code:'1000-01',description:'항공비/개발'},{item_code:'9001-9',description:'재작업'},{item_code:'959',description:'운임'},{item_code:'8000-1',description:'DIODE',brand:'ROHM',maker_pn:'RB751',lg_pn:'EAD1'},{item_code:'7000-1',description:'CAP A',brand:'samwha',maker_pn:'CAP-1',lg_pn:'EAC1'},{item_code:'7000-2',description:'CAP B',brand:'MURATA',maker_pn:'CAP-1',lg_pn:'EAC2'}],
+ maker_alias:[{standard_name:'SMART',alias:'스마트전자'},{standard_name:'SAMWHA',alias:'samwha'}],
  stock_inventory:[{ym:'2026-11',item_code:'3000-2046',supply_type:'LG 사급'}]};
 const posts=[],alerts=[],files=[];
 async function fetchStub(url,o={}){const u=decodeURIComponent(url.split('/rest/v1/')[1]||'');const tb=u.split('?')[0];const m=o.method||'GET';let out=[];
@@ -28,7 +29,7 @@ const dom=new JSDOM(html,{runScripts:'dangerously',resources:'usable',virtualCon
   w.localStorage.setItem('sme_user','배병대');w.localStorage.setItem('sme_auth','1');w.localStorage.setItem('sme_entity','KOREA');
   w.HTMLElement.prototype.scrollIntoView=()=>{};}});
 const w=dom.window;const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-let n=0,bad=0;const ok=(c,t,x)=>{n++;if(!c)bad++;console.log((c?'OK ':'NG ')+t+(c?'':'  → '+JSON.stringify(x).slice(0,300)));};
+let n=0,bad=0;const ok=(c,t,x)=>{n++;if(!c)bad++;console.log((c?'OK ':'NG ')+t+(c?'':'  → '+String(JSON.stringify(x)).slice(0,300)));};
 (async()=>{
   await sleep(1500);
   w.XLSX.writeFile=(wb,fn)=>files.push({fn,wb});
@@ -85,5 +86,31 @@ let n=0,bad=0;const ok=(c,t,x)=>{n++;if(!c)bad++;console.log((c?'OK ':'NG ')+t+(
   const inp2=w.document.querySelector('#tLines input[data-f="item_code"]');inp2.value='1000-200';inp2.dispatchEvent(new w.Event('change'));await sleep(100);
   ok(w.document.querySelector('#tLines select[data-f="trade_kind"]').value==='일반','직접 해제한 줄은 다시 자동으로 바뀌지 않음');
   w.switchTab('set');await sleep(100);ok(/자동 선택 품목코드/.test(w.document.getElementById('tkTbl').innerHTML)&&w.document.getElementById('tkTbl').innerHTML.includes('1000-01, 1000-200, 959'),'기준정보 거래구분: 부품/기타·자동 품목코드 칸');
-  files.forEach(f=>fs.writeFileSync('/home/claude/out/'+f.fn,w.XLSX.write(f.wb,{type:'buffer',bookType:'xlsx'})));console.log(n+'개 중 실패 '+bad);process.exit(bad?1:0);
+  // ── V20261222-03 붙여넣기·자동 줄·메이커
+  w.openNewSlip('매출');await sleep(80);
+  const pv=t=>{w.document.getElementById('pasteTxt').value=t;w.previewPaste();return w.document.getElementById('pastePrev').textContent;};
+  let tx=pv('3000-2046\t10\t\nTPS54\t20\t\nEAC1\t30\t5\nZZZ\t1\t');
+  ok(/찾은 품목 3줄/.test(tx)&&/못 넣는 줄 1줄/.test(tx)&&/품목을 찾을 수 없음/.test(tx)&&!w.document.getElementById('pasteAdd').hidden,'3열: ERP·메이커품번·LG품번 찾기, 없는 품번 표시',tx.slice(0,200));
+  w.applyPaste();await sleep(150);
+  ok(w.eval('curLines').filter(l=>l.item_code).map(l=>l.item_code+':'+l.qty).join()==='3000-2046:10,5000-1:20,7000-1:30'&&!w.eval('curLines').slice(-1)[0].item_code,'추가 후 끝에 빈 줄',w.eval('curLines').map(l=>l.item_code));
+  ok(w.eval('curLines')[2].unit_price===5,'붙여넣은 단가 그대로');
+  w.openNewSlip('매출');await sleep(80);
+  tx=pv('업체 요청 리스트\n예) 품번\nNo\tMAKER\tPart No\tQTY\tRemark\n1\tMURATA\tCAP-1\t500\t긴급\n2\t\tCAP-1\t1\t');
+  ok(/제목줄을 보고/.test(tx)&&/7000-2/.test(tx)&&/여러 개에 걸림/.test(tx),'제목줄(고객 양식): 순서 달라도 읽고, 메이커로 좁힘 / 메이커 없으면 여러 개 알림',tx.slice(0,300));
+  w.applyPaste();await sleep(150);const L2=w.eval('curLines').filter(l=>l.item_code);
+  ok(L2.length===1&&L2[0].item_code==='7000-2'&&L2[0].memo==='긴급','고객 양식 비고 → 참고',L2);
+  w.pasteExample(0);ok(/찾은 품목 3줄/.test(pv(w.document.getElementById('pasteTxt').value)),'예시 넣기 3열 → 3줄 찾음');
+  w.pasteBackToInput();w.pasteExample(1);ok(/제목줄을 보고/.test(pv(w.document.getElementById('pasteTxt').value))&&/찾은 품목 3줄/.test(w.document.getElementById('pastePrev').textContent),'예시 넣기 제목줄 포함 → 3줄 찾음');
+  w.openNewSlip('매출');await sleep(80);
+  let it=w.document.querySelector('#tLines input[data-f="item_code"]');it.value='CAP-1';it.dispatchEvent(new w.Event('change'));await sleep(120);
+  ok(w.eval('curLines').length===1,'품목을 못 찾으면 새 줄 안 생김');
+  it=w.document.querySelector('#tLines input[data-f="item_code"]');it.value='EAC1';it.dispatchEvent(new w.Event('change'));await sleep(150);
+  ok(w.eval('curLines').length===2&&w.document.activeElement===w.document.querySelector('#tLines input[data-i="1"][data-f="item_code"]'),'1번 줄 입력 → 2번 줄 자동 생성·커서 이동',w.eval('curLines').length);
+  it=w.document.querySelector('#tLines input[data-i="0"][data-f="item_code"]');it.value='TPS54';it.dispatchEvent(new w.Event('change'));await sleep(150);
+  ok(w.eval('curLines').length===2,'위 줄을 고칠 때는 줄 추가 안 함');
+  const th=[...w.document.querySelectorAll('#tLines th')].map(x=>x.textContent);const td=w.document.querySelector('#tLines tbody tr').children[4].textContent;
+  ok(th.includes('메이커')&&!th.includes('브랜드')&&td==='TI','전표 줄 「메이커」 칸',[th,td]);
+  it=w.document.querySelector('#tLines input[data-i="1"][data-f="item_code"]');it.value='EAC1';it.dispatchEvent(new w.Event('change'));await sleep(150);
+  ok(w.document.querySelectorAll('#tLines tbody tr')[1].children[4].textContent==='SAMWHA','메이커는 동일메이커 표준명(samwha → SAMWHA)');
+  console.log(n+'개 중 실패 '+bad);process.exit(bad?1:0);
 })().catch(e=>{console.error(e);process.exit(1);});
