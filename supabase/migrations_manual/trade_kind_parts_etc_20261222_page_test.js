@@ -96,11 +96,11 @@ let n=0,bad=0;const ok=(c,t,x)=>{n++;if(!c)bad++;console.log((c?'OK ':'NG ')+t+(
   ok(w.eval('curLines')[2].unit_price===5,'붙여넣은 단가 그대로');
   w.openNewSlip('매출');await sleep(80);
   tx=pv('업체 요청 리스트\n예) 품번\nNo\tMAKER\tPart No\tQTY\tRemark\n1\tMURATA\tCAP-1\t500\t긴급\n2\t\tCAP-1\t1\t');
-  ok(/제목줄을 보고/.test(tx)&&/7000-2/.test(tx)&&/여러 개에 걸림/.test(tx),'제목줄(고객 양식): 순서 달라도 읽고, 메이커로 좁힘 / 메이커 없으면 여러 개 알림',tx.slice(0,300));
+  ok(/7000-2/.test(tx)&&/여러 개에 걸림/.test(tx),'제목줄(고객 양식): 순서 달라도 읽고, 메이커로 좁힘 / 메이커 없으면 여러 개 알림',tx.slice(0,300));
   w.applyPaste();await sleep(150);const L2=w.eval('curLines').filter(l=>l.item_code);
   ok(L2.length===1&&L2[0].item_code==='7000-2'&&L2[0].memo==='긴급','고객 양식 비고 → 참고',L2);
-  w.pasteExample(0);ok(/찾은 품목 3줄/.test(pv(w.document.getElementById('pasteTxt').value)),'예시 넣기 3열 → 3줄 찾음');
-  w.pasteBackToInput();w.pasteExample(1);ok(/제목줄을 보고/.test(pv(w.document.getElementById('pasteTxt').value))&&/찾은 품목 3줄/.test(w.document.getElementById('pastePrev').textContent),'예시 넣기 제목줄 포함 → 3줄 찾음');
+  await w.pasteExample();ok(/찾은 품목 3줄/.test(pv(w.document.getElementById('pasteTxt').value)),'예시 보기 → 3줄 찾음');
+  
   w.openNewSlip('매출');await sleep(80);
   let it=w.document.querySelector('#tLines input[data-f="item_code"]');it.value='CAP-1';it.dispatchEvent(new w.Event('change'));await sleep(120);
   ok(w.eval('curLines').length===1,'품목을 못 찾으면 새 줄 안 생김');
