@@ -784,6 +784,13 @@ td.center .al-pline{justify-content:center;}
       <tbody id="zone-tbody"><tr><td colspan="9"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody>
     </table>
   </div>
+  <!-- (V20261222) 창고 담당자 — 창고마다 1명. 이 창고에서 내보내는 창고이동(빌려주기)을 확정하는 사람 -->
+  <div class="up-section" style="margin-top:18px;">
+    <div class="up-section-title">창고 담당자</div>
+    <div class="up-info">💡 창고마다 담당자 1명. 다른 창고가 이 창고 재고를 빌려 가려면 <b>이 창고 담당자</b>가 매입매출관리 › 재고·수불 › 창고이동 요청에서 확정해야 옮겨집니다. 담당자를 비워 두면 지금처럼 누구나 이동할 수 있습니다.</div>
+  </div>
+  <div class="tbl-wrap"><table id="whm-table" style="table-layout:fixed;width:520px;"><thead><tr><th style="width:140px;">창고</th><th style="width:240px;">담당자</th><th style="width:140px;">변경</th></tr></thead>
+    <tbody id="whm-tbody"><tr><td colspan="3"><div class="loading"><div class="spinner"></div> 로딩 중...</div></td></tr></tbody></table></div>
 </div>
 
 <div class="modal-overlay" id="zoneModal">
@@ -2240,6 +2247,26 @@ async function loadZone(){
   }catch(e){ _zv('zone-tbody').innerHTML='<tr><td colspan="9" style="text-align:center;color:var(--accent);padding:20px;">불러오기 실패: '+itmEsc(e.message)+'</td></tr>'; return; }
   _zv('zone-add').style.display=_znEdit?'':'none';
   renderZone(); setTimeout(()=>initColResize('zone-table','master_zone_col_v1'),50);
+  loadWhm();
+}
+// (V20261222) 창고 담당자 — stock_location.manager_emp
+let _whLoc=[],_whEmp=[];
+async function loadWhm(){
+  try{
+    const [l,e]=await Promise.all([sb.from('stock_location').select('id,name,sort_no,manager_emp').eq('entity','KOREA').eq('is_active',true).order('sort_no').order('id'),
+      _whEmp.length?{data:_whEmp}:sb.from('employees').select('emp_no,name,dept').eq('entity','KOREA').eq('active',true).order('emp_no')]);
+    if(l.error) throw l.error; if(e.error) throw e.error; _whLoc=l.data||[]; _whEmp=e.data||[];
+  }catch(er){ _zv('whm-tbody').innerHTML='<tr><td colspan="3" style="text-align:center;color:var(--accent);padding:14px;">불러오기 실패: '+itmEsc(er.message)+'</td></tr>'; return; }
+  _zv('whm-tbody').innerHTML=_whLoc.map(w=>{const m=_whEmp.find(x=>x.emp_no===w.manager_emp);
+    return `<tr><td class="no-i18n" style="font-weight:700;text-align:center;">${itmEsc(w.name)}</td>
+      <td>${_znEdit?`<select id="whm-${w.id}" style="width:100%;height:28px;" onchange="saveWhm(${w.id},this.value)"><option value="">(지정 안 함)</option>${_whEmp.map(x=>`<option value="${x.emp_no}" ${x.emp_no===w.manager_emp?'selected':''}>${itmEsc(x.name)} · ${itmEsc(x.dept||'')}</option>`).join('')}</select>`:(m?itmEsc(m.name+' · '+(m.dept||'')):'<span style="color:var(--muted);">지정 안 함</span>')}</td>
+      <td style="text-align:center;color:var(--muted);" id="whm-st-${w.id}">${w.manager_emp&&!m?'퇴직·이동 직원':''}</td></tr>`;}).join('')||'<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:14px;">창고가 없습니다</td></tr>';
+  setTimeout(()=>initColResize('whm-table','master_whm_col_v1'),50);
+}
+async function saveWhm(id,v){
+  const st=_zv('whm-st-'+id);try{const r=await sb.from('stock_location').update({manager_emp:v?Number(v):null,updated_at:new Date().toISOString()}).eq('id',id);if(r.error)throw r.error;
+    const w=_whLoc.find(x=>x.id===id);if(w)w.manager_emp=v?Number(v):null;st.textContent='저장했습니다';st.style.color='#027A48';}
+  catch(e){alert('저장 실패: '+e.message);loadWhm();}
 }
 function sortZone(k){ if(_znSortK!==k){ _znSortK=k; _znSortAsc=true; } else if(_znSortAsc) _znSortAsc=false; else { _znSortK=''; _znSortAsc=true; } renderZone(); }
 function renderZone(){

@@ -1996,6 +1996,7 @@ function openNewWindow(){
       ${warnHtml}
       ${dupHtml}
       ${renderLotItemsTable(enriched, document.getElementById('inShipDate') ? document.getElementById('inShipDate').value : '')}
+      <div id="shipShortBox"></div>
       <div style="margin-top:8px;display:flex;gap:8px;">
         ${confirmed
           ? `<span style="color:var(--accent3);font-weight:700;font-size:12px;">✓ 이 내용으로 확정되었습니다</span>`
@@ -2003,6 +2004,47 @@ function openNewWindow(){
              <button type="button" class="btn-ghost-sm" onclick="resetLotFileState()">✕ 취소</button>`}
       </div>
     </div>`;
+    shipShortCheck(enriched);
+  }
+
+  // (V20261222) 출하지시 등록 전 스마트전자 품목 창고 재고 확인 — 거래처에 연결된 창고(없으면 국내)가 모자라면 알림
+  //  → 「창고이동 요청」: 매입매출관리 재고·수불의 창고이동 창을 새 탭으로 열어 채워 둠(보내는 창고 담당자가 확정)
+  let shipShortReqUrl = '';
+  async function shipShortCheck(enriched) {
+    const box = document.getElementById('shipShortBox'); if (!box) return;
+    box.innerHTML = ''; shipShortReqUrl = '';
+    try {
+      const need = {};
+      enriched.filter(it => /SMART|스마트/i.test(String(it.maker || '')) && Number(it.qty_required) > 0)
+        .forEach(it => need[it.item_code] = (need[it.item_code] || 0) + Number(it.qty_required));
+      const codes = Object.keys(need); if (!codes.length) return;
+      const locs = await sbGet('stock_location', 'entity=eq.KOREA&is_active=eq.true&select=id,name&order=sort_no,id');
+      if (!Array.isArray(locs) || locs.length < 2) return;
+      const cust = document.getElementById('inCustomer').value.trim();
+      const pt = await sbGet('partners', 'entity=eq.KOREA&name=eq.' + encodeURIComponent(cust) + '&select=id');
+      let to = (locs.find(l => l.name === '국내') || locs[0]).id;
+      if (Array.isArray(pt) && pt[0]) { const m = await sbGet('stock_location_partner', 'partner_id=eq.' + pt[0].id + '&select=location_id'); if (Array.isArray(m) && m[0] && locs.some(l => l.id === m[0].location_id)) to = m[0].location_id; }
+      const inList = codes.map(c => '"' + c.replace(/"/g, '') + '"').join(',');
+      const bal = await sbGetAll('stock_balance_v', 'entity=eq.KOREA&item_code=in.(' + encodeURIComponent(inList) + ')&select=item_code,location_id,qty');
+      const B = {}; bal.forEach(r => { const o = B[r.item_code] = B[r.item_code] || {}; o[r.location_id] = (o[r.location_id] || 0) + Number(r.qty || 0); });
+      const ln = id => (locs.find(l => l.id === +id) || {}).name || '';
+      const short = codes.map(c => { const o = B[c] || {}; const have = Number(o[to] || 0); const lack = need[c] - Math.max(have, 0); if (lack <= 0) return null;
+        return { c, need: need[c], have, lack, others: Object.entries(o).filter(([k, v]) => +k !== to && v > 0).sort((a, b) => b[1] - a[1]) }; }).filter(Boolean);
+      if (!short.length) return;
+      const cnt = {}; short.filter(x => x.others.length).forEach(x => { const k = x.others[0][0]; cnt[k] = (cnt[k] || 0) + 1; });
+      const from = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+      if (from) { const items = short.filter(x => (B[x.c] || {})[from] > 0).map(x => x.c + ':' + Math.min(x.lack, B[x.c][from])).join(',');
+        shipShortReqUrl = 'trade.html?mvreq=1&from=' + from + '&to=' + to + '&src=' + encodeURIComponent('출하지시') + '&items=' + encodeURIComponent(items) + '&note=' + encodeURIComponent(cust + ' 출하 부족분'); }
+      box.innerHTML = `<div class="lot-preview-warn-list" style="background:#FEF3F2;border:1px solid #FDA29B;border-radius:2px;padding:8px;margin-top:6px;">
+        <div class="lot-preview-warn-item" style="color:#B42318;font-weight:700;">⚠ ${ln(to)} 창고 재고 부족 — 다른 창고에서 빌려 오려면 「창고이동 요청」을 보내세요 (출하지시 등록은 그대로 할 수 있습니다)</div>
+        ${short.map(x => `<div class="lot-preview-warn-item">${x.c} — 필요 ${x.need.toLocaleString()} / ${ln(to)} ${x.have.toLocaleString()} → 부족 <b>${x.lack.toLocaleString()}</b>${x.others.length ? ' · ' + x.others.slice(0, 3).map(([k, v]) => ln(k) + ' ' + v.toLocaleString()).join(' · ') : ' · 다른 창고에도 없음'}</div>`).join('')}
+        ${shipShortReqUrl ? `<div style="margin-top:6px;"><button type="button" class="btn-ghost-sm" onclick="openShipShortReq()">창고이동 요청</button></div>` : ''}</div>`;
+    } catch (e) { box.innerHTML = ''; }
+  }
+  function openShipShortReq() {
+    if (!shipShortReqUrl) return;
+    const w = window.open(shipShortReqUrl, '_blank');
+    if (!w) alert('팝업이 차단되어 새 탭을 열 수 없습니다.\n주소창의 팝업 차단 아이콘에서 허용해주세요.');
   }
 
   function confirmLotPreview() {
