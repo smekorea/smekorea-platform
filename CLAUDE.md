@@ -96,6 +96,15 @@ table { border-collapse: separate; border-spacing: 0; }   /* collapse면 sticky 
 - **탭·버튼 = 글자 가운데** (폭이 글자보다 넓어도). 드롭다운 메뉴 항목처럼 왼쪽이 맞는 곳은 그 화면에서 `justify-content:flex-start` / `text-align:left`를 더 구체적인 선택자로 지정
 - 화면 공통으로 맞출 규칙은 이 파일에 추가하고 `?v=` 를 올림
 
+### 공통 단축키 `smerp-keys.js` (2026-12-23 상무님 확정)
+
+- **숫자 칸에서 `+` = 뒤에 000** (5 `+` → 5,000). 모든 화면 `<head>`의 `smerp-ui.css` 다음 줄에 연결 (새 화면 필수):
+  ```html
+  <script src="smerp-keys.js?v=1"></script>   <!-- mfg 폴더는 ../smerp-keys.js -->
+  ```
+- 대상 = `type="number"` 또는 **오른쪽 정렬**된 글자 칸(숫자만 있을 때). 새 수량·단가·금액 칸은 오른쪽 정렬로 만들 것. 빼려면 `data-no000`
+- 끌어서 옮기는 창은 **제목줄이 화면 위로 나가지 않게** 제한하고, 닫으면 원래 자리로 (trade.html 「창 이동」 코드 참고)
+
 ### 독립 컬럼 리사이즈 4원칙 (모든 테이블 필수 — 상세 목록뿐 아니라 집계·패널 표도)
 
 ① `initColResize` 진입 시 모든 컬럼 `offsetWidth`를 px로 고정
