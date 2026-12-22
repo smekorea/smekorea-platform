@@ -380,6 +380,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
   <div class="box">
     <div class="box-h">거래구분 <span class="note">(품목 줄마다 선택 · 공통)</span><span class="grow" style="flex:1"></span>
       <select class="inp" id="tkNewType" style="width:70px"><option>매출</option><option>매입</option></select>
+      <select class="inp" id="tkNewGrp" style="width:70px" title="부품 = 단가표·재고 연동 / 기타 = 재고 변동 없음" onchange="if(this.value==='기타'){document.getElementById('tkNewDir').value='없음';document.getElementById('tkNewMg').value='기타';}"><option>부품</option><option>기타</option></select>
       <input class="inp" id="tkNewName" placeholder="새 거래구분명" style="width:130px">
       <select class="inp" id="tkNewDir" style="width:110px" title="재고"><option value="정">재고 반영</option><option value="없음">재고 변동 없음</option><option value="역">반품(반대)</option></select>
       <select class="inp" id="tkNewMg" style="width:110px" title="마진"><option value="포함">마진 포함</option><option value="기타">기타매출</option><option value="샘플">샘플원가</option><option value="제외">마진 제외</option></select>
@@ -493,11 +494,21 @@ let curEntity=loginEntity;
 let SETTING={}, LOCS=[], LOCMAP=[], PARTNERS=[], PBYID={}, ITEMS=[], IBYCODE={}, EMPS=[], RULES=[];
 /* ── (V20261130) 거래구분 — 품목 줄 단위. trade_kind: 재고(정/역/없음)·샘플재고·마진(포함/기타/샘플/제외)·단가0 ── */
 let TKINDS=[];
-function tkOf(tp,name){return TKINDS.find(k=>k.slip_type===tp&&k.name===(name||'일반'))||{slip_type:tp,name:name||'일반',stock_dir:'정',is_sample:false,margin_mode:'포함',price_zero:false,is_active:true};}
+function tkOf(tp,name){return TKINDS.find(k=>k.slip_type===tp&&k.name===(name||'일반'))||{slip_type:tp,name:name||'일반',stock_dir:'정',is_sample:false,margin_mode:'포함',price_zero:false,is_active:true,grp:'부품',item_codes:[]};}
 function tkList(tp,cur){return TKINDS.filter(k=>k.slip_type===tp&&(k.is_active||k.name===cur));}
 function tkGeneral(tp,name){const k=tkOf(tp,name);return k.stock_dir==='정'&&!k.is_sample&&k.margin_mode==='포함';}
 // 단가 0 고정·반품(역) 수량 음수 처리 — 양수로 입력해도 자동 반대
 function applyTk(l,tp){const k=tkOf(tp,l.trade_kind);if(k.price_zero)l.unit_price=0;if(k.stock_dir==='역')l.qty=-Math.abs(num(l.qty));}
+/* (V20261222) 부품 / 기타 — trade_kind.grp. 부품 = 단가표 연동·재고·마진. 기타 = 단가표 연동 없음·재고 변동 없음·금액만 따로 집계
+   item_codes: 이 품목코드면 그 거래구분을 자동 선택 (기준정보 › 거래구분에서 수정) */
+function tkEtc(tp,name){return (tkOf(tp,name).grp||'부품')==='기타';}
+function tkGrpList(tp,grp,cur){return tkList(tp,cur).filter(k=>(k.grp||'부품')===grp);}
+function tkAuto(tp,code){const k=TKINDS.find(k=>k.slip_type===tp&&k.is_active&&(k.item_codes||[]).includes(String(code||'').trim()));return k?k.name:null;}
+// 업로드 칸 값 → 거래구분. 비우거나 「부품」이면 품목코드 자동 → 일반, 「기타」만 적으면 품목코드 자동(없으면 '' = 오류)
+function tkCell(v,tp,code){const x=String(v==null?'':v).trim();if(!x||x==='부품')return tkAuto(tp,code)||'일반';if(x==='기타')return tkAuto(tp,code)||'';return x;}
+function tkCellErr(x,tp){return x===''?'기타 항목을 적어 주세요 ('+tkGrpList(tp,'기타','').map(k=>k.name).join('·')+')':(!tkList(tp,'').some(k=>k.name===x)&&x!=='일반'?'거래구분을 찾을 수 없음 「'+x+'」':null);}
+// 양식 첫 줄의 예시 (「예)」로 시작) — 업로드 때 건너뜀
+function isExampleRow(c){const v=(c||[]).find(x=>String(x==null?'':x).trim()!=='');return /^예\)/.test(String(v==null?'':v).trim());}
 function tkBadge(name){return name&&name!=='일반'?`<span class="badge" style="color:#7a4b9c;border-color:#c9b3dc">${esc(name)}</span>`:'';}
 let WAIT=[], NEWD=[], LIST=[], STOCK=[], STOCKDET=null;
 let curSlip=null, curLines=[], pendingWarn=null;
@@ -732,9 +743,10 @@ window.addEventListener('focus',async()=>{
 const BULK_HEAD=['일자','순번','구분','거래처','품목코드','품목명','수량','단가','과세구분','공급구분','담당자','비고','거래구분','창고'];
 // 제목줄 이름 → 내부 키 (우리 양식 + 이카운트 양식 + 이전 v1.9 양식)
 const SALE_HEAD=BULK_HEAD.filter(x=>x!=='구분'&&x!=='창고'); // (V20261221-14) 매출 전용 양식 — 구분 칸이 없으면 매출
-const BULK_ALIAS={date:['일자'],seq:['순번'],tp:['구분'],pcode:['거래처코드'],pname:['거래처','거래처명'],item:['품목코드'],
+const BULK_ALIAS={date:['일자'],seq:['순번'],tp:['구분'],pcode:['거래처코드'],pname:['거래처','거래처명'],item:['품목코드'],iname:['품목명'],spec:['규격'],note2:['적요1'],note3:['적요2'],
+  cur:['통화'],fx:['환율','적용환율'],fcamt:['외화금액','외화공급가액'],
   qty:['수량'],price:['단가'],vat:['과세구분'],ectype:['거래유형'],kind:['공급구분'],dept:['부서'],mgr:['담당자'],note:['비고','적요'],
-  inWh:['입고창고'],outWh:['출하창고'],tkind:['거래구분'],wh:['창고']};
+  inWh:['입고창고'],outWh:['출하창고'],tkind:['거래구분','기타항목'],wh:['창고']};
 const BULK_OLD=['일자','구분','거래처','품목코드','수량','단가','공급구분','부서','담당자','비고'];  // 제목줄 없는 v1.9 붙여넣기 호환용
 function needXlsx(){if(window.XLSX)return true;alert('엑셀 기능을 불러오지 못했습니다. 새로고침 후 다시 시도하세요.');return false;}
 function xlsxSave(sheets,fname){
@@ -743,7 +755,10 @@ function xlsxSave(sheets,fname){
   XLSX.writeFile(wb,fname);
 }
 function downloadTemplate(){
-  xlsxSave([{name:'입력',aoa:[SALE_HEAD],cols:[12,6,24,16,28,10,12,10,10,10,24,14]},
+  // (V20261222) 1행 제목 · 2행 예시(「예)」로 시작, 업로드 때 건너뜀) · 3행 항목 — 3행부터 복사하면 항목과 내용이 같이 붙음
+  const ex={'일자':'예) 2026-12-24','순번':'','거래처':'파라콤','품목코드':'3000-2046','품목명':'(참고)','수량':100,'단가':'','과세구분':'과세','공급구분':'','담당자':'배병대','비고':'메모','거래구분':''};
+  xlsxSave([{name:'입력',aoa:[[(ENT[curEntity]||{}).code+' 매출 업로드','※ 2행은 예시(업로드 때 건너뜀) · 3행 항목 아래부터 입력 · 거래구분은 비우면 부품, 부품 외는 기타 항목 이름 ('+tkGrpList('매출','기타','').map(k=>k.name).join('·')+')'],
+    SALE_HEAD.map(h=>ex[h]==null?'':ex[h]),SALE_HEAD],cols:[14,6,24,16,28,10,12,10,10,10,24,14]},
     {name:'작성방법',cols:[12,64,16],aoa:[['항목','설명','예'],
       ['일자','YYYY-MM-DD 또는 YYYYMMDD (엑셀 날짜 형식도 가능)','2026-11-02'],
       ['순번','같은 일자·거래처를 여러 전표로 나눌 때만 1, 2, 3… (비우면 하나로 묶음)',''],
@@ -753,13 +768,13 @@ function downloadTemplate(){
       ['수량','숫자 (0 제외)','50000'],
       ['단가','비우면 단가표 → 최근 단가 순으로 자동','1.23'],
       ['과세구분','과세 / 영세 / 면세 (비우면 과세). 이카운트 거래유형 11·21 = 과세, 12·22 = 영세','과세'],
-      ['공급구분','직거래 또는 LG사급 (비우면 직거래, LG사급은 수량만)','직거래'],
+      ['공급구분','직거래 또는 LG사급. 비우면 최근 재고조사 공급유형으로 자동 (LG사급은 수량만)','직거래'],
       ['담당자','이름 (비우면 올린 사람). 부서는 담당자 기준 자동',''],
       ['비고','선적번호 등 메모 — 품목 줄과 전표 비고에 함께 저장','SME261106(VSL)'],
-      ['거래구분','비우면 일반. 일반·샘플출고(무상)·샘플비·재작업비·임가공비·반품. 반품은 수량을 양수로 적어도 자동으로 마이너스 처리','일반'],
+      ['거래구분','비우면 부품(일반). 부품: '+tkGrpList('매출','부품','').map(k=>k.name).join('·')+' / 기타: '+tkGrpList('매출','기타','').map(k=>k.name).join('·')+'. 기타는 단가표·재고와 상관없고 단가(금액)를 꼭 적음. 정해진 품목코드는 자동으로 기타. 반품은 수량을 양수로 적어도 자동 마이너스','재작업비'],
       ['',''],
       ['공급가액·부가세','적지 않습니다 — 수량×단가, 과세구분으로 자동 계산',''],
-      ['이카운트 양식','이카운트 판매입력 엑셀을 그대로 올려도 제목줄로 열을 찾아 읽습니다 . 첫 번째 시트만 읽습니다.',''],
+      ['이카운트 양식','이카운트 판매 엑셀을 그대로 올리거나 붙여넣어도 됩니다. 거래처명·담당자·출하창고·거래유형·통화·환율·품목코드(없으면 품목명의 메이커품번·LG품번)·수량·단가를 읽고, 규격·적요·적요1은 비고로 넣습니다. 거래처코드·프로젝트·공급가액·부가세는 읽지 않습니다. 첫 번째 시트만 읽습니다.',''],
       ['전표 나누기','일자·순번·거래처·과세구분·공급구분·담당자가 같은 행은 한 전표로 묶입니다.',''],
       ['오류','거래처·품목이 없거나 형식이 틀린 행이 하나라도 있으면 전체를 저장하지 않습니다.',''],
       ['출하LOT 건','출하LOT관리에서 나간 매출은 자동으로 만들어지므로 적지 않습니다. 일자·거래처·품목·수량이 같으면 저장되지 않습니다.','']]}],
@@ -840,7 +855,7 @@ function bulkHeader(raw){
 }
 function vatFromCell(v,ec){
   const s=String(v==null?'':v).replace(/\s/g,'');
-  if(ec!=null&&String(ec).trim()!==''){const e=String(ec).trim();if(e==='11'||e==='21')return '과세';if(e==='12'||e==='22')return '영세';return null;}
+  if(ec!=null&&String(ec).trim()!==''){const e=String(ec).replace(/\s/g,'');if(e==='11'||e==='21'||e==='과세'||e==='부가세')return '과세';if(e==='12'||e==='22'||e==='영세')return '영세';if(e==='면세')return '면세';return null;}
   if(!s)return '과세';return ['과세','영세','면세'].includes(s)?s:null;
 }
 async function bulkProcess(raw,src){
@@ -852,29 +867,41 @@ async function bulkProcess(raw,src){
     if(idx<H.start)return;c=c||[];
     const g=k=>{if(M[k]==null)return '';const x=c[M[k]];return x==null?'':x;};
     if(!c.some(x=>String(x==null?'':x).trim()!==''))return;
-    if(String(g('item')).replace(/\s/g,'')==='품목코드')return;
+    if(String(g('item')).replace(/\s/g,'')==='품목코드'||isExampleRow(c))return;
     const rn=idx+1;const er=m=>errs.push({rn,msg:m});
     const date=cellDate(g('date'));if(!date)er('일자 형식 오류 「'+g('date')+'」');
     const tp=fixedTp||String(g('tp')).trim();if(tp!=='매출'&&tp!=='매입')er('구분은 매출/매입 「'+tp+'」');
     const pv=String(g('pcode')).trim()||String(g('pname')).trim();
     const p=findPartnerAny(g('pcode'))||findPartnerAny(g('pname'));
     if(!pv)er('거래처 없음');else if(!p){er('등록되지 않은 거래처 「'+pv+'」');missP.add((String(g('pname')).trim()||pv)+'|'+(tp==='매출'?'매출처':'매입처'));}
-    const ic=String(g('item')).trim();const it=resolveItem(ic);if(!ic)er('품목코드 없음');else if(!it)er(resolveErr(ic));
+    // (V20261222) 품목코드가 없거나 여러 품목에 걸리면 품목명(메이커품번·LG품번)으로 찾음 — 이카운트 담당자 방식
+    const ic0=String(g('item')).trim(),inm=String(g('iname')).trim();let ic=ic0||inm;let it=resolveItem(ic);
+    if(!it&&ic0&&inm){const it2=resolveItem(inm);if(it2){it=it2;ic=inm;}else resolveItem(ic0);}
+    if(!ic)er('품목코드 없음');else if(!it)er(resolveErr(ic));
     const q=cellNum(g('qty'));if(q===''||q===null||q===0)er('수량 오류 「'+g('qty')+'」');
-    const pr=cellNum(g('price'));if(pr===null)er('단가 형식 오류 「'+g('price')+'」');
+    let pr=cellNum(g('price'));if(pr===null)er('단가 형식 오류 「'+g('price')+'」');
+    // 외화: 단가(없으면 외화금액 ÷ 수량) × 환율 → 원화 단가 (매입 입고리스트와 같은 방식, 소수점 4자리)
+    const cv=String(g('cur')).replace(/\s/g,'').toUpperCase(),cur=FX_ALIAS[cv];let fc=null;
+    if(M.cur!=null&&!cur)er('통화 오류 「'+g('cur')+'」');
+    else if(cur&&cur!=='KRW'){const fx=cellNum(g('fx')),fa=cellNum(g('fcamt'));const fp=num(pr)>0?num(pr):(num(fa)&&num(q)?num(fa)/num(q):0);
+      if(!(fx>0))er('외화는 환율을 적어야 합니다');else if(!fp)er('외화 단가 또는 외화금액이 없습니다');else{fc={cur,fx,price:fp};pr=krw4(fp,fx);}}
     const vt=vatFromCell(g('vat'),M.ectype!=null?g('ectype'):null);if(!vt)er('과세구분은 과세/영세/면세 「'+(M.ectype!=null?g('ectype'):g('vat'))+'」');
-    let kd=String(g('kind')).replace(/\s/g,'');if(!kd)kd='직거래';if(kd!=='직거래'&&kd!=='LG사급')er('공급구분은 직거래/LG사급 「'+g('kind')+'」');
+    const tk=tkCell(g('tkind'),tp==='매입'?'매입':'매출',it?it.item_code:'');{const te=tkCellErr(tk,tp==='매입'?'매입':'매출');if(te)er(te);}
+    const etc=tk&&tkEtc(tp,tk);if(etc&&pr===''&&!tkOf(tp,tk).price_zero)er('기타는 단가(금액)를 적어야 합니다');
+    // 공급구분: 이카운트에는 없음 → 매출은 재고조사 공급유형(LG사급/직거래), 매입·기타는 직거래
+    let kd=String(g('kind')).replace(/\s/g,'');if(!kd)kd=tp==='매출'&&it&&!etc?kindOf(it.item_code):'직거래';if(kd!=='직거래'&&kd!=='LG사급')er('공급구분은 직거래/LG사급 「'+g('kind')+'」');
     let dept=String(g('dept')).trim(),mgr=String(g('mgr')).trim();
     // 담당자: 이름만 사용. 숫자만 있는 값(이카운트 담당자 코드)은 무시하고 올린 사람으로
     if(/^\d+$/.test(mgr))mgr='';
     if(mgr&&!EMPS.some(e=>e.name===mgr))er('담당자를 찾을 수 없음 「'+mgr+'」');
     if(dept&&!depts.has(dept))er('부서를 찾을 수 없음 「'+dept+'」');
-    const tk=String(g('tkind')).trim()||'일반';if((tp==='매출'||tp==='매입')&&!tkList(tp,'').some(k=>k.name===tk))er('거래구분을 찾을 수 없음 「'+tk+'」');
-    let loc=null;if(tp==='매입'&&whOn()&&it){const w=whCheck(String(g('wh')).trim()||(whResolve(g('inWh'))||''),it.brand);if(w.err)er(w.err);else loc=w.loc;}
+    let loc=null;if(tp==='매입'&&whOn()&&it){const wv=String(g('wh')).trim()||String(g('inWh')).trim();
+      if(/^\d+$/.test(wv))er('창고는 이름으로 적어 주세요 (본사·국내·제조팀·세영 등) 「'+wv+'」');
+      else{const w=whCheck(wv?(whResolve(wv)||wv):'',it.brand);if(w.err&&!(etc&&!wv))er(w.err);else loc=w.err?whBase():w.loc;}}
     if(!mgr&&!dept)mgr=curUser;
     if(!dept)dept=mgr?empDept(mgr):(myDept()||'');
     if(!mgr)mgr=autoManager(dept);
-    rows.push({rn,date,seq:String(g('seq')).trim(),tp,p,it,q,pr:pr===''?null:pr,vt,kd,dept,mgr,note:String(g('note')).trim(),tk,loc});
+    rows.push({rn,date,seq:String(g('seq')).trim(),tp,p,it,q,pr:pr===''?null:pr,vt,kd,dept,mgr,note:[g('note'),g('spec'),g('note2'),g('note3')].map(x=>String(x==null?'':x).trim()).filter(Boolean).join(' · '),tk,loc,fc});
   });
   if(!rows.length&&!errs.length){alert('입력된 행이 없습니다.');return;}
   if(errs.length){showBulkErrors(errs,missP,src);return;}
@@ -905,7 +932,7 @@ function showBulkErrors(errs,missP,src){
 async function saveBulkGroup(g){
   const r0=g[0];const p=r0.p;const isSale=r0.tp==='매출';const dl=r0.kd==='LG사급';
   const cur=SETTING.default_currency||'KRW';const k=cur==='KRW'?1:100;const vt=r0.vt||'과세';const vp=vatPct(vt);
-  const need=[...new Set(g.filter(r=>r.pr==null).map(r=>r.it.item_code))];const price={};
+  const need=[...new Set(g.filter(r=>r.pr==null&&!tkEtc(r0.tp,r.tk)).map(r=>r.it.item_code))];const price={};
   if(need.length&&!dl){
     const rule=await ruleMap(isSale?p.id:buyPid(r0.loc),need,r0.date);
     need.forEach(c=>{const x=rule[c];const v=x?num(isSale?x.sell_price:x.buy_price):0;if(v)price[c]=v;});
@@ -934,12 +961,13 @@ function krw4(fc,fx){const x=num(fc)*num(fx)*1e4;return Math.sign(x)*Math.round(
 const FX_ALIAS={'':'KRW','KRW':'KRW','원':'KRW','원화':'KRW','₩':'KRW','USD':'USD','$':'USD','US$':'USD','달러':'USD','CNY':'CNY','RMB':'CNY','CNH':'CNY','위안':'CNY','THB':'THB','바트':'THB','INR':'INR','루피':'INR'};
 const FX_RANGE={USD:[900,2200],CNY:[120,320],THB:[25,70],INR:[10,30]}; // 이 범위를 벗어나면 「환율 확인」 표시(막지는 않음)
 function fxOdd(cur,fx){const r=FX_RANGE[cur];return r&&num(fx)>0&&(fx<r[0]||fx>r[1]);}
-const RCV_HEAD=['입고일자','매입처','창고','품번','품명','수량','단가','통화','적용환율','발주번호','과세구분','거래구분','비고'];
+const RCV_HEAD=['입고일자','매입처','창고','품번','품명','수량','단가','통화','적용환율','발주번호','과세구분','거래구분','담당자','비고'];
 const RCV_ALIAS={date:['입고일자','일자','판매일자','출고일자'],pt:['매입처','거래처','거래처명'],wh:['창고','입고창고'],smart:['SMARTPN','SMARTP/N'],item:['품번','품목코드','메이커품번'],
-  lg:['LGPN','LGP/N','LG품번'],qty:['수량','입고수량','출고수량'],price:['단가','매입단가','외화단가'],cur:['통화','통화구분'],fx:['환율','적용환율'],po:['발주번호','주문서NO','주문서NO.'],vat:['과세구분'],tkind:['거래구분'],note:['비고']};
+  lg:['LGPN','LGP/N','LG품번'],qty:['수량','입고수량','출고수량'],price:['단가','매입단가','외화단가'],cur:['통화','통화구분'],fx:['환율','적용환율'],po:['발주번호','주문서NO','주문서NO.'],vat:['과세구분'],tkind:['거래구분','기타항목'],mgr:['담당자'],note:['비고']};
 let RCV=null;
 function rcvTemplate(){
-  xlsxSave([{name:'입고리스트',aoa:[['※ '+FX_NOTE],RCV_HEAD],cols:[12,24,10,20,28,12,10,8,10,16,10,14,24]},
+  const ex={'입고일자':'예) 2026-12-24','매입처':'스마트전자(주)','창고':'국내','품번':'RC-80TRJ10K0','품명':'(참고)','수량':50000,'단가':'','통화':'','적용환율':'','발주번호':'','과세구분':'과세','거래구분':'','담당자':'배병대','비고':'메모'};
+  xlsxSave([{name:'입고리스트',aoa:[[(ENT[curEntity]||{}).code+' 매입 입고리스트','※ 2행은 예시(업로드 때 건너뜀) · 3행 항목 아래부터 입력 · '+FX_NOTE],RCV_HEAD.map(h=>ex[h]==null?'':ex[h]),RCV_HEAD],cols:[14,24,10,20,28,12,10,8,10,16,10,14,12,24]},
     {name:'작성방법',cols:[12,70,18],aoa:[['항목','설명','예'],
       ['입고일자','물건이 들어온 날. YYYY-MM-DD','2026-12-24'],
       ['매입처','거래처명·코드·사업자번호 중 하나. 기준정보에 등록된 업체만','스마트전자(주)'],
@@ -953,10 +981,12 @@ function rcvTemplate(){
       ['원화 단가','적지 않습니다 — 외화 단가 × 적용환율, 소수점 4자리 반올림으로 자동 계산',''],
       ['발주번호','있으면 적습니다',''],
       ['과세구분','과세 / 영세 / 면세. 원화는 비우면 과세, 외화는 꼭 적음',''],
-      ['거래구분','일반 / 샘플(무상) / 샘플(유상) / 반품 (비우면 일반). 반품 수량은 양수로',''],
+      ['거래구분','비우면 부품(일반). 부품: '+tkGrpList('매입','부품','').map(k=>k.name).join('·')+' / 기타: '+tkGrpList('매입','기타','').map(k=>k.name).join('·')+'. 기타는 단가표·재고와 상관없고 단가(금액)를 꼭 적음(창고 비우면 본사). 정해진 품목코드(물류비 등)는 자동으로 기타. 반품 수량은 양수로','물류비'],
+      ['담당자','이름. 비우면 올린 사람','배병대'],
       ['비고','메모',''],
       ['',''],
-      ['스마트전자','받은 출고리스트를 옮겨 적지 않고 그대로 올려도 됩니다. 시트 이름(국내·세영·테크노·태국·위드)이 창고가 됩니다','']]}],
+      ['스마트전자','받은 출고리스트를 옮겨 적지 않고 그대로 올려도 됩니다. 시트 이름(국내·세영·테크노·태국·위드)이 창고가 됩니다',''],
+      ['이카운트 양식','이카운트 구매 엑셀을 그대로 올려도 됩니다. 입고창고는 숫자 코드가 아닌 이름(본사·국내·제조팀·세영 등)으로 적습니다','']]}],
     '매입_양식.xlsx');
 }
 function rcvFromFile(inp){
@@ -1000,6 +1030,7 @@ async function rcvRead(sheets,fname){
       if(ix<H.start)return;c=c||[];const g=k=>{if(M[k]==null)return '';const x=c[M[k]];return x==null?'':x;};
       const pn=String(smart?g('smart'):g('item')).trim(),lg=String(g('lg')).trim();
       if(!pn&&!lg)return; // 합계·빈 줄
+      if(isExampleRow(c))return;
       if(/합계|소계|TOTAL/i.test(pn))return;
       const er=[],info=[];
       let date=cellDate(g('date'));if(date===''&&smart)date=lastDate;if(!date)er.push('일자 오류 「'+g('date')+'」');else lastDate=date;
@@ -1018,8 +1049,8 @@ async function rcvRead(sheets,fname){
         else{fc={cur,fx,price:num(pr)};krw=krw4(fc.price,fx);if(fxOdd(cur,fx))info.push('환율 확인 ('+cur+' '+fmt(fx,4)+')');}}
       if(cv===''&&p&&(PBYID[p.id]||p).currency&&(PBYID[p.id]||p).currency!=='KRW')er.push('거래처 통화가 '+(PBYID[p.id]||p).currency+'입니다. 통화를 적어 주세요 (원화면 KRW)');
       const vt=vatFromCell(g('vat'),null);if(cur&&cur!=='KRW'&&String(g('vat')).trim()==='')er.push('외화는 과세구분을 적어야 합니다 (영세 또는 과세)');else if(!vt)er.push('과세구분 오류 「'+g('vat')+'」');
-      const tk=String(g('tkind')).trim()||'일반';if(!tkList('매입','').some(k=>k.name===tk)&&tk!=='일반')er.push('거래구분 오류 「'+tk+'」');
-      rows.push({sheet:sh.name,rn:ix+1,date,p,pv,pn:pn||lg,lg,cands:fd.c,it:fd.c.length===1?fd.c[0]:null,whv:String(g('wh')).trim()||(smart?whSheet:''),q,pr:krw,fc,vt,tk,
+      let mg=String(g('mgr')).trim();if(/^\d+$/.test(mg))mg='';if(mg&&!EMPS.some(e=>e.name===mg))er.push('담당자를 찾을 수 없음 「'+mg+'」');
+      rows.push({sheet:sh.name,rn:ix+1,date,p,pv,pn:pn||lg,lg,cands:fd.c,it:fd.c.length===1?fd.c[0]:null,whv:String(g('wh')).trim()||(smart?whSheet:''),q,pr:krw,fc,vt,tkv:g('tkind'),mgr:mg,
         po:String(g('po')).trim(),memo:String(g('note')).trim(),er,info,on:true});
     });
   }
@@ -1034,9 +1065,13 @@ async function rcvRead(sheets,fname){
   rows.filter(r=>r.cands.length>1).forEach(r=>{const s=r.cands.filter(i=>last[i.item_code]).sort((a,b)=>last[b.item_code].localeCompare(last[a.item_code]));
     if(!s.length){r.er.push('품목코드 여러 개 ('+r.cands.slice(0,4).map(i=>i.item_code).join(', ')+') — 품목코드로 적어 주세요');return;}
     r.it=s[0];r.info.push('품목코드 '+r.cands.length+'개 중 최근 매입 코드');});
-  rows.forEach(r=>{if(!r.it)return;const w=whCheck(r.whv,r.it.brand);if(w.err)r.er.push(w.err);else{r.loc=w.loc;r.wh=w.name;}});
+  // (V20261222) 거래구분: 비우면 부품 — 품목코드가 기타로 정해진 것이면 자동. 기타는 단가표 비교·창고 제한 없음(창고 비우면 본사)
+  rows.forEach(r=>{r.tk=tkCell(r.tkv,'매입',r.it?r.it.item_code:'');const te=tkCellErr(r.tk,'매입');if(te)r.er.push(te);r.etc=!!r.tk&&tkEtc('매입',r.tk);
+    if(r.etc&&r.pr==null&&!tkOf('매입',r.tk).price_zero)r.er.push('기타는 단가(금액)를 적어야 합니다');});
+  rows.forEach(r=>{if(!r.it)return;if(/^\d+$/.test(r.whv)){r.er.push('창고는 이름으로 적어 주세요 (본사·국내·제조팀·세영 등) 「'+r.whv+'」');return;}
+    const w=whCheck(r.whv,r.it.brand);if(w.err&&!(r.etc&&!r.whv))r.er.push(w.err);else if(w.err){r.loc=whBase();r.wh='본사';}else{r.loc=w.loc;r.wh=w.name;}});
   // 단가표 비교
-  const gk={};rows.filter(r=>r.it&&r.date).forEach(r=>{const k=r.date+'|'+(mkOf(r.it.brand)==='S'?(buyPid(r.loc)||''):'');(gk[k]=gk[k]||[]).push(r);});
+  const gk={};rows.filter(r=>r.it&&r.date&&!r.etc).forEach(r=>{const k=r.date+'|'+(mkOf(r.it.brand)==='S'?(buyPid(r.loc)||''):'');(gk[k]=gk[k]||[]).push(r);});
   for(const k of Object.keys(gk)){const [d,pid]=k.split('|');const m=await ruleMap(pid?+pid:null,gk[k].map(r=>r.it.item_code),d);
     gk[k].forEach(r=>{const x=m[r.it.item_code];const v=x?num(x.buy_price):0;r.std=v||null;
       if(r.pr!=null&&!r.fc&&v&&Math.abs(r.pr-v)>0.00005)r.info.push('단가표와 다름');});}
@@ -1057,7 +1092,7 @@ const RCV_COLS=[
   {t:'품번',k:'pn',w:150},{t:'품목코드',k:'ic',w:92,f:r=>esc(r.it?r.it.item_code:''),sv:r=>r.it?r.it.item_code:''},
   {t:'수량',k:'q',w:84,cls:'r',f:r=>r.q==null||r.q===''?'':fmt(r.q)},
   {t:'통화',k:'cur',w:50,cls:'c',f:r=>r.fc?r.fc.cur:'',sv:r=>r.fc?r.fc.cur:''},{t:'외화 단가',k:'fcp',w:80,cls:'r',f:r=>r.fc?fmt(r.fc.price,6):'',sv:r=>r.fc?r.fc.price:0},{t:'적용환율',k:'fx',w:76,cls:'r',f:r=>r.fc?fmt(r.fc.fx,4):'',sv:r=>r.fc?r.fc.fx:0},
-  {t:'원화 단가',k:'pr',w:80,cls:'r',f:r=>r.pr==null?'자동':fmt(r.pr,4)},{t:'단가표',k:'std',w:74,cls:'r',f:r=>r.std==null?'없음':fmt(r.std,4)},
+  {t:'거래구분',k:'tk',w:96,f:r=>r.etc?'기타 · '+esc(r.tk):esc(r.tk&&r.tk!=='일반'?r.tk:'부품')},{t:'원화 단가',k:'pr',w:80,cls:'r',f:r=>r.pr==null?'자동':fmt(r.pr,4)},{t:'단가표',k:'std',w:74,cls:'r',f:r=>r.std==null?'없음':fmt(r.std,4)},
   {t:'발주번호',k:'po',w:110},{t:'내용',k:'msg',w:250,f:r=>`<span title="${esc(r.er.concat(r.info).join(' / '))}" style="${r.er.length?'color:var(--red)':''}">${esc(r.er.concat(r.dup?['이미 등록된 매입과 같음']:[],r.info).join(' / '))}</span>`,sv:r=>r.er.concat(r.info).join()}
 ];
 function rcvOn(i,v){RCV.rows[i].on=v;rcvRender(true);}
@@ -1083,7 +1118,7 @@ function rcvRender(keep){
 function rcvClose(){document.getElementById('rcvOv').classList.remove('on');RCV=null;}
 async function rcvSave(){
   const pk=rcvPick();if(!pk.length)return;
-  const G={};pk.forEach(r=>{const k=[r.date,r.p.id,r.loc,r.vt,r.fc?r.fc.cur+r.fc.fx:''].join('|');(G[k]=G[k]||[]).push({tp:'매입',fc:r.fc,date:r.date,p:r.p,it:r.it,q:r.q,pr:r.pr,vt:r.vt,kd:'직거래',dept:myDept()||'',mgr:curUser,loc:r.loc,tk:r.tk,
+  const G={};pk.forEach(r=>{const k=[r.date,r.p.id,r.loc,r.vt,r.fc?r.fc.cur+r.fc.fx:'',r.mgr||''].join('|');(G[k]=G[k]||[]).push({tp:'매입',fc:r.fc,date:r.date,p:r.p,it:r.it,q:r.q,pr:r.pr,vt:r.vt,kd:'직거래',dept:(r.mgr?empDept(r.mgr):'')||myDept()||'',mgr:r.mgr||curUser,loc:r.loc,tk:r.tk,
     note:[r.po?'발주 '+r.po:'',r.memo].filter(Boolean).join(' · ')});});
   const gl=Object.values(G);if(!confirm(`매입 전표 ${gl.length}건 · 품목 ${pk.length}줄을 등록합니다.`))return;
   const b=document.getElementById('rcvGo');b.disabled=true;let ok=0;
@@ -1339,6 +1374,7 @@ function whResolve(v){const t0=String(v==null?'':v).replace(/\s|창고/g,'');if(
   const h=L.find(w=>w.name===t0||WH_OLD[w.name]===t0);return h?h.name:'';}
 // 메이커: 'S' 스마트전자 / 'O' 그 외 / '' 판단 불가(메이커 미등록·복수)
 function mkOf(b){const u=String(b||'').trim().toUpperCase();if(!u||(u.includes('SMART')&&u!=='SMART'))return '';return u==='SMART'?'S':'O';}
+function whBase(){const w=whList().find(x=>x.name==='본사');return w&&w.loc?w.loc.id:null;}
 function whCheck(v,brand){
   const mk=mkOf(brand);let nm=v?whResolve(v):'';
   if(v&&!nm)return {err:'창고를 찾을 수 없음 「'+v+'」'};
@@ -1608,7 +1644,7 @@ function renderSlip(){
   else if(ed&&s.source_type==='입고LOT')h+=`<div class="note" style="margin:6px 0;color:#b45309;">입고LOT 검사로 만든 매입전표입니다 — 「업체 명세서 대조」로 업체 거래명세서와 수량·단가를 맞춘 뒤 확정하세요.</div>`;
   if(ed)h+=`<div class="toolbar"><button class="btn" onclick="syncHead();addLine();renderSlip()">＋ 품목행</button><button class="btn" onclick="syncHead();document.getElementById('pasteOv').classList.add('on')">엑셀 붙여넣기</button>${s.slip_type==='매입'?'<button class="btn" onclick="openInvCmp()">업체 명세서 대조</button>':''}<span class="grow"></span><span class="note">${isDelivery(s)?'<b>LG사급 납품</b> — 수량만 관리합니다(금액은 ⑦ LG 마감에서 LG전자로 청구). ':''}줄의 구분이 전표와 다르면 저장할 때 별도 전표로 나눕니다.</span></div>`;
   h+=`<div class="tbl-wrap" style="max-height:46vh"><table class="dt lines" id="tLines"><thead><tr>
-    <th style="width:36px">#</th><th style="width:120px">품목코드</th><th style="width:140px">메이커품번</th><th style="width:260px">품목명[규격]</th><th style="width:80px">브랜드</th><th style="width:86px">구분</th><th style="width:116px">거래구분</th>
+    <th style="width:36px">#</th><th style="width:120px">품목코드</th><th style="width:140px">메이커품번</th><th style="width:260px">품목명[규격]</th><th style="width:80px">브랜드</th><th style="width:86px">구분</th><th style="width:176px">거래구분</th>
     <th style="width:110px" class="r">수량</th>${fcOn()?`<th style="width:100px" class="r">${esc(s._fc)} 단가</th>`:''}<th style="width:90px" class="r">${fcOn()?'원화 단가':'단가'}</th><th style="width:120px" class="r">공급가</th><th style="width:100px" class="r">VAT</th><th style="width:150px">참고</th>${ed?'<th style="width:40px"></th>':''}</tr></thead><tbody>`;
   curLines.forEach((l,i)=>{
     const short=l.note&&/^요구 /.test(l.note);
@@ -1618,7 +1654,7 @@ function renderSlip(){
       <td title="${esc(l.description)}">${ed?`<input class="inp" data-i="${i}" data-f="description" value="${esc(l.description||'')}">`:esc(l.description)}</td>
       <td>${esc(l.brand||'')}</td>
       <td>${ed&&s.source_type!=='LG마감'?`<select class="inp" data-i="${i}" data-f="_kind" style="height:26px;${(l._kind||s.supply_kind)!==s.supply_kind?'border-color:#B42318;color:#B42318':''}">${['직거래','LG사급'].map(v=>`<option ${v===(l._kind||s.supply_kind)?'selected':''}>${v}</option>`).join('')}</select>`:esc(l._kind||s.supply_kind||'직거래')}</td>
-      <td>${ed?`<select class="inp" data-i="${i}" data-f="trade_kind" style="height:26px;${(l.trade_kind||'일반')!=='일반'?'color:#7a4b9c;font-weight:700':''}">${tkList(s.slip_type,l.trade_kind||'일반').map(k=>`<option ${k.name===(l.trade_kind||'일반')?'selected':''}>${esc(k.name)}</option>`).join('')||'<option>일반</option>'}</select>`:((l.trade_kind||'일반')==='일반'?'일반':tkBadge(l.trade_kind))}</td>
+      <td>${ed?`<span style="display:flex;align-items:center;gap:4px"><label class="note" style="white-space:nowrap;display:flex;align-items:center;gap:2px" title="부품 외 항목(물류비·소모품·재작업비 등) — 단가표·재고와 상관없음"><input type="checkbox" data-i="${i}" data-etc="1" ${tkEtc(s.slip_type,l.trade_kind)?'checked':''}>기타</label><select class="inp" data-i="${i}" data-f="trade_kind" style="height:26px;flex:1;min-width:0;${(l.trade_kind||'일반')!=='일반'?'color:#7a4b9c;font-weight:700':''}">${tkGrpList(s.slip_type,tkEtc(s.slip_type,l.trade_kind)?'기타':'부품',l.trade_kind||'일반').map(k=>`<option ${k.name===(l.trade_kind||'일반')?'selected':''}>${esc(k.name)}</option>`).join('')||'<option>일반</option>'}</select></span>`:((l.trade_kind||'일반')==='일반'?'부품':(tkEtc(s.slip_type,l.trade_kind)?'기타 · ':'')+tkBadge(l.trade_kind))}</td>
       <td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="qty" value="${fmt(l.qty)}">`:fmt(l.qty)}</td>
       ${fcOn()?`<td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="fc_price" value="${l.fc_price==null?'':fmt(l.fc_price,6)}">`:fmt(l.fc_price,6)}</td>`:''}
       <td class="num r">${ed&&!fcOn()?`<input class="inp" data-i="${i}" data-f="unit_price" value="${fmt(l.unit_price,4)}">`:fmt(l.unit_price,4)}</td>
@@ -1666,15 +1702,20 @@ function renderSlip(){
       l.trade_kind=sel.value;const k=tkOf(curSlip.slip_type,l.trade_kind);
       if(was.stock_dir==='역'&&k.stock_dir!=='역')l.qty=Math.abs(num(l.qty));
       recalcLine(l);syncHead();if(was.price_zero&&!k.price_zero&&!num(l.unit_price))fillLastPrices([i]).then(renderSlip);else renderSlip();}));
+    document.querySelectorAll('#tLines input[data-etc]').forEach(cb=>cb.addEventListener('change',()=>{const i=+cb.dataset.i,l=curLines[i];const was=tkOf(curSlip.slip_type,l.trade_kind);
+      const a=tkAuto(curSlip.slip_type,l.item_code);const list=tkGrpList(curSlip.slip_type,cb.checked?'기타':'부품','');
+      l.trade_kind=cb.checked?((a&&tkEtc(curSlip.slip_type,a))?a:(list[0]?list[0].name:'일반')):'일반';l._tkMan=true;
+      if(was.stock_dir==='역')l.qty=Math.abs(num(l.qty));if(cb.checked)l._hint='기타 — 단가표·재고와 상관없음';
+      recalcLine(l);syncHead();if(!cb.checked&&!num(l.unit_price))fillLastPrices([i]).then(renderSlip);else renderSlip();}));
     document.querySelectorAll('#tLines input[data-f]').forEach(inp=>{
       const i=+inp.dataset.i,fd=inp.dataset.f;
       if(fd==='item_code'){
-        attachSuggest(inp,itemList,o=>{const l=curLines[i];l.item_code=o.i.item_code;l.description=o.i.description||'';l.spec=o.i.spec||null;l.brand=o.i.brand||null;l.maker_pn=o.i.maker_pn||null;l.lg_pn=o.i.lg_pn||null;l._kind=kindOf(o.i.item_code);
+        attachSuggest(inp,itemList,o=>{const l=curLines[i];l.item_code=o.i.item_code;l.description=o.i.description||'';l.spec=o.i.spec||null;l.brand=o.i.brand||null;l.maker_pn=o.i.maker_pn||null;l.lg_pn=o.i.lg_pn||null;l._kind=kindOf(o.i.item_code);tkAutoLine(l);
           syncHead();whAuto(l);fillLastPrices([i]).then(renderSlip);});
       }
       inp.addEventListener('change',()=>{const l=curLines[i];
         if(fd==='qty'||fd==='unit_price'||fd==='fc_price'){l[fd]=num(inp.value);recalcLine(l);syncHead();renderSlip();}
-        else{l[fd]=inp.value.trim();if(fd==='item_code'){const it=resolveItem(l.item_code);if(it){l.item_code=it.item_code;l.description=l.description||it.description||'';l.brand=it.brand||null;l.maker_pn=it.maker_pn||null;l.lg_pn=it.lg_pn||null;l._kind=kindOf(it.item_code);syncHead();whAuto(l);fillLastPrices([i]).then(renderSlip);}}}});
+        else{l[fd]=inp.value.trim();if(fd==='item_code'){const it=resolveItem(l.item_code);if(it){l.item_code=it.item_code;l.description=l.description||it.description||'';l.brand=it.brand||null;l.maker_pn=it.maker_pn||null;l.lg_pn=it.lg_pn||null;l._kind=kindOf(it.item_code);tkAutoLine(l);syncHead();whAuto(l);fillLastPrices([i]).then(renderSlip);}}}});
     });
   }
 }
@@ -1690,6 +1731,8 @@ function warnText(w){
   return JSON.stringify(d);
 }
 // 매입: 스마트전자 외 메이커를 넣으면 창고를 본사로 자동 선택 (스마트전자는 직접 고름)
+// 품목코드를 넣으면 정해진 기타 항목 자동 선택 (직접 바꾼 줄은 그대로)
+function tkAutoLine(l){if(l._tkMan||(l.trade_kind||'일반')!=='일반')return;const a=tkAuto(curSlip.slip_type,l.item_code);if(a)l.trade_kind=a;}
 function whAuto(l){if(curSlip.slip_type!=='매입'||!whOn()||curSlip.location_id||mkOf(l.brand)!=='O')return;const w=whList().find(x=>x.name==='본사');if(w&&w.loc)curSlip.location_id=w.loc.id;}
 function delLine(i){syncHead();curLines.splice(i,1);curLines.forEach((l,k)=>l.line_no=k+1);renderSlip();}
 function fxHint(s){const p=PBYID[s.partner_id];if(!p||!p.currency||p.currency==='KRW')return '';const f=fxFor(p,s.slip_date);return `${p.currency} · ${f.rule||'전월평균'} · ${f.rate?fmt(f.rate,2)+' ('+f.src+')':f.src}`;}
@@ -1708,7 +1751,7 @@ function syncHead(){
 async function fillLastPrices(idx){
   if(!curSlip.partner_id)return;
   const p=PBYID[curSlip.partner_id];const isSale=curSlip.slip_type==='매출';
-  const targets=(idx||curLines.map((_,i)=>i)).filter(i=>curLines[i].item_code&&(!num(curLines[i].unit_price)||idx));
+  const targets=(idx||curLines.map((_,i)=>i)).filter(i=>curLines[i].item_code&&!tkEtc(curSlip.slip_type,curLines[i].trade_kind)&&(!num(curLines[i].unit_price)||idx));
   if(!targets.length)return;
   const codes=[...new Set(targets.map(i=>curLines[i].item_code))];
   const rule=await ruleMap(isSale?curSlip.partner_id:buyPid(curSlip.location_id),codes,curSlip.slip_date);
@@ -1762,7 +1805,7 @@ function applyPaste(){
   // V20261215: 품목을 못 찾거나 품목코드 여러 개에 걸리는 줄은 넣지 않고 알림
   const badP=[];
   rows.forEach(c=>{const it0=resolveItem(c[0]);if(!it0){badP.push(resolveErr(c[0].trim()));return;}const it=it0;const code=it.item_code;
-    const l={id:null,_kind:kindOf(code),line_no:curLines.length+1,item_code:code,description:it.description||'',spec:it.spec||null,brand:it.brand||null,maker_pn:it.maker_pn||null,lg_pn:it.lg_pn||null,qty:num(c[1]),unit_price:fcOn()?0:num(c[2]),fc_price:fcOn()?num(c[2]):null,supply_amt:0,vat_amt:0,note:null,trade_kind:'일반'};
+    const l={id:null,_kind:kindOf(code),line_no:curLines.length+1,item_code:code,description:it.description||'',spec:it.spec||null,brand:it.brand||null,maker_pn:it.maker_pn||null,lg_pn:it.lg_pn||null,qty:num(c[1]),unit_price:fcOn()?0:num(c[2]),fc_price:fcOn()?num(c[2]):null,supply_amt:0,vat_amt:0,note:null,trade_kind:tkAuto(curSlip.slip_type,code)||'일반'};
     recalcLine(l);curLines.push(l);});
   document.getElementById('pasteOv').classList.remove('on');document.getElementById('pasteTxt').value='';
   if(badP.length)alert('다음 줄은 넣지 않았습니다 ('+badP.length+'줄)\n'+badP.slice(0,15).join('\n')+(badP.length>15?'\n…':''));
@@ -2678,19 +2721,27 @@ const TK_DIR={'정':'재고 반영','없음':'재고 변동 없음','역':'반�
 function renderTk(){
   const box=document.getElementById('tkTbl');if(!box)return;
   const rows=TKINDS.slice().sort((a,b)=>(a.slip_type<b.slip_type?1:a.slip_type>b.slip_type?-1:0)||a.sort_no-b.sort_no||a.id-b.id);
-  box.innerHTML=`<table class="dt" style="width:760px"><thead><tr><th style="width:60px">전표</th><th style="width:150px">거래구분</th><th style="width:120px">재고</th><th style="width:80px">샘플재고</th><th style="width:110px">마진</th><th style="width:70px">단가 0</th><th style="width:70px">사용</th><th style="width:100px"></th></tr></thead><tbody>${
-    rows.map(k=>`<tr style="${k.is_active?'':'opacity:.5'}"><td>${typeBadge(k.slip_type)}</td><td>${esc(k.name)}</td><td>${esc(TK_DIR[k.stock_dir]||k.stock_dir)}</td><td class="c">${k.is_sample?'✓':''}</td><td>${esc(TK_MG[k.margin_mode]||k.margin_mode)}</td><td class="c">${k.price_zero?'✓':''}</td><td class="c">${k.is_active?'사용':'중지'}</td>
+  box.innerHTML=`<table class="dt" style="width:1060px"><thead><tr><th style="width:60px">전표</th><th style="width:60px">구분</th><th style="width:150px">거래구분</th><th style="width:120px">재고</th><th style="width:80px">샘플재고</th><th style="width:110px">마진</th><th style="width:70px">단가 0</th><th style="width:70px">사용</th><th style="width:240px">자동 선택 품목코드</th><th style="width:100px"></th></tr></thead><tbody>${
+    rows.map(k=>`<tr style="${k.is_active?'':'opacity:.5'}"><td>${typeBadge(k.slip_type)}</td><td class="c" style="${(k.grp||'부품')==='기타'?'color:#7a4b9c;font-weight:700':''}">${esc(k.grp||'부품')}</td><td>${esc(k.name)}</td><td>${esc(TK_DIR[k.stock_dir]||k.stock_dir)}</td><td class="c">${k.is_sample?'✓':''}</td><td>${esc(TK_MG[k.margin_mode]||k.margin_mode)}</td><td class="c">${k.price_zero?'✓':''}</td><td class="c">${k.is_active?'사용':'중지'}</td>
+      <td>${(k.grp||'부품')==='기타'?`<input class="inp" style="height:24px;width:100%" value="${esc((k.item_codes||[]).join(', '))}" placeholder="예: 1000-200, 959" title="이 품목코드를 넣으면 이 거래구분이 자동 선택 (쉼표로 구분)" onchange="saveTkCodes(${k.id},this.value)">`:''}</td>
       <td class="c">${k.name==='일반'?'':`<button class="btn" style="height:24px;padding:0 8px" onclick="toggleTk(${k.id},${!k.is_active})">${k.is_active?'사용중지':'재사용'}</button>`}</td></tr>`).join('')}</tbody></table>
-    <div class="note">「일반」은 기본값이라 중지할 수 없습니다. 쓰지 않는 구분은 사용중지하면 새 전표에서 고를 수 없고, 지난 전표에는 그대로 남습니다.</div>`;
+    <div class="note"><b>부품</b>은 단가표·재고·마진과 연동되고, <b>기타</b>는 재고와 상관없이 금액만 따로 집계합니다. 「일반」은 기본값이라 중지할 수 없습니다. 쓰지 않는 구분은 사용중지하면 새 전표에서 고를 수 없고, 지난 전표에는 그대로 남습니다.</div>`;
 }
 async function addTk(){
   const g=id=>document.getElementById(id);const name=g('tkNewName').value.trim();const tp=g('tkNewType').value;
   if(!name){alert('거래구분명을 입력하세요.');return;}
   if(TKINDS.some(k=>k.slip_type===tp&&k.name===name)){alert('이미 있는 거래구분입니다.');return;}
   const so=Math.max(0,...TKINDS.filter(k=>k.slip_type===tp&&k.stock_dir!=='역').map(k=>k.sort_no))+10;
-  try{await post('trade_kind',{slip_type:tp,name,stock_dir:g('tkNewDir').value,margin_mode:g('tkNewMg').value,is_sample:g('tkNewSmp').checked,price_zero:g('tkNewZero').checked,sort_no:so});
+  const grp=g('tkNewGrp').value;
+  try{await post('trade_kind',{slip_type:tp,name,grp,stock_dir:grp==='기타'?'없음':g('tkNewDir').value,margin_mode:g('tkNewMg').value,is_sample:g('tkNewSmp').checked,price_zero:g('tkNewZero').checked,sort_no:so});
     TKINDS=await api('trade_kind?order=slip_type,sort_no,id');g('tkNewName').value='';renderTk();toast('추가했습니다.');}
   catch(e){alert('추가 실패: '+e.message);}
+}
+async function saveTkCodes(id,v){
+  const codes=[...new Set(String(v||'').split(/[,\s]+/).map(x=>x.trim()).filter(Boolean))];const k=TKINDS.find(x=>x.id===id);
+  const dup=codes.filter(c=>TKINDS.some(x=>x.id!==id&&x.slip_type===k.slip_type&&(x.item_codes||[]).includes(c)));
+  if(dup.length){alert('같은 '+k.slip_type+' 안에서 이미 다른 거래구분에 있는 품목코드입니다: '+dup.join(', '));renderTk();return;}
+  try{await patch('trade_kind','id=eq.'+id,{item_codes:codes});TKINDS=await api('trade_kind?order=slip_type,sort_no,id');renderTk();toast('저장했습니다.');}catch(e){alert('저장 실패: '+e.message);}
 }
 async function toggleTk(id,on){
   try{await patch('trade_kind','id=eq.'+id,{is_active:on});TKINDS=await api('trade_kind?order=slip_type,sort_no,id');renderTk();}catch(e){alert('변경 실패: '+e.message);}
