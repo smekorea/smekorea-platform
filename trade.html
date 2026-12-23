@@ -525,6 +525,16 @@ function tkOf(tp,name){return TKINDS.find(k=>k.slip_type===tp&&k.name===(name||'
 function tkList(tp,cur){return TKINDS.filter(k=>k.slip_type===tp&&(k.is_active||k.name===cur));}
 function tkGeneral(tp,name){const k=tkOf(tp,name);return k.stock_dir==='정'&&!k.is_sample&&k.margin_mode==='포함';}
 // 단가 0 고정·반품(역) 수량 음수 처리 — 양수로 입력해도 자동 반대
+/* (V20261224) 제조 제품(제조 BOM 모델) — 매출 확정 때 제품 코드가 아니라 BOM 부품이 제조 재고에서 빠짐(DB mfg_ship_line).
+   LG전자 전표는 금액 마감이라 재고 변동 없음(기본). LG로 바로 나가면 거래구분 「제품 직접출하」, 다른 곳인데 금액만이면 「제품 마감」 */
+let MPROD={prod:{},bom:new Set(),close:new Set(),base:null};
+const mNorm=v=>String(v||'').toUpperCase().replace(/[-_ ]*(TOP|BOT|단면)$/,'').replace(/[-_ ]/g,'');
+function mfgModel(l){if(!l||!l.item_code)return null;const m=MPROD.prod[l.item_code];if(m)return m;return [l.lg_pn,l.description].map(mNorm).find(x=>x&&MPROD.bom.has(x))||null;}
+function mfgMode(s,l){const m=s&&s.slip_type==='매출'&&s.entity==='KOREA'?mfgModel(l):null;if(!m||tkEtc('매출',l.trade_kind))return null;const k=l.trade_kind||'일반';
+  if(k==='제품 마감'||(['일반','반품'].includes(k)&&MPROD.close.has(s.partner_id)))return {t:'금액 마감',c:'var(--muted)',tip:'재고 변동 없음 — 실제로 나간 전표에서 부품이 빠집니다. LG로 바로 나갔으면 거래구분을 「제품 직접출하」로 바꾸세요'};
+  if(MPROD.base&&s.slip_date<=MPROD.base)return {t:'조사 이전',c:'var(--muted)',tip:'제조팀 재고조사('+MPROD.base+') 이전 출하라 차감하지 않습니다'};
+  if(!MPROD.bom.has(m))return {t:'BOM 없음',c:'#C8001E',bad:m,tip:'제조 BOM에 없는 모델입니다. 확정은 되지만 부품이 빠지지 않습니다'};
+  return {t:num(l.qty)<0?'부품 되돌림':'BOM 차감',c:'#1B3A6B',tip:m+' 1대의 BOM × 수량만큼 제조 재고에서 빠집니다'};}
 function applyTk(l,tp){const k=tkOf(tp,l.trade_kind);if(k.price_zero)l.unit_price=0;if(k.stock_dir==='역')l.qty=-Math.abs(num(l.qty));}
 /* (V20261222) 부품 / 기타 — trade_kind.grp. 부품 = 단가표 연동·재고·마진. 기타 = 단가표 연동 없음·재고 변동 없음·금액만 따로 집계
    item_codes: 이 품목코드면 그 거래구분을 자동 선택 (기준정보 › 거래구분에서 수정) */
@@ -1487,6 +1497,7 @@ async function loadMaster(){
     getAll('item_warn_rule?entity=eq.'+e+'&order=item_code')
   ]);
   try{TKINDS=await api('trade_kind?order=slip_type,sort_no,id');}catch(er){TKINDS=[];}
+  MPROD={prod:{},bom:new Set(),close:new Set(),base:null};if(e==='KOREA'){try{const m=await rpc('mfg_ship_info',{});if(m)MPROD={prod:m.prod||{},bom:new Set(m.bom||[]),close:new Set(m.close||[]),base:m.base||null};}catch(er){}}
   ZONES=[];if(e==='KOREA'){try{ZONES=await api('stock_zone_rule?select=warehouse,maker_scope,buy_partner_id,valid_from,valid_to&entity=eq.KOREA&order=sort_no');}catch(er){}}
   SETTING=(st&&st[0])||{entity:e,default_vat_pct:10,default_dev_pct:20,default_currency:'KRW'};
   LOCS=locs||[];const locIds=LOCS.map(l=>l.id);LOCMAP=maps.filter(m=>locIds.includes(m.location_id));
@@ -1750,7 +1761,7 @@ function renderSlip(){
       <td title="${esc(l.description)}">${ed?`<input class="inp" data-i="${i}" data-f="description" value="${esc(l.description||'')}" placeholder="품명으로도 찾기">`:esc(l.description)}</td>
       <td title="${esc(l.brand||'')}">${esc(trsStd(l.brand))}</td>
       <td>${ed&&s.source_type!=='LG마감'?`<select class="inp" data-i="${i}" data-f="_kind" style="height:26px;${(l._kind||s.supply_kind)!==s.supply_kind?'border-color:#B42318;color:#B42318':''}">${['직거래','LG사급'].map(v=>`<option ${v===(l._kind||s.supply_kind)?'selected':''}>${v}</option>`).join('')}</select>`:esc(l._kind||s.supply_kind||'직거래')}</td>
-      <td>${ed?`<span style="display:flex;align-items:center;gap:4px"><label class="note" style="white-space:nowrap;display:flex;align-items:center;gap:2px" title="부품 외 항목(물류비·소모품·재작업비 등) — 단가표·재고와 상관없음"><input type="checkbox" data-i="${i}" data-etc="1" ${tkEtc(s.slip_type,l.trade_kind)?'checked':''}>기타</label><select class="inp" data-i="${i}" data-f="trade_kind" style="height:26px;flex:1;min-width:0;${(l.trade_kind||'일반')!=='일반'?'color:#7a4b9c;font-weight:700':''}${l._tkAsk?';border-color:#B42318':''}">${l._tkAsk?'<option value="" selected>항목 선택</option>':''}${tkGrpList(s.slip_type,tkEtc(s.slip_type,l.trade_kind)?'기타':'부품',l.trade_kind||'일반').map(k=>`<option ${!l._tkAsk&&k.name===(l.trade_kind||'일반')?'selected':''}>${esc(k.name)}</option>`).join('')||'<option>일반</option>'}${tkEtc(s.slip_type,l.trade_kind)?'<option value="__new">＋ 새 항목 추가</option>':''}</select></span>`:((l.trade_kind||'일반')==='일반'?'부품':(tkEtc(s.slip_type,l.trade_kind)?'기타 · ':'')+tkBadge(l.trade_kind))}</td>
+      <td>${ed?`<span style="display:flex;align-items:center;gap:4px"><label class="note" style="white-space:nowrap;display:flex;align-items:center;gap:2px" title="부품 외 항목(물류비·소모품·재작업비 등) — 단가표·재고와 상관없음"><input type="checkbox" data-i="${i}" data-etc="1" ${tkEtc(s.slip_type,l.trade_kind)?'checked':''}>기타</label><select class="inp" data-i="${i}" data-f="trade_kind" style="height:26px;flex:1;min-width:0;${(l.trade_kind||'일반')!=='일반'?'color:#7a4b9c;font-weight:700':''}${l._tkAsk?';border-color:#B42318':''}">${l._tkAsk?'<option value="" selected>항목 선택</option>':''}${tkGrpList(s.slip_type,tkEtc(s.slip_type,l.trade_kind)?'기타':'부품',l.trade_kind||'일반').filter(k=>!/^제품 /.test(k.name)||k.name===l.trade_kind||mfgModel(l)).map(k=>`<option ${!l._tkAsk&&k.name===(l.trade_kind||'일반')?'selected':''}>${esc(k.name)}</option>`).join('')||'<option>일반</option>'}${tkEtc(s.slip_type,l.trade_kind)?'<option value="__new">＋ 새 항목 추가</option>':''}</select></span>`:((l.trade_kind||'일반')==='일반'?'부품':(tkEtc(s.slip_type,l.trade_kind)?'기타 · ':'')+tkBadge(l.trade_kind))}</td>
       <td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="qty" value="${fmt(l.qty)}">`:fmt(l.qty)}${short?`<div class="b-warn" style="font-size:11px" title="출하부족">출하부족 · ${esc(l.note)}</div>`:l.note==='검수 미확인'?'<div class="b-warn" style="font-size:11px">검수 미확인</div>':''}</td>
       ${fcOn()?`<td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="fc_price" value="${l.fc_price==null?'':fmt(l.fc_price,6)}">`:fmt(l.fc_price,6)}</td>`:''}
       <td class="num r" title="${esc(l._hint||'')}">${ed&&!fcOn()?`<input class="inp" data-i="${i}" data-f="unit_price" value="${fmt(l.unit_price,4)}" title="${esc(l._hint||'')}"${/최근 거래 없음/.test(l._hint||'')?' style="border-color:#B54708"':''}>`:fmt(l.unit_price,4)}<div id="pd${i}" style="font-size:11px;line-height:1.3;display:none"></div></td>
@@ -1830,6 +1841,7 @@ function warnText(w){
   if(w.warn_type==='샘플재고부족')return `${d.item_code||''} — 샘플출고 ${fmt(d.qty)} / 샘플재고 ${fmt(d.avail)} (부족분은 일반재고에서 출고)`;
   if(w.warn_type==='명세서미대조')return '업체 거래명세서와 대조하지 않았습니다 (「업체 명세서 대조」)';
   if(w.warn_type==='명세서차이')return `${d.item_code||''} — 전표 ${fmt(d.qty)} / 명세서 ${fmt(d.inv)}`+(d.inv_price!=null&&num(d.inv_price)!==num(d.price)?` · 단가 ${fmt(d.price,4)} / 명세서 ${fmt(d.inv_price,4)}`:'');
+  if(w.warn_type==='BOM없음')return `${d.model||d.item_code||''} — 제조 BOM에 없는 모델이라 부품이 차감되지 않습니다 (BOM 등록 뒤 제조 자재 입출고에서 차감)`;
   if(w.warn_type==='타고객배정')return `${d.item_code||''} — ${(d.others||[]).map(o=>o.name+' '+fmt(o.qty)).join(', ')} 배정분 사용`;
   return JSON.stringify(d);
 }
@@ -1890,7 +1902,7 @@ function slipInfoPaint(){
     const pd=document.getElementById('pd'+i);
     if(pd){const rf=l.item_code&&num(l.qty)&&!tkEtc(s.slip_type,l.trade_kind)&&!tkOf(s.slip_type,l.trade_kind).price_zero&&!isDelivery(s)?SINF.pr[l.item_code]:null,d=rf?priceDiff(l.unit_price,rf.v):null;
       pd.style.display=d?'':'none';pd.innerHTML=d?`<span style="${d.bad?'color:#C8001E':'color:var(--muted)'}">${rf.src} ${fmt(rf.v,4)} (${d.txt})</span>`:'';if(d)pd.title=pd.textContent+(rf.when?' · '+rf.when:'');}
-    if(k){k.title='';k.textContent='';if(!l.item_code||tkEtc(s.slip_type,l.trade_kind))return;const o=SINF.stk[l.item_code];if(!o){k.textContent='…';return;}
+    if(k){k.title='';k.textContent='';if(!l.item_code||tkEtc(s.slip_type,l.trade_kind))return;const mf=mfgMode(s,l);if(mf){k.innerHTML=`<span style="color:${mf.c};font-weight:700">${mf.t}</span>`;k.title=mf.tip;return;}const o=SINF.stk[l.item_code];if(!o){k.textContent='…';return;}
       const tot=Object.values(o).reduce((x,y)=>x+y,0),mk=mkOf(l.brand);const own=!whOn()?tot:mk==='S'?(sl?num(o[sl]):null):mk==='O'?num(o[hq]):null;
       const low=ed&&s.slip_type==='매출'&&num(l.qty)>0&&need[l.item_code]>Math.max(own==null?tot:own,0);
       k.innerHTML=own==null||!whOn()?`<span class="${low?'stk-low':''}">${fmt(tot)}</span>`:`<span class="${low?'stk-low':''}">${fmt(own)}</span>`+(mk==='S'?` <span style="color:var(--muted)">/ ${fmt(tot)}</span>`:'');
@@ -2217,6 +2229,7 @@ async function computeWarnings(){
   lines.forEach(l=>{if(l.note&&/^요구 /.test(l.note)){const req=num(l.note.replace(/^요구 /,''));if(req!==num(l.qty))out.push({line_id:l.id,warn_type:'수량차이',detail:{item_code:l.item_code,req,qty:num(l.qty)}});}
     else if(l.note==='검수 미확인')out.push({line_id:l.id,warn_type:'수량차이',detail:{item_code:l.item_code,req:num(l.qty),qty:num(l.qty),unchk:true}});});
   const dl=isDelivery(s),lgc=s.source_type==='LG마감';
+  lines.forEach(l=>{const m=mfgMode(s,l);if(m&&m.bad)out.push({line_id:l.id,warn_type:'BOM없음',detail:{item_code:l.item_code,model:m.bad}});});
   if(s.slip_type==='매출'&&!lgc){
     // (V20261130) 샘플출고: 샘플재고 부족 경고 (부족분은 일반재고에서 나감)
     const sl2=lines.filter(l=>tkOf('매출',l.trade_kind).is_sample&&num(l.qty)>0);

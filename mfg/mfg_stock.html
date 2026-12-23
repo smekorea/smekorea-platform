@@ -167,6 +167,7 @@ table.dt tr.click{cursor:pointer;}
   <button class="tab-btn" id="tab_st" onclick="showTab('st')">② 재고현황</button>
   <button class="tab-btn" id="tab_nd" onclick="showTab('nd')">③ 자재 부족 확인</button>
   <button class="tab-btn" id="tab_hs" onclick="showTab('hs')">④ 이동 이력</button>
+  <button class="tab-btn" id="tab_sh" onclick="showTab('sh')">⑤ 제품 출하 차감</button>
 </div>
 <div class="warnbox" id="loadErr" style="display:none;margin:12px 20px 0;padding-left:14px"></div>
 
@@ -254,6 +255,22 @@ table.dt tr.click{cursor:pointer;}
   <div class="sec"><div class="box" style="border:none"><div class="tbl-scroll" id="hs_wrap"><table class="dt main" id="hs_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div id="hs_pg"></div></div></div>
 </div>
 
+<!-- ⑤ 제품 출하 차감 -->
+<div class="pnl" id="pnl_sh">
+  <div class="toolbar">
+    <input class="inp" type="date" id="sh_a" aria-label="시작일" onchange="loadShip()"> ~ <input class="inp" type="date" id="sh_b" aria-label="종료일" onchange="loadShip()">
+    <button class="btn" data-perm="v" onclick="shRange('m')">이번 달</button><button class="btn" data-perm="v" onclick="shRange('p')">지난달</button>
+    <input class="inp" id="sh_q" style="width:210px" placeholder="모델 · 거래처 · 전표번호 검색" oninput="P('sh')">
+    <span class="tw"><button class="chip on" id="sh_v1" data-perm="v" onclick="shView(1)">출하 내역</button><button class="chip" id="sh_v2" data-perm="v" onclick="shView(2)">납품·마감 비교</button></span>
+    <span class="grow"></span><button class="btn" data-perm="v" onclick="xl(SH.v===1?'sh':'cp',SH.v===1?'SME_제품출하차감':'SME_납품마감비교')">엑셀 내려받기</button>
+  </div>
+  <div class="toolbar" id="sh_chips"></div>
+  <div class="cntline" id="sh_cnt"><span id="sh_t"></span></div>
+  <div class="cntline" id="cp_cnt" style="display:none"><span id="cp_t"></span></div>
+  <div class="sec" id="sh_box"><div class="box" style="border:none"><div class="tbl-scroll" id="sh_wrap"><table class="dt main" id="sh_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div id="sh_pg"></div></div></div>
+  <div class="sec" id="cp_box" style="display:none"><div class="box" style="border:none"><div class="tbl-scroll" id="cp_wrap"><table class="dt main" id="cp_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div id="cp_pg"></div></div></div>
+</div>
+
 <!-- 수량 수정 -->
 <div class="ov" id="ed"><div class="md" style="width:420px">
   <div class="md-h"><h2>수량 수정</h2><button class="btn sm" data-perm="v" onclick="closeOv('ed')" aria-label="닫기">✕</button></div>
@@ -306,7 +323,7 @@ async function load(ks){
 function sumPn(pn){let a=0,b=0;D.stock.forEach(s=>{if(s.lg_pn===pn){if(s.location==='자재실')a+=s.qty;else b+=s.qty;}});return [a,b];}
 
 // ══ 표 공용: 정렬 · 제목줄 고정 · 독립 칸 너비 · 페이지 · 하위 줄 ══
-const T={};['td','bx','du','st','pl','nd','hs'].forEach(k=>T[k]={sort:null,asc:true,page:1,cols:[],rows:[],o:{}});
+const T={};['sh','cp','td','bx','du','st','pl','nd','hs'].forEach(k=>T[k]={sort:null,asc:true,page:1,cols:[],rows:[],o:{}});
 const C=(k,label,w,val,o)=>Object.assign({k,label,w,val,cls:'',sort:true},o||{});
 const Q=(k,label,w,f,o)=>C(k,label,w,r=>nf(f(r)),Object.assign({cls:'r',num:r=>+f(r)||0,xl:r=>f(r)},o||{}));
 function sorted(k){const s=T[k],c=s.cols.find(x=>x.k===s.sort);if(!c)return s.rows;const g=r=>c.num?c.num(r):(c.val(r)==null?'':c.val(r));
@@ -338,8 +355,8 @@ const chips=(id,list,cur,fn)=>$(id).innerHTML=list.map(([v,l,n,red])=>`<button c
 let cur='reg',READY=false;
 const F={st:{loc:'',pn:'',lot:'',chip:'all',v:1,open:new Set()},nd:{v:1,chip:'short',off:new Set()},hs:{from:'',to:'',q:'',chip:'all'}};
 function P(k){T[k].page=1;show(k);}
-function show(k){if(!READY)return;({reg:drawReg,st:drawStock,nd:drawNeed,hs:drawHist})[k]();}
-function showTab(k){cur=k;['reg','st','nd','hs'].forEach(x=>{$('pnl_'+x).classList.toggle('on',x===k);$('tab_'+x).classList.toggle('active',x===k);});if(k==='hs')loadHist();else show(k);if(k==='reg')focusScan();}
+function show(k){if(!READY)return;({reg:drawReg,st:drawStock,nd:drawNeed,hs:drawHist,sh:drawShip})[k]();}
+function showTab(k){cur=k;['reg','st','nd','hs','sh'].forEach(x=>{$('pnl_'+x).classList.toggle('on',x===k);$('tab_'+x).classList.toggle('active',x===k);});if(k==='hs')loadHist();else if(k==='sh')loadShip();else show(k);if(k==='reg')focusScan();}
 
 // ══ ① 등록 ══
 let ty='입고',FR='1라인',TO='1라인',SC=[],cdT=null,LAST=null,lastAt=0,OUTB=[],BUSY=false,PEND=[];
@@ -486,7 +503,7 @@ function groups(){
     if((s.lot_in||'')>g.in)g.in=s.lot_in;if((s.updated_at||'')>g.at){g.at=s.updated_at;g.op=s.operator;}
   });
   return Object.values(G).map(g=>{const p=PR[g.pn];g.t=g.a+g.f;g.w=p&&p.price!=null?Math.round(g.t*p.price):null;g.lots.sort((x,y)=>(y.s.location==='자재실')-(x.s.location==='자재실')||((x.s.lot_in||x.s.updated_at||'')<(y.s.lot_in||y.s.updated_at||'')?-1:1));
-    g.chk=[g.a<0||g.lots.some(x=>x.s.qty<0&&x.s.location==='자재실')?'자재실 입고 누락':'',g.f<0?'현장 수량이 0보다 적음':'',(BY[g.pn]||{nobom:1}).nobom?'BOM에 없는 품번':''].filter(Boolean).join(', ');return g;}).sort((a,b)=>a.pn<b.pn?-1:1);
+    g.chk=[g.a<0||g.lots.some(x=>x.s.qty<0&&x.s.location==='자재실')?'자재실 입고 누락':'',g.f<0?'불출 스캔 누락':'',(BY[g.pn]||{nobom:1}).nobom?'BOM에 없는 품번':''].filter(Boolean).join(', ');return g;}).sort((a,b)=>a.pn<b.pn?-1:1);
 }
 const CH={all:()=>true,mat:g=>g.a>0,floor:g=>g.f>0,none:g=>g.a<=0,chk:g=>!!g.chk};
 const setSt=v=>{F.st.chip=v;P('st');};
@@ -570,6 +587,38 @@ function drawHist(){
   table('hs',[C('d','날짜',88,m=>m.move_date,{cls:'c'}),C('t','시각',55,m=>(m.move_time||'').slice(0,5),{cls:'c'}),C('m','유형',74,m=>m.move_type,{cls:'c nl',html:m=>badge(m.move_type)}),C('p','품번',120,m=>m.lg_pn,{cls:'b'}),C('n','품명',110,m=>(BY[m.lg_pn]||{}).description),C('k','메이커',80,m=>(BY[m.lg_pn]||{}).maker),C('mp','메이커품번',115,m=>m.maker_pn),Q('q','수량',75,m=>m.qty,{cls:'r navy'}),C('r','이동',130,loc2,{cls:'c'}),C('l','LOT',130,m=>m.lot_key!=null?m.lot_key+(m.serial?' / '+m.serial:''):m.lot_no,{tip:m=>m.reel_scan||m.lot_no||''}),C('b','뺀 박스',120,tookTx),C('o','작업자',62,m=>m.operator,{cls:'c'}),C('x','비고',130,m=>[m.force_reason,m.note,m.cancel_by?'취소 '+m.cancel_by:''].filter(Boolean).join(' / ')),C('a','관리',112,null,{sort:false,cls:'c nl',html:act})],L,{pager:true,empty:'조건에 맞는 이력이 없습니다',row:m=>on(m)?'':'can'});
 }
 
+// ══ ⑤ 제품 출하 차감 ══
+let SHN=0;const SH={L:[],P:{},open:new Set(),chip:'all',v:1};
+function shRange(n){const d=today(),pm=n==='p',y=+d.slice(0,4),m=+d.slice(5,7);const a=pm?(m===1?(y-1)+'-12':y+'-'+String(m-1).padStart(2,'0')):d.slice(0,7);$('sh_a').value=a+'-01';$('sh_b').value=pm?K.plus(d.slice(0,8)+'01',-1):d;loadShip();}
+async function loadShip(){
+  const a=$('sh_a').value,b=$('sh_b').value;if(!a||!b)return;if(a>b)return showToast('시작 날짜가 끝 날짜보다 늦습니다');const n=++SHN;$('sh_t').textContent='읽는 중입니다';
+  try{const L=await all('mfg_ship',['-id'],q=>q.gte('ship_date',a).lte('ship_date',b));if(n!==SHN)return;SH.L=L.sort((x,y)=>x.ship_date===y.ship_date?y.id-x.id:x.ship_date<y.ship_date?1:-1);SH.P={};SH.open.clear();P('sh');}
+  catch(e){if(n!==SHN)return;SH.L=[];P('sh');$('sh_t').innerHTML='<b style="color:var(--red)">출하 내역을 읽지 못했습니다: '+esc(errMsg(e))+'</b>';}
+}
+const setSh=v=>{SH.chip=v;P('sh');};function shView(v){SH.v=v;P('sh');}
+async function shOpen(h){
+  if(SH.open.has(h.id)){SH.open.delete(h.id);return show('sh');}
+  if(!h.parts)return;if(!SH.P[h.id]){try{SH.P[h.id]=(await all('mfg_ship_part',['lg_pn'],q=>q.eq('ship_id',h.id))).map(p=>({kid:1,h,...p}));}catch(e){return showToast('부품을 읽지 못했습니다: '+errMsg(e),4000);}}
+  SH.open.add(h.id);show('sh');
+}
+async function shRetry(id){try{const {data,error}=await sb.rpc('mfg_ship_retry',{p_id:id});if(error)throw error;showToast(data.state==='차감'?'부품 '+data.parts+'종을 차감했습니다':'처리했습니다: '+data.state);await load(['stock']);await loadShip();}catch(e){alert(errMsg(e));}}
+function drawShip(){
+  const v=SH.v;$('sh_v1').classList.toggle('on',v===1);$('sh_v2').classList.toggle('on',v===2);$('sh_box').style.display=v===1?'':'none';$('cp_box').style.display=v===2?'':'none';$('cp_cnt').style.display=v===2?'':'none';$('sh_cnt').style.display=v===1?'':'none';$('sh_chips').style.display=v===1?'':'none';
+  const q=$('sh_q').value.trim().toUpperCase(),B=SH.L.filter(h=>!q||[h.model,h.item_code,h.partner_name,h.slip_no].some(x=>String(x||'').toUpperCase().includes(q)));
+  if(v===2){                                              // 납품 ↔ 마감 (월·모델)
+    const G={};B.forEach(h=>{if(h.state==='취소')return;const k=h.ship_date.slice(0,7)+'|'+h.model,g=G[k]=G[k]||{m:h.ship_date.slice(0,7),d:h.model,o:0,c:0};if(h.state==='마감')g.c+=h.qty;else g.o+=h.qty;});
+    const L=Object.values(G).sort((a,b)=>a.m<b.m?1:a.m>b.m?-1:Math.abs(b.o-b.c)-Math.abs(a.o-a.c));$('cp_t').innerHTML=`월·모델 <b>${nf(L.length)}</b>줄 · 수량이 다른 것 <b style="color:var(--red)">${nf(L.filter(g=>g.o!==g.c).length)}</b>줄`;
+    return table('cp',[C('m','월',100,g=>g.m,{cls:'c'}),C('d','모델',180,g=>g.d,{cls:'b'}),Q('o','납품(대)',120,g=>g.o),Q('c','LG 마감(대)',120,g=>g.c),Q('g','납품 − 마감',120,g=>g.o-g.c,{cls:g=>g.o!==g.c?'r red':'r'}),C('r','확인',220,g=>g.o===g.c?'맞음':g.o>g.c?'아직 마감되지 않았거나 납품처와 직접 마감':'납품 전표 확인',{cls:g=>g.o===g.c?'':'amb'})],L,{pager:true,empty:'출하한 제품이 없습니다'});
+  }
+  const W={all:()=>true,ok:h=>h.state==='차감'||h.state==='반품',miss:h=>h.short_parts>0&&h.state==='차감',bom:h=>h.state==='BOM 없음',close:h=>h.state==='마감',old:h=>h.state==='조사 이전',can:h=>h.state==='취소'};
+  chips('sh_chips',[['all','전체'],['ok','부품 차감'],['miss','불출 스캔 누락 있음',1],['bom','BOM 없음',1],['close','금액 마감'],['old','재고조사 이전'],['can','취소']].map(([k,l,r])=>[k,l,B.filter(W[k]).length,r]),SH.chip,'setSh');
+  const L=B.filter(W[SH.chip]);$('sh_t').innerHTML=`<b>${nf(L.length)}</b>건 · 차감한 제품 ${nf(L.filter(W.ok).reduce((a,h)=>a+h.qty,0))}대`;
+  const G=(f,g)=>r=>r.kid?(g?g(r):''):f(r),ST={차감:'부품 차감',반품:'부품 되돌림',마감:'금액 마감','조사 이전':'조사 이전'};
+  table('sh',[C('x','',34,null,{sort:false,cls:'c',html:r=>r.kid||!r.parts?'':SH.open.has(r.id)?'▾':'▸'}),C('d','출하일 / 부품',150,r=>r.kid?r.lg_pn:r.ship_date),C('m','모델',130,G(r=>r.model,r=>(BY[r.lg_pn]||{}).description),{cls:r=>r.kid?'':'b'}),C('p','거래처',130,G(r=>r.partner_name,r=>(BY[r.lg_pn]||{}).process)),C('n','전표번호',130,G(r=>r.slip_no),{cls:'c'}),
+    C('q','수량',90,r=>nf(r.qty)+(r.kid?'개':'대'),{cls:'r b',num:r=>r.qty,xl:r=>r.qty}),C('s','처리',95,G(r=>ST[r.state]||r.state),{cls:r=>r.state==='BOM 없음'?'c red':'c'}),Q('k','부품(종)',75,r=>r.kid?null:r.parts||null),Q('r','자재실에서 자동',105,r=>r.kid?r.room||null:null),Q('o','불출 스캔 누락',110,r=>r.kid?r.short||null:r.state==='차감'&&r.short_parts||null,{cls:'r red'}),C('b','확정',75,G(r=>r.created_by),{cls:'c'}),
+    C('a','관리',80,null,{sort:false,cls:'c nl',html:r=>!r.kid&&r.state==='BOM 없음'?`<button class="btn sm" data-perm="u" onclick="shRetry(${r.id})">차감하기</button>`:''})],L,{pager:true,empty:SH.L.length?'조건에 맞는 출하가 없습니다':'매입매출관리에서 제조 제품 매출을 확정하면 여기에 나옵니다',row:h=>'pr click'+(SH.open.has(h.id)?' open':'')+(h.state==='취소'?' can':''),click:shOpen,kids:h=>SH.open.has(h.id)?SH.P[h.id]||[]:[]});
+}
+
 // ══ 엑셀 ══
 async function book(sheets,name){
   if(!sheets.some(s=>s[2].length))return showToast('내려받을 자료가 없습니다');
@@ -622,7 +671,7 @@ setInterval(()=>{if(day!==today()){if($('f_date').value===day)$('f_date').value=
 let rz;addEventListener('resize',()=>{clearTimeout(rz);rz=setTimeout(()=>show(cur),200);});
 (async()=>{
   FR=LINES.includes(LS('mfg_stock_fr'))?LS('mfg_stock_fr'):FR;TO=LINES.includes(LS('mfg_stock_to'))?LS('mfg_stock_to'):TO;
-  drawTy();drawSlots();$('f_date').value=today();$('hs_a').value=K.plus(today(),-6);$('hs_b').value=today();
+  drawTy();drawSlots();$('f_date').value=today();$('hs_a').value=K.plus(today(),-6);$('hs_b').value=today();$('sh_a').value=today().slice(0,8)+'01';$('sh_b').value=today();
   await load(Object.keys(LOAD));if(!D.plan.length)F.nd.v=2;drawOps();READY=true;drawReg();if(cur!=='reg')showTab(cur);focusScan();
 })();
 
