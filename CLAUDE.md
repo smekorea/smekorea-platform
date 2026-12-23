@@ -48,8 +48,8 @@ font-family: 'Noto Sans KR', sans-serif
 
 **① 헤더 클릭 정렬**
 ```javascript
-// th 클릭 → asc/desc 토글, 활성 컬럼에 ↑↓ 표시
-// sortKey / sortAsc 상태 변수 관리
+// th 클릭 3단계 (2026-12-11 상무님 확정, 전 화면): 1번 내림차순 ↓ → 2번 오름차순 ↑ → 3번 원래대로(화살표 없음, 그 표의 기본 순서) → 반복
+if(sortKey!==k){sortKey=k;sortAsc=false;}else if(!sortAsc)sortAsc=true;else sortKey=null;
 ```
 ```css
 th.sortable { cursor: pointer; }
