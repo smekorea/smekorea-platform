@@ -1732,7 +1732,7 @@ function renderSlip(){
       <td title="${esc(l.description)}">${ed?`<input class="inp" data-i="${i}" data-f="description" value="${esc(l.description||'')}" placeholder="품명으로도 찾기">`:esc(l.description)}</td>
       <td title="${esc(l.brand||'')}">${esc(trsStd(l.brand))}</td>
       <td>${ed&&s.source_type!=='LG마감'?`<select class="inp" data-i="${i}" data-f="_kind" style="height:26px;${(l._kind||s.supply_kind)!==s.supply_kind?'border-color:#B42318;color:#B42318':''}">${['직거래','LG사급'].map(v=>`<option ${v===(l._kind||s.supply_kind)?'selected':''}>${v}</option>`).join('')}</select>`:esc(l._kind||s.supply_kind||'직거래')}</td>
-      <td>${ed?`<span style="display:flex;align-items:center;gap:4px"><label class="note" style="white-space:nowrap;display:flex;align-items:center;gap:2px" title="부품 외 항목(물류비·소모품·재작업비 등) — 단가표·재고와 상관없음"><input type="checkbox" data-i="${i}" data-etc="1" ${tkEtc(s.slip_type,l.trade_kind)?'checked':''}>기타</label><select class="inp" data-i="${i}" data-f="trade_kind" style="height:26px;flex:1;min-width:0;${(l.trade_kind||'일반')!=='일반'?'color:#7a4b9c;font-weight:700':''}">${tkGrpList(s.slip_type,tkEtc(s.slip_type,l.trade_kind)?'기타':'부품',l.trade_kind||'일반').map(k=>`<option ${k.name===(l.trade_kind||'일반')?'selected':''}>${esc(k.name)}</option>`).join('')||'<option>일반</option>'}</select></span>`:((l.trade_kind||'일반')==='일반'?'부품':(tkEtc(s.slip_type,l.trade_kind)?'기타 · ':'')+tkBadge(l.trade_kind))}</td>
+      <td>${ed?`<span style="display:flex;align-items:center;gap:4px"><label class="note" style="white-space:nowrap;display:flex;align-items:center;gap:2px" title="부품 외 항목(물류비·소모품·재작업비 등) — 단가표·재고와 상관없음"><input type="checkbox" data-i="${i}" data-etc="1" ${tkEtc(s.slip_type,l.trade_kind)?'checked':''}>기타</label><select class="inp" data-i="${i}" data-f="trade_kind" style="height:26px;flex:1;min-width:0;${(l.trade_kind||'일반')!=='일반'?'color:#7a4b9c;font-weight:700':''}">${tkGrpList(s.slip_type,tkEtc(s.slip_type,l.trade_kind)?'기타':'부품',l.trade_kind||'일반').map(k=>`<option ${k.name===(l.trade_kind||'일반')?'selected':''}>${esc(k.name)}</option>`).join('')||'<option>일반</option>'}${tkEtc(s.slip_type,l.trade_kind)?'<option value="__new">＋ 새 항목 추가</option>':''}</select></span>`:((l.trade_kind||'일반')==='일반'?'부품':(tkEtc(s.slip_type,l.trade_kind)?'기타 · ':'')+tkBadge(l.trade_kind))}</td>
       <td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="qty" value="${fmt(l.qty)}">`:fmt(l.qty)}${short?`<div class="b-warn" style="font-size:11px" title="출하부족">출하부족 · ${esc(l.note)}</div>`:l.note==='검수 미확인'?'<div class="b-warn" style="font-size:11px">검수 미확인</div>':''}</td>
       ${fcOn()?`<td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="fc_price" value="${l.fc_price==null?'':fmt(l.fc_price,6)}">`:fmt(l.fc_price,6)}</td>`:''}
       <td class="num r" title="${esc(l._hint||'')}">${ed&&!fcOn()?`<input class="inp" data-i="${i}" data-f="unit_price" value="${fmt(l.unit_price,4)}" title="${esc(l._hint||'')}"${/최근 거래 없음/.test(l._hint||'')?' style="border-color:#B54708"':''}>`:fmt(l.unit_price,4)}<div id="pd${i}" style="font-size:11px;line-height:1.3;display:none"></div></td>
@@ -1783,7 +1783,7 @@ function renderSlip(){
     const fk=document.getElementById('fKind');
     if(fk&&!fk.disabled)fk.addEventListener('change',()=>{syncHead();curLines.forEach(l=>{l._kind=curSlip.supply_kind;recalcLine(l);});if(!isDelivery(curSlip))fillLastPrices();renderSlip();});
     document.querySelectorAll('#tLines select[data-f="_kind"]').forEach(sel=>sel.addEventListener('change',()=>{curLines[+sel.dataset.i]._kind=sel.value;syncHead();renderSlip();}));
-    document.querySelectorAll('#tLines select[data-f="trade_kind"]').forEach(sel=>sel.addEventListener('change',()=>{const i=+sel.dataset.i,l=curLines[i];const was=tkOf(curSlip.slip_type,l.trade_kind);
+    document.querySelectorAll('#tLines select[data-f="trade_kind"]').forEach(sel=>sel.addEventListener('change',()=>{const i=+sel.dataset.i,l=curLines[i];if(sel.value==='__new'){sel.value=l.trade_kind;tkQuickAdd(i);return;}const was=tkOf(curSlip.slip_type,l.trade_kind);
       l.trade_kind=sel.value;const k=tkOf(curSlip.slip_type,l.trade_kind);
       if(was.stock_dir==='역'&&k.stock_dir!=='역')l.qty=Math.abs(num(l.qty));
       recalcLine(l);syncHead();if(was.price_zero&&!k.price_zero&&!num(l.unit_price))fillLastPrices([i]).then(renderSlip);else renderSlip();}));
@@ -2975,6 +2975,31 @@ async function addTk(){
   try{await post('trade_kind',{slip_type:tp,name,grp,stock_dir:grp==='기타'?'없음':g('tkNewDir').value,margin_mode:g('tkNewMg').value,is_sample:g('tkNewSmp').checked,price_zero:g('tkNewZero').checked,sort_no:so});
     TKINDS=await api('trade_kind?order=slip_type,sort_no,id');g('tkNewName').value='';renderTk();toast('추가했습니다.');}
   catch(e){alert('추가 실패: '+e.message);}
+}
+/* (V20261223-09) 전표 품목 줄에서 바로 기타 항목 추가 — 설정 › 거래구분과 같은 목록(전 직원 공통). 기타 = 재고 변동 없음·금액만 집계 */
+function tkQuickAdd(i){
+  const tp=curSlip.slip_type,g=id=>document.getElementById(id),ov=g('miniOv');syncHead();
+  g('miniTitle').textContent=tp+' 기타 항목 추가';
+  g('miniBody').innerHTML=`<div class="frm"><div class="k">항목 이름</div><div><input class="inp" id="tkqName" maxlength="20" style="width:100%" autocomplete="off"></div></div>
+    <div class="note" style="margin-top:8px">추가한 항목은 모든 직원의 ${tp} 전표에 함께 나옵니다. 재고는 움직이지 않고 금액만 따로 집계합니다.</div>
+    <div class="note" style="margin-top:4px">지금 있는 항목: ${tkGrpList(tp,'기타','').map(k=>esc(k.name)).join(' · ')}</div>`;
+  g('miniFoot').innerHTML='<span class="tb-spacer"></span><button class="btn" id="tkqNo" data-perm="v">취소</button><button class="btn btn-p" id="miniOk" data-perm="c">추가</button>';g('tkqNo').onclick=()=>ov.classList.remove('on');
+  const inp=g('tkqName'),bt=g('miniOk');let busy=false;
+  const run=async()=>{if(busy)return;const name=inp.value.trim().replace(/\s+/g,' '),nk=x=>String(x).replace(/\s/g,'');
+    if(!name){alert('항목 이름을 입력하세요.');inp.focus();return;}
+    if(['일반','부품','기타'].includes(nk(name))){alert('사용할 수 없는 이름입니다.');inp.focus();return;}
+    busy=true;bt.disabled=true;
+    try{TKINDS=await api('trade_kind?order=slip_type,sort_no,id');
+      const ex=TKINDS.find(k=>k.slip_type===tp&&nk(k.name)===nk(name));
+      if(ex){alert(ex.is_active?'이미 있는 거래구분입니다.':'사용중지된 항목입니다. 거래구분 설정에서 「재사용」을 눌러 주세요.');return;}
+      const so=Math.max(0,...TKINDS.filter(k=>k.slip_type===tp&&k.stock_dir!=='역').map(k=>k.sort_no))+1;
+      await post('trade_kind',{slip_type:tp,name,grp:'기타',stock_dir:'없음',margin_mode:'기타',is_sample:false,price_zero:false,sort_no:so});
+      TKINDS=await api('trade_kind?order=slip_type,sort_no,id');
+      const l=curLines[i];if(l){l.trade_kind=name;l._tkMan=true;recalcLine(l);}
+      ov.classList.remove('on');syncHead();renderSlip();toast('추가했습니다.');
+    }catch(e){alert('추가 실패: '+e.message);}finally{busy=false;bt.disabled=false;}};
+  bt.onclick=run;inp.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();run();}};
+  ov.classList.add('on');setTimeout(()=>inp.focus(),0);
 }
 async function saveTkCodes(id,v){
   const codes=[...new Set(String(v||'').split(/[,\s]+/).map(x=>x.trim()).filter(Boolean))];const k=TKINDS.find(x=>x.id===id);
