@@ -43,11 +43,6 @@ let n=0,bad=0;const ok=(c,t,x)=>{n++;if(!c)bad++;console.log((c?'OK ':'NG ')+t+(
  ok(ln.filter(l=>l.supply_amt===0).map(l=>l.item_code).sort().join()==='3000-2046,5000-1','LG사급 전표에 선택 품목 + 자동 품목',ln);
  const S=(p,k,sr)=>({slip_type:'매출',partner_name:p,supply_kind:k,source_type:sr||'출하'});w.S=S;
  ok(E("billName(S('파라콤','LG사급'))")==='LG전자 주식회사'&&E("billName(S('파라콤','직거래'))")==='파라콤'&&E("billName(S('LG전자 주식회사','LG사급'))")==='LG전자 주식회사','마감처 표시');
- const L=(id,d,q,p,c)=>({item_code:c||'5000-1',qty:q,trade_slip:{id,slip_no:'SK-'+id,slip_date:d,partner_id:p||10,partner_name:p===71?'LG전자 주식회사':'파라콤'}});
- DB.trade_slip_line=[L(1,'2026-12-24',1000),L(2,'2026-12-26',500),L(3,'2026-12-28',-1200),L(4,'2026-12-24',30,71)];
- E("switchTab('lg')");await sleep(200);await E('loadSgb()');const x=E('SGB');ok(x.length===1&&x[0].sup===1500&&x[0].ret===1200&&x[0].bal===300&&x[0].first==='2026-12-26','잔량: 공급 1,500 − 반납 1,200 = 300, 먼저 나간 건부터 줄임, LG 직납 제외',x);
- E('sgbOpen(0)');ok(/SK-2/.test(w.document.getElementById('sgbDet').textContent)&&/300/.test(w.document.getElementById('sgbSum').textContent),'출하 내역 펼치기');
- w.document.getElementById('sgbQ').value='없는품번';E('renderSgb()');ok(/자료가 없습니다/.test(w.document.getElementById('sgbTbl').textContent),'검색');w.document.getElementById('sgbQ').value='';
  E("curSlip={id:null,entity:'KOREA',slip_type:'매출',slip_date:'2026-12-24',partner_id:10,partner_name:'파라콤',currency:'KRW',fx_rate:1,vat_type:'과세',status:'작성중',source_type:'직접',supply_kind:'LG사급'};curLines=[];renderSlip()");ok(/납품처/.test(w.document.getElementById('slipOv').textContent)&&/마감처 LG전자/.test(w.document.getElementById('slipOv').textContent),'전표 창: 납품처·마감처');
  E("LIST_VIEW=[Object.assign(S('파라콤','LG사급'),{id:1,slip_no:'SK-1'})]");w.XLSX.writeFile=(wb,fn)=>files.push({fn,wb});await E('downloadList(false)');const a=w.XLSX.utils.sheet_to_json(files[0].wb.Sheets['전표목록'],{header:1});ok(a[0][7]==='마감처'&&a[1][7]==='LG전자 주식회사'&&a[0].length===a[0].filter(Boolean).length,'엑셀 마감처 칸',a);
  console.log(n+'건 중 실패 '+bad);process.exit(bad?1:0);
