@@ -11,7 +11,21 @@
   const H={apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'};
   const ENTITY='KOREA';
   // (V20261223-19) LG전자 직납: LG사급품이어도 납품처 = LG전자면 금액을 계산하고 마감대기로 보내지 않는다. 단가 = LG전자 최근 매출단가(추정)
-  const LG_NAME='LG전자 주식회사',LG_EST='추정단가(LG전자 최근 매출단가)';
+  const LG_NAME='LG전자 주식회사',LG_EST='추정단가(코스트테이블 단가 없음, LG전자 최근 매출단가)';
+  // (V20261223-24) LG전자 직납 금액 = 코스트테이블 단가(원화 그대로 / 달러 × 전표일 적용환율 fx_day). 과세/영세는 전표에서 고르므로 비워 두고(vat_type null) 확정대기로 남긴다
+  const krw4=(fc,fx)=>{const x=num(fc)*num(fx)*1e4;return Math.sign(x)*Math.round(Number(Math.abs(x).toPrecision(13)))/1e4;};
+  async function lgPrices(codes,date){
+    const rule={},fx={};codes=[...new Set((codes||[]).filter(Boolean))];if(!codes.length)return {rule,fx};
+    const lg=M.partners.find(p=>p.name===LG_NAME);
+    for(let i=0;i<codes.length;i+=200)(await api('rpc/price_lookup',{method:'POST',body:JSON.stringify({p_entity:ENTITY,p_partner_id:lg.id,p_items:codes.slice(i,i+200),p_date:date,p_kind:null})})||[]).forEach(r=>{if(num(r.sell_price)>0&&r.src!=='기본')rule[r.item_code]={price:num(r.sell_price),cur:r.currency||'KRW'};});
+    (await api('fx_day?select=currency,rate&apply_date=eq.'+date)||[]).forEach(r=>fx[r.currency]=num(r.rate));
+    return {rule,fx};
+  }
+  // 1줄 단가: {pr,fc_currency,fc_price,fx_rate,est}
+  function lgLine(L,code,fallback){const r=L.rule[code];if(!r)return {pr:num(fallback),fc_currency:null,fc_price:null,fx_rate:null,est:true};
+    if(r.cur==='KRW')return {pr:r.price,fc_currency:null,fc_price:null,fx_rate:null,est:false};
+    const fx=L.fx[r.cur]||null;return {pr:fx?krw4(r.price,fx):0,fc_currency:r.cur,fc_price:r.price,fx_rate:fx,est:false};}
+
   const isLG=pid=>{const p=pid&&M.partners.find(x=>x.id===pid);return !!p&&p.name===LG_NAME;};
   const P_SEL='partners?select=id,name,alias1,alias2,currency,fx_rule,fx_fixed&entity=eq.';
 
@@ -95,18 +109,20 @@
   async function createKind(s,its,kind,info,by){
     const p=findPartner(s.customer);
     const vp=num(M.setting.default_vat_pct);const lgD=!!p&&isLG(p.id),dl=kind==='LG사급'&&!lgD;
+    const LP=lgD?await lgPrices(its.map(x=>x.item_code),s.ship_date):null;let est=false;
     const lines=its.map((x,i)=>{
-      const lq=lineQty(x);const q=lq.q;const pr=num(x.unit_price);const sup=dl?0:Math.round(q*pr);
+      const lq=lineQty(x);const q=lq.q;const g=LP?lgLine(LP,x.item_code,x.unit_price):null;if(g&&g.est)est=true;const pr=g?g.pr:num(x.unit_price);const sup=dl?0:Math.round(q*pr);
       const it=info[x.item_code]||{};
       return {line_no:i+1,item_code:x.item_code,description:x.description||it.description||'',spec:it.spec||null,brand:x.maker||it.brand||null,
-        qty:q,unit_price:pr,supply_amt:sup,vat_amt:dl?0:Math.round(sup*vp/100),source_line_id:x.id,note:lq.note};
+        qty:q,unit_price:pr,supply_amt:sup,vat_amt:dl||lgD?0:Math.round(sup*vp/100),source_line_id:x.id,note:lq.note,
+        fc_currency:g?g.fc_currency:null,fc_price:g?g.fc_price:null,fx_rate:g?g.fx_rate:null};
     });
     const sup=lines.reduce((a,b)=>a+b.supply_amt,0),vat=lines.reduce((a,b)=>a+b.vat_amt,0);
     const e=emp(s.manager);const fx=partnerFx(p,s.ship_date);
     const head={entity:ENTITY,slip_type:'매출',slip_date:s.ship_date,partner_id:p?p.id:null,partner_name:p?p.name:s.customer,
       dept:e.dept||s.recv_dept||null,manager:s.manager||null,emp_no:e.emp_no||null,ship_manager:s.lot_completed_by||s.recv_manager||null,
-      location_id:p?partnerLocation(p.id):(M.locs[0]&&M.locs[0].id)||null,currency:fx.currency,fx_rate:fx.fx_rate,vat_type:'과세',
-      status:'작성중',source_type:'출하',source_id:s.id,supply_kind:kind,supply_total:sup,vat_total:vat,total:sup+vat,note:lgD?LG_EST:null,created_by:by};
+      location_id:p?partnerLocation(p.id):(M.locs[0]&&M.locs[0].id)||null,currency:fx.currency,fx_rate:fx.fx_rate,vat_type:lgD?null:'과세',
+      status:'작성중',source_type:'출하',source_id:s.id,supply_kind:kind,supply_total:sup,vat_total:vat,total:sup+vat,note:est?LG_EST:null,created_by:by};
     try{
       const r=await post('trade_slip',head);
       await post('trade_slip_line',lines.map(l=>Object.assign({slip_id:r[0].id},l)));
@@ -151,17 +167,17 @@
   async function syncAndConfirm(ship,user){
     await master();
     const out={confirmed:[],pending:[]};
-    const slips=await api('trade_slip?select=id,slip_no,status,supply_kind,partner_id,source_type,currency,fx_rate,ship_manager&source_type=eq.출하&source_id=eq.'+ship.id+'&status=eq.작성중&order=id')||[];
+    const slips=await api('trade_slip?select=id,slip_no,status,supply_kind,partner_id,slip_date,vat_type,source_type,currency,fx_rate,ship_manager&source_type=eq.출하&source_id=eq.'+ship.id+'&status=eq.작성중&order=id')||[];
     if(!slips.length)return out;
     const items=await getAll(ITEM_SEL+'&ship_schedule_id=eq.'+ship.id);const IB={};items.forEach(x=>IB[x.id]=x);
     const vp=num(M.setting.default_vat_pct);
     for(const sl of slips){
       const lgD=isLG(sl.partner_id),dl=sl.supply_kind==='LG사급'&&!lgD;
-      const lines=await getAll('trade_slip_line?select=id,item_code,qty,unit_price,supply_amt,vat_amt,note,source_line_id&slip_id=eq.'+sl.id+'&order=line_no');
+      const lines=await getAll('trade_slip_line?select=id,item_code,qty,unit_price,supply_amt,vat_amt,note,source_line_id,fc_currency,fx_rate&slip_id=eq.'+sl.id+'&order=line_no');
       const diffs=[];
       for(const l of lines){
         const x=IB[l.source_line_id];if(!x)continue;
-        const lq=lineQty(x);const sup=dl?0:Math.round(lq.q*num(l.unit_price));const vat=dl?0:Math.round(sup*vp/100);
+        const lq=lineQty(x);const sup=dl?0:Math.round(lq.q*num(l.unit_price));const vat=dl?0:Math.round(sup*(lgD&&sl.vat_type!=='과세'?0:vp)/100);
         if(num(l.qty)!==lq.q||(l.note||null)!==(lq.note||null)||num(l.supply_amt)!==sup){
           await patch('trade_slip_line','id=eq.'+l.id,{qty:lq.q,supply_amt:sup,vat_amt:vat,note:lq.note});
           l.qty=lq.q;l.supply_amt=sup;l.vat_amt=vat;l.note=lq.note;
@@ -174,8 +190,9 @@
       await patch('trade_slip','id=eq.'+sl.id,hp);
       if(diffs.length){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'qty',diffs});continue;}
       if(!sl.partner_id){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'partner',diffs:[]});continue;}
-      if(lgD){const np=lines.filter(l=>num(l.qty)&&!num(l.unit_price)).map(l=>l.item_code);
-        if(np.length){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'price',items:np,diffs:[]});continue;}}
+      if(lgD){const ql=lines.filter(l=>num(l.qty)),LP=await lgPrices(ql.map(l=>l.item_code),sl.slip_date);
+        const fx=ql.some(l=>l.fc_currency&&!(num(l.fx_rate)>0)),np=ql.filter(l=>!num(l.unit_price)&&!l.fc_currency).map(l=>l.item_code),es=ql.filter(l=>num(l.unit_price)&&!LP.rule[l.item_code]).map(l=>l.item_code);
+        if(!sl.vat_type||fx||np.length||es.length){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'lg',vat:!sl.vat_type,fx,items:np,est:es,diffs:[]});continue;}}
       if(sl.currency&&sl.currency!=='KRW'&&!(num(sl.fx_rate)>0)){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'fx',diffs:[]});continue;}
       try{const r=await api('rpc/confirm_trade_slip',{method:'POST',body:JSON.stringify({p_slip_id:sl.id,p_user:(user||'출하팀')+' (출고검수)',p_warnings:[]})});
         out.confirmed.push((r&&r.slip_no)||'');}

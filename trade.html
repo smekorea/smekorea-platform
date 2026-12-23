@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="smerp-mobile.css?v=1">
 <script src="smerp-mobile.js?v=1" defer></script>
-<script src="trade_autogen.js?v=4"></script>
+<script src="trade_autogen.js?v=5"></script>
 <script src="smerp-pager.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="smerp-ui.css?v=20261213">
@@ -237,6 +237,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
     <span class="note" id="genMsg"></span>
     <button class="btn" onclick="runAutoGen(true)">출하완료 다시 확인</button>
   </div>
+  <div id="lgFxWait" style="display:none;flex-wrap:wrap;gap:8px 12px;align-items:center;border:1px solid var(--border);background:#fff;padding:7px 12px;margin-bottom:8px"></div>
   <div class="box"><div class="tbl-wrap" id="waitTbl"><div class="loading">불러오는 중…</div></div></div>
 </div>
 
@@ -389,6 +390,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
       <div class="box-b" id="locBox"></div>
     </div>
   </div>
+  <div class="box"><div class="box-h">LG전자 적용환율 <span class="note">(하나은행 전 영업일 최초고시 매매기준율 · 구매영업1팀이 하루 한 번 입력)</span></div><div class="box-b"><div class="tbl-wrap" id="lgFxHist" style="max-height:220px"></div></div></div>
   <div class="grid2">
     <div class="box">
       <div class="box-h">월별 평균환율 <span class="note">(1단위 = 원 · 매월 1회 등록)</span><span class="grow" style="flex:1"></span>
@@ -717,11 +719,15 @@ function showPartnerInfo(){
   if(b)b.textContent=p.biz_no||'';if(i)i.innerHTML=partnerInfoHtml(curSlip.partner_id);
 }
 function pickPartner(p){
-  curSlip.partner_id=p.id;curSlip.partner_name=p.name;
+  const wasLg=lgSale(curSlip);curSlip.partner_id=p.id;curSlip.partner_name=p.name;
   const pin=document.getElementById('fPartner');if(pin)pin.value=p.name;
   showPartnerInfo();
   if(curSlip.slip_type==='매출'){const loc=partnerLocation(p.id);if(loc){curSlip.location_id=loc;const fl=document.getElementById('fLoc');if(fl)fl.value=loc;}}
   applyPartnerFx(PBYID[p.id]||p,true);
+  if(lgSale(curSlip)!==wasLg){ // LG전자 직납으로 바뀌면 과세/영세를 새로 고르고 코스트테이블 단가로, 다른 업체로 바뀌면 달러 단가를 지움
+    if(!wasLg){curSlip.vat_type=null;curLines.forEach(recalcLine);renderSlip();lgReprice('all').then(renderSlip);return;}
+    curSlip.vat_type=curSlip.vat_type||'과세';curLines.forEach(l=>{l.fc_currency=l.fc_price=l.fx_rate=null;l._lgr=null;l._lgc=false;});curLines.forEach(recalcLine);renderSlip();
+  }
   curLines.forEach(recalcLine); // 납품처가 LG전자로 바뀌거나 LG전자에서 바뀌면 금액 다시 계산
   fillLastPrices();
 }
@@ -930,6 +936,7 @@ async function bulkProcess(raw,src){
     else if(cur&&cur!=='KRW'){const fx=cellNum(g('fx')),fa=cellNum(g('fcamt'));const fp=num(pr)>0?num(pr):(num(fa)&&num(q)?num(fa)/num(q):0);
       if(!(fx>0))er('외화는 환율을 적어야 합니다');else if(!fp)er('외화 단가 또는 외화금액이 없습니다');else{fc={cur,fx,price:fp};pr=krw4(fp,fx);}}
     const vt=vatFromCell(g('vat'),M.ectype!=null?g('ectype'):null);if(!vt)er('과세구분은 과세/영세/면세 「'+(M.ectype!=null?g('ectype'):g('vat'))+'」');
+    if(tp==='매출'&&p&&p.name===LG_NAME&&!String(M.ectype!=null?g('ectype'):g('vat')).trim())er('LG전자는 과세구분(과세/영세)을 적어야 합니다');
     const tk=tkCell(g('tkind'),tp==='매입'?'매입':'매출',it?it.item_code:'');{const te=tkCellErr(tk,tp==='매입'?'매입':'매출');if(te)er(te);}
     const etc=tk&&tkEtc(tp,tk);if(etc&&pr===''&&!tkOf(tp,tk).price_zero)er('기타는 단가(금액)를 적어야 합니다');
     // 공급구분: 이카운트에는 없음 → 매출은 재고조사 공급유형(LG사급/직거래), 매입·기타는 직거래
@@ -977,17 +984,19 @@ async function saveBulkGroup(g){
   const r0=g[0];const p=r0.p;const isSale=r0.tp==='매출';const dl=r0.kd==='LG사급'&&!(isSale&&p.name===LG_NAME);
   const cur=SETTING.default_currency||'KRW';const k=cur==='KRW'?1:100;const vt=r0.vt||'과세';const vp=vatPct(vt);
   const need=[...new Set(g.filter(r=>r.pr==null&&!tkEtc(r0.tp,r.tk)).map(r=>r.it.item_code))];const price={};
-  if(need.length&&!dl){
+  const lgR={};if(isSale&&p.name===LG_NAME&&curEntity==='KOREA'){const x=await lgRules(need,r0.date);Object.keys(x).forEach(c=>{const l={};lgApply(l,x[c],r0.date);lgR[c]=l;});
+    const rest=need.filter(c=>!lgR[c]);const h=rest.length?await priceHistory(LG_NAME,rest,true,r0.date):{};rest.forEach(c=>{if(h[c])price[c]=h[c].price;});}
+  else if(need.length&&!dl){
     const rule=await ruleMap(isSale?p.id:buyPid(r0.loc),need,r0.date);
     need.forEach(c=>{const x=rule[c];const v=x?num(isSale?x.sell_price:x.buy_price):0;if(v)price[c]=v;});
     const rest=need.filter(c=>!price[c]);
     if(rest.length){const h=await priceHistory(p.name,rest,isSale,r0.date);rest.forEach(c=>{if(h[c])price[c]=h[c].price;});}
   }
-  const lines=g.map((r,i)=>{const it=r.it;const tkk=tkOf(r0.tp,r.tk);let up=r.pr!=null?r.pr:(price[it.item_code]||0);if(tkk.price_zero)up=0;
+  const lines=g.map((r,i)=>{const it=r.it;const tkk=tkOf(r0.tp,r.tk);const lgL=r.pr==null&&!tkEtc(r0.tp,r.tk)?lgR[it.item_code]:null;let up=r.pr!=null?r.pr:lgL?lgL.unit_price:(price[it.item_code]||0);if(tkk.price_zero)up=0;
     const qq=tkk.stock_dir==='역'?-Math.abs(r.q):r.q;
     const sup=dl?0:Math.round(qq*up*k)/k;const vat=dl?0:Math.round(sup*vp/100*k)/k;
     return {line_no:i+1,item_code:it.item_code,description:it.description||'',spec:it.spec||null,brand:it.brand||null,maker_pn:it.maker_pn||null,lg_pn:it.lg_pn||null,
-      qty:qq,unit_price:up,supply_amt:sup,vat_amt:vat,note:r.note||null,memo:r.memo||null,trade_kind:r.tk||'일반',fc_currency:r.fc?r.fc.cur:null,fc_price:r.fc?r.fc.price:null,fx_rate:r.fc?r.fc.fx:null};});
+      qty:qq,unit_price:up,supply_amt:sup,vat_amt:vat,note:r.note||null,memo:r.memo||null,trade_kind:r.tk||'일반',fc_currency:r.fc?r.fc.cur:lgL?lgL.fc_currency:null,fc_price:r.fc?r.fc.price:lgL?lgL.fc_price:null,fx_rate:r.fc?r.fc.fx:lgL?lgL.fx_rate:null};});
   const sup=lines.reduce((a,b)=>a+b.supply_amt,0),vat=lines.reduce((a,b)=>a+b.vat_amt,0);
   const note=[...new Set(g.map(r=>[r.memo,r.note].filter(Boolean).join(' · ')).filter(Boolean))].join(', ').slice(0,200)||null;
   const head={entity:curEntity,slip_type:r0.tp,slip_date:r0.date,partner_id:p.id,partner_name:p.name,dept:r0.dept||null,manager:r0.mgr||null,emp_no:empNo(r0.mgr),
@@ -1000,6 +1009,68 @@ async function saveBulkGroup(g){
 /* ══ 입고리스트 (V20261221-09) — 모든 메이커 공통 양식 + 스마트전자 출고리스트 그대로 ══
    모든 시트를 읽음. 제목줄 이름으로 칸을 찾고, 시트 이름이 창고면 그 창고로. 미리보기에서 오류·중복 확인 후 등록 → 작성중 매입 전표 */
 const FX_NOTE='외화는 통화와 적용환율을 적습니다 · 원화 단가 = 외화 단가 × 적용환율 (소수점 4자리 반올림)';
+/* ══ LG전자 직납 (V20261223-24) — 금액 = 코스트테이블 LG전자 단가(원화 그대로 / 달러 × 전표일 적용환율). 적용환율 = 하나은행 전 영업일 최초고시 매매기준율, 구매영업1팀이 하루 한 번 입력(fx_day) ══ */
+let FXD={};   // '전표일|통화' → {rate,notice_date,updated_by}
+function lgSale(s){return !!s&&curEntity==='KOREA'&&s.slip_type==='매출'&&s.partner_name===LG_NAME&&s.source_type!=='LG마감';}
+function fxDay(d,c){const r=FXD[d+'|'+c];return r?num(r.rate):null;}
+function prevBiz(d){const x=new Date(d+'T00:00:00');do x.setDate(x.getDate()-1);while(x.getDay()===0||x.getDay()===6);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');}
+function lgFxCan(){return myDept()==='구매영업1팀'||empNo(curUser)===2;}
+async function loadFxDay(){FXD={};try{(await api('fx_day?select=apply_date,currency,rate,notice_date,updated_by,updated_at&order=apply_date.desc&limit=400')).forEach(r=>FXD[r.apply_date+'|'+r.currency]=r);}catch(e){}}
+function lgFxHtml(d,id,edit){
+  const r=FXD[d+'|USD'],can=lgFxCan();
+  if(r&&!edit)return `<span>LG전자 적용환율 <b>USD ${fmt(r.rate,4)}</b></span><span class="note">전표일 ${esc(d)} · 고시일 ${esc(r.notice_date||'')} · 입력 ${esc(r.updated_by||'')}</span>${can?`<button class="btn" onclick="lgFxEdit('${id}','${d}')">환율 수정</button>`:''}`;
+  if(!can)return `<span style="color:#B42318;font-weight:700">LG전자 적용환율이 없습니다</span><span class="note">전표일 ${esc(d)} · 구매영업1팀이 입력합니다</span>`;
+  return `<span style="font-weight:700${r?'':';color:#B42318'}">LG전자 적용환율 입력</span><span class="note">전표일 ${esc(d)} · 하나은행 최초고시 매매기준율</span><span class="note">고시일</span><input class="inp" type="date" id="${id}N" value="${esc(r?r.notice_date||'':prevBiz(d))}" style="width:140px"><span class="note">USD</span><input class="inp" id="${id}R" inputmode="decimal" value="${r?esc(r.rate):''}" placeholder="1450.50" style="width:110px;text-align:right"><button class="btn btn-p" onclick="lgFxSave('${id}','${d}')">환율 저장</button>`;
+}
+function lgFxEdit(id,d){const b=document.getElementById(id);if(b)b.innerHTML=lgFxHtml(d,id,true);}
+function lgFxDraw(){const w=document.getElementById('lgFxWait');if(w){w.style.display=curEntity==='KOREA'?'flex':'none';w.innerHTML=lgFxHtml(today(),'lgFxWait');}if(document.getElementById('lgFxHist'))renderLgFx();}
+async function lgFxSave(id,d){
+  const rate=num(document.getElementById(id+'R').value),nd=document.getElementById(id+'N').value;
+  if(!(rate>0)||!nd){alert('고시일과 환율을 입력하세요.');return;}
+  if(nd>=d){alert('고시일은 전표일보다 앞선 날이어야 합니다.');return;}
+  if(fxOdd('USD',rate)&&!confirm('환율이 보통 범위를 벗어납니다: '+fmt(rate,4)+'\n그대로 저장할까요?'))return;
+  try{const r=await api('fx_day?on_conflict=apply_date,currency',{method:'POST',body:JSON.stringify([{apply_date:d,currency:'USD',rate,notice_date:nd,updated_by:curUser||null,updated_at:new Date().toISOString()}]),headers:{Prefer:'resolution=merge-duplicates,return=representation'}});
+    FXD[d+'|USD']=r[0];toast('환율을 저장했습니다.');lgFxDraw();
+    if(document.getElementById('slipOv').classList.contains('on')&&lgSale(curSlip)){syncHead();await lgReprice('fill');renderSlip();}
+  }catch(e){alert('저장 실패: '+e.message);}
+}
+const LGFX_COLS=[{t:'전표일',k:'apply_date',w:100},{t:'고시일',k:'notice_date',w:100},{t:'USD',k:'rate',w:100,cls:'r',f:r=>fmt(r.rate,4)},{t:'입력',k:'updated_by',w:80}];
+function renderLgFx(){const b=document.getElementById('lgFxHist');if(!b)return;const rows=sortRows('tLgFx',LGFX_COLS,Object.values(FXD).filter(r=>r.currency==='USD'||!r.currency).slice(0,60));
+  b.innerHTML=rows.length?tableHtml('tLgFx',LGFX_COLS,rows):'<div class="empty">입력된 환율이 없습니다</div>';if(rows.length)bindTable('tLgFx',LGFX_COLS,renderLgFx);}
+// LG전자 단가 규칙: LG전자 매출처로 등록된 판매가만 (기본 단가는 다른 매출처 기준이라 쓰지 않음)
+async function lgRules(codes,d){const o=await ruleMap((findPartner(LG_NAME)||{}).id,codes,d),out={};Object.keys(o).forEach(c=>{if(num(o[c].sell_price)>0&&o[c].src!=='기본')out[c]={price:num(o[c].sell_price),cur:o[c].currency||'KRW'};});return out;}
+function lgApply(l,r,d){if(r.cur==='KRW'){l.fc_currency=l.fc_price=l.fx_rate=null;l.unit_price=r.price;}else{const fx=fxDay(d,r.cur);l.fc_currency=r.cur;l.fc_price=r.price;l.fx_rate=fx||null;l.unit_price=fx?krw4(r.price,fx):0;}}
+// mode 'fill' = 단가가 비었거나 환율이 달라진 줄만, 'all' = 모두 다시 적용. 단가표에 없으면 LG전자 최근 단가(추정)
+async function lgReprice(mode,idx){
+  const s=curSlip;if(!lgSale(s)||!editable())return 0;
+  const tg=(idx||curLines.map((_,i)=>i)).map(i=>curLines[i]).filter(l=>l&&l.item_code&&!tkEtc('매출',l.trade_kind)&&!tkOf('매출',l.trade_kind).price_zero);if(!tg.length)return 0;
+  const codes=[...new Set(tg.map(l=>l.item_code))],rule=await lgRules(codes,s.slip_date);
+  const no=[...new Set(tg.filter(l=>!rule[l.item_code]&&!num(l.unit_price)).map(l=>l.item_code))],hist=no.length?await priceHistory(LG_NAME,no,true,s.slip_date):{};let n=0;
+  tg.forEach(l=>{const r=rule[l.item_code],was=num(l.unit_price);l._lgr=r?r:null;l._lgc=true;
+    if(r){if(mode==='all'||!was||(l.fc_currency&&num(l.fx_rate)!==num(fxDay(s.slip_date,l.fc_currency))))lgApply(l,r,s.slip_date);}
+    else if(!was&&hist[l.item_code]){l.fc_currency=l.fc_price=l.fx_rate=null;l.unit_price=hist[l.item_code].price;}
+    l._hint=r?'코스트테이블 '+r.cur+' '+fmt(r.price,4):num(l.unit_price)?'추정단가 — 코스트테이블에 LG전자 단가 없음':'단가표·최근 거래 없음';
+    recalcLine(l);if(num(l.unit_price)!==was)n++;});
+  return n;
+}
+async function lgReapply(){syncHead();const n=await lgReprice('all');renderSlip();toast(n?`단가 ${n}줄을 다시 적용했습니다.`:'바뀐 단가가 없습니다.');}
+function lgUnit(r,d){if(r.cur==='KRW')return r.price;const fx=fxDay(d,r.cur);return fx?krw4(r.price,fx):0;}
+function lgLineNote(l){
+  const a=[];if(l.fc_currency)a.push(`<span class="note" style="margin:0">${esc(l.fc_currency)} ${fmt(l.fc_price,6)}${num(l.fx_rate)?' × '+fmt(l.fx_rate,4):''}</span>`);
+  if(l.fc_currency&&!(num(l.fx_rate)>0))a.push('<span style="color:#B42318">환율 없음</span>');
+  else if(editable()&&l._lgc&&!l._lgr)a.push('<span style="color:#B54708">추정단가</span>');
+  else if(editable()&&l._lgr&&Math.abs(num(l.unit_price)-lgUnit(l._lgr,curSlip.slip_date))>1e-6)a.push('<span style="color:#B54708">코스트테이블과 다름</span>');
+  return a.length?`<div style="font-size:11px;line-height:1.35">${a.join('<br>')}</div>`:'';
+}
+// 확정 전 확인 — 막아야 하면 안내하고 false
+async function lgReady(){
+  await lgReprice('fill');const q=curLines.filter(l=>l.item_code&&num(l.qty)&&!tkOf('매출',l.trade_kind).price_zero);const nm=a=>a.slice(0,8).map(l=>l.item_code).join(', ')+(a.length>8?' …':'');
+  const fx=q.filter(l=>l.fc_currency&&!(num(l.fx_rate)>0)),np=q.filter(l=>!l.fc_currency&&!num(l.unit_price)),m=[];
+  if(!curSlip.vat_type)m.push('과세/영세를 선택하세요. LG전산 주문 구분대로 고릅니다.');
+  if(fx.length)m.push('전일 환율이 없습니다. 구매영업1팀이 환율을 입력해야 합니다.\n'+nm(fx));
+  if(np.length)m.push('단가가 없는 품목입니다. 코스트테이블에 LG전자 단가를 등록하세요.\n'+nm(np));
+  if(m.length){renderSlip();alert(m.join('\n\n'));return false;}return true;
+}
 // 외화 단가 → 원화 단가 (소수점 4자리 반올림, 2진수 오차 보정)
 function krw4(fc,fx){const x=num(fc)*num(fx)*1e4;return Math.sign(x)*Math.round(Number(Math.abs(x).toPrecision(13)))/1e4;}
 const FX_ALIAS={'':'KRW','KRW':'KRW','원':'KRW','원화':'KRW','₩':'KRW','USD':'USD','$':'USD','US$':'USD','달러':'USD','CNY':'CNY','RMB':'CNY','CNH':'CNY','위안':'CNY','THB':'THB','바트':'THB','INR':'INR','루피':'INR'};
@@ -1504,6 +1575,7 @@ async function loadMaster(){
   PARTNERS=pts;PBYID={};PARTNERS.forEach(p=>PBYID[p.id]=p);
   EMPS=emps;RULES=rules;
   try{FXM={};(await getAll('fx_month?select=ym,currency,rate')).forEach(x=>FXM[x.ym+'|'+x.currency]=num(x.rate));}catch(e){}
+  if(e==='KOREA')await loadFxDay();else FXD={};lgFxDraw();
   if(!ITEMS.length){ITEMS=await getAll('item_lookup_mv?select=item_code,description,spec,brand,maker_pn,lg_pn&order=item_code');IBYCODE={};ITEMS.forEach(i=>IBYCODE[i.item_code]=i);}
   if(!Object.keys(SUPPLY).length){
     try{const lt=await api('stock_inventory?select=ym&order=ym.desc&limit=1');
@@ -1584,6 +1656,7 @@ async function createRcvSlip(g,PI,ph){
   }catch(e){if(e.status===409)return false;throw e;}
 }
 async function loadWait(skipGen){
+  if(curEntity==='KOREA')loadFxDay().then(lgFxDraw);
   const box=document.getElementById('waitTbl');
   try{
     WAIT=await getAll('trade_slip?select=*,trade_slip_line(count)&entity=eq.'+curEntity+'&status=eq.작성중&source_type=in.(출하,스마트입고,입고LOT)&order=slip_date.desc,id.desc');
@@ -1697,11 +1770,12 @@ async function openSlip(id){
     const r=await api('trade_slip?id=eq.'+id);curSlip=r[0];
     curLines=await api('trade_slip_line?slip_id=eq.'+id+'&order=line_no,id');
     curLines.forEach(l=>l._kind=curSlip.supply_kind||'직거래');
-    const fl=curLines.find(l=>l.fc_currency);if(fl&&curSlip.currency==='KRW'){curSlip._fc=fl.fc_currency;curSlip._fx=num(fl.fx_rate);}
+    const fl=curSlip.slip_type==='매입'&&curLines.find(l=>l.fc_currency);if(fl&&curSlip.currency==='KRW'){curSlip._fc=fl.fc_currency;curSlip._fx=num(fl.fx_rate);}
     curSlip._warn=curSlip.status!=='작성중'?await api('trade_slip_warning?slip_id=eq.'+id+'&order=id'):[];
     if(curSlip.source_type==='출하'&&curSlip.source_id&&curSlip.status==='작성중')await loadShipDone([curSlip]);
     else await ensureShipWho([curSlip]);
   }catch(e){alert('전표 불러오기 실패: '+e.message);return;}
+  if(lgSale(curSlip)&&editable())try{if(await lgReprice('fill'))toast('LG전자 단가·환율을 적용했습니다. 저장하거나 확정하면 반영됩니다.');}catch(e){}
   slipInfoReset();document.getElementById('slipOv').classList.add('on');renderSlip();
 }
 // (V20261223-12) GUIDE 배지를 누르면 지금 하던 일에 맞는 가이드부터 보여 줌
@@ -1739,8 +1813,8 @@ function renderSlip(){
     <div class="k">출하담당</div><div><select class="inp" id="fShipMgr" ${dis}>${mgrOptions('',s.ship_manager)}</select></div>
     <div class="k">${whBuy?'입고 창고':'보관위치'}</div><div><select class="inp" id="fLoc" ${dis} ${whBuy&&ed&&!s.location_id?'style="border-color:#B42318"':''}>${locOpt}</select></div>
     <div class="k">통화</div><div><select class="inp" id="fCur" ${dis}>${['KRW','USD','CNY','THB','INR'].map(c=>`<option ${c===(s._fc||s.currency)?'selected':''}>${c}</option>`).join('')}</select></div>
-    <div class="k">${whBuy?'적용환율':'환율'}</div><div><input class="inp" id="fFx" value="${esc(whBuy?(fcOn()?(s._fx||''):1):(s.fx_rate==null?'':s.fx_rate))}" ${whBuy&&!fcOn()?'disabled':dis} title="${esc(whBuy?FX_NOTE:fxHint(s))}" placeholder="환율 입력" ${whBuy&&fcOn()&&ed&&!s._fx?'style="border-color:#B42318"':''}></div>
-    <div class="k">VAT</div><div><select class="inp" id="fVat" ${dis}>${['과세','영세','면세'].map(v=>`<option ${v===s.vat_type?'selected':''}>${v}${v==='과세'?' ('+num(SETTING.default_vat_pct)+'%)':''}</option>`).join('')}</select></div>
+    <div class="k">${whBuy?'적용환율':'환율'}</div><div>${lgSale(s)?`<span class="note">달러 단가 줄에 적용환율</span>`:''}<input class="inp" id="fFx" ${lgSale(s)?'type="hidden"':''} value="${esc(whBuy?(fcOn()?(s._fx||''):1):(s.fx_rate==null?'':s.fx_rate))}" ${whBuy&&!fcOn()?'disabled':dis} title="${esc(whBuy?FX_NOTE:fxHint(s))}" placeholder="환율 입력" ${whBuy&&fcOn()&&ed&&!s._fx?'style="border-color:#B42318"':''}></div>
+    <div class="k">VAT</div><div><select class="inp" id="fVat" ${dis} ${ed&&!s.vat_type?'style="border-color:#B42318"':''}>${s.vat_type?'':'<option value="">과세/영세 선택</option>'}${['과세','영세','면세'].map(v=>`<option ${v===s.vat_type?'selected':''}>${v}${v==='과세'?' ('+num(SETTING.default_vat_pct)+'%)':''}</option>`).join('')}</select></div>
     <div class="k">공급구분</div><div><select class="inp" id="fKind" ${ed&&s.source_type!=='LG마감'?'':'disabled'}>${['직거래','LG사급'].map(v=>`<option ${v===(s.supply_kind||'직거래')?'selected':''}>${v}</option>`).join('')}</select>${s.close_status?'&nbsp;'+closeBadge(s):''}</div>
     <div class="k">비고</div><div style="display:flex;gap:6px"><input class="inp" id="fNote" value="${esc(s.note||'')}" ${dis} style="flex:1;min-width:0" title="내부용 — 거래명세서에 나오지 않습니다">${ed?'<button class="btn" onclick="memoAll()" title="비고가 비어 있는 품목에 이 내용을 넣습니다. 품목 비고는 거래명세서에 나옵니다">품목에 모두 적용</button>':''}</div>
   </div>`;
@@ -1748,6 +1822,7 @@ function renderSlip(){
   if(s.slip_type==='매입'&&s.id&&INVCMP[s.id])h+=invCmpBanner(INVCMP[s.id]);
   else if(ed&&s.source_type==='입고LOT')h+=`<div class="note" style="margin:6px 0;color:#b45309;">입고LOT 검사로 만든 매입전표입니다 — 「업체 명세서 대조」로 업체 거래명세서와 수량·단가를 맞춘 뒤 확정하세요.</div>`;
   if(ed)h+=`<div class="toolbar"><button class="btn" onclick="syncHead();addLine();renderSlip()">＋ 품목행</button><button class="btn" onclick="syncHead();pasteBackToInput();document.getElementById('pasteOv').classList.add('on')">엑셀 붙여넣기</button>${s.slip_type==='매입'?'<button class="btn" onclick="openInvCmp()">업체 명세서 대조</button>':''}<span class="grow"></span><span class="note">${isDelivery(s)?'<b>LG사급 납품</b> — 수량만 관리합니다(금액은 ⑦ LG 마감에서 LG전자로 청구). ':''}줄의 구분이 전표와 다르면 저장할 때 별도 전표로 나눕니다.</span></div>`;
+  if(ed&&lgSale(s))h+=`<div style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;border:1px solid #c7cfdc;background:#f4f7fc;padding:7px 10px;margin:6px 0"><span id="lgFxSlip" style="display:contents">${lgFxHtml(s.slip_date,'lgFxSlip')}</span><span class="grow" style="flex:1"></span><button class="btn" onclick="lgReapply()" title="코스트테이블 LG전자 단가와 전표일 환율로 모든 줄을 다시 계산합니다">단가·환율 다시 적용</button></div>`;
   const mgOn=marginTarget(s); // 마진 칸: 매출(LG사급 납품 제외)
   const LW=[36,94,126,170,70,92,150,92].concat(fcOn()?[96]:[],[112,98,82],mgOn?[94,60]:[],[130,130],ed?[36]:[]);
   h+=`<div class="tbl-wrap" style="max-height:46vh"><table class="dt lines" id="tLines" style="width:${LW.reduce((a,b)=>a+b,0)}px"><thead><tr>`+
@@ -1764,7 +1839,7 @@ function renderSlip(){
       <td>${ed?`<span style="display:flex;align-items:center;gap:4px"><label class="note" style="white-space:nowrap;display:flex;align-items:center;gap:2px" title="부품 외 항목(물류비·소모품·재작업비 등) — 단가표·재고와 상관없음"><input type="checkbox" data-i="${i}" data-etc="1" ${tkEtc(s.slip_type,l.trade_kind)?'checked':''}>기타</label><select class="inp" data-i="${i}" data-f="trade_kind" style="height:26px;flex:1;min-width:0;${(l.trade_kind||'일반')!=='일반'?'color:#7a4b9c;font-weight:700':''}${l._tkAsk?';border-color:#B42318':''}">${l._tkAsk?'<option value="" selected>항목 선택</option>':''}${tkGrpList(s.slip_type,tkEtc(s.slip_type,l.trade_kind)?'기타':'부품',l.trade_kind||'일반').filter(k=>!/^제품 /.test(k.name)||k.name===l.trade_kind||mfgModel(l)).map(k=>`<option ${!l._tkAsk&&k.name===(l.trade_kind||'일반')?'selected':''}>${esc(k.name)}</option>`).join('')||'<option>일반</option>'}${tkEtc(s.slip_type,l.trade_kind)?'<option value="__new">＋ 새 항목 추가</option>':''}</select></span>`:((l.trade_kind||'일반')==='일반'?'부품':(tkEtc(s.slip_type,l.trade_kind)?'기타 · ':'')+tkBadge(l.trade_kind))}</td>
       <td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="qty" value="${fmt(l.qty)}">`:fmt(l.qty)}${short?`<div class="b-warn" style="font-size:11px" title="출하부족">출하부족 · ${esc(l.note)}</div>`:l.note==='검수 미확인'?'<div class="b-warn" style="font-size:11px">검수 미확인</div>':''}</td>
       ${fcOn()?`<td class="num r">${ed?`<input class="inp" data-i="${i}" data-f="fc_price" value="${l.fc_price==null?'':fmt(l.fc_price,6)}">`:fmt(l.fc_price,6)}</td>`:''}
-      <td class="num r" title="${esc(l._hint||'')}">${ed&&!fcOn()?`<input class="inp" data-i="${i}" data-f="unit_price" value="${fmt(l.unit_price,4)}" title="${esc(l._hint||'')}"${/최근 거래 없음/.test(l._hint||'')?' style="border-color:#B54708"':''}>`:fmt(l.unit_price,4)}<div id="pd${i}" style="font-size:11px;line-height:1.3;display:none"></div></td>
+      <td class="num r" title="${esc(l._hint||'')}">${ed&&!fcOn()?`<input class="inp" data-i="${i}" data-f="unit_price" value="${fmt(l.unit_price,4)}" title="${esc(l._hint||'')}"${/최근 거래 없음/.test(l._hint||'')?' style="border-color:#B54708"':''}>`:fmt(l.unit_price,4)}<div id="pd${i}" style="font-size:11px;line-height:1.3;display:none"></div>${lgSale(s)?lgLineNote(l):''}</td>
       <td class="r">${money(l.supply_amt)}</td><td class="r">${money(l.vat_amt)}</td>
       ${mgOn?`<td class="r" id="mgA${i}"></td><td class="r" id="mgR${i}"></td>`:''}<td class="r" id="stk${i}"></td>
       <td title="${esc(l.memo||'')}">${ed?`<input class="inp" data-i="${i}" data-f="memo" value="${esc(l.memo||'')}">`:esc(l.memo||'')}${l.note&&!short&&l.note!=='검수 미확인'?`<div class="note" style="margin:0;font-size:11px" title="내부 메모 — 거래명세서에 나오지 않음">${esc(l.note)}</div>`:''}</td>
@@ -1805,7 +1880,7 @@ function renderSlip(){
       if(d&&d!==fd.value){fd.value=d;curSlip.dept=d;fm.innerHTML=mgrOptions(d,v);}});
     if(whBuy)document.getElementById('fFx').addEventListener('change',()=>{syncHead();curLines.forEach(recalcLine);if(fcOn()&&fxOdd(curSlip._fc,curSlip._fx))toast('환율을 확인하세요: '+curSlip._fc+' '+fmt(curSlip._fx,4));renderSlip();});
     ['fVat','fCur'].forEach(id=>document.getElementById(id).addEventListener('change',()=>{syncHead();curLines.forEach(recalcLine);renderSlip();}));
-    document.getElementById('fDate').addEventListener('change',()=>{syncHead();const pp=PBYID[curSlip.partner_id];if(pp&&pp.currency&&pp.currency!=='KRW'){applyPartnerFx(pp,true);renderSlip();}});
+    document.getElementById('fDate').addEventListener('change',()=>{syncHead();const pp=PBYID[curSlip.partner_id];if(lgSale(curSlip)){lgReprice('fill').then(renderSlip);return;}if(pp&&pp.currency&&pp.currency!=='KRW'){applyPartnerFx(pp,true);renderSlip();}});
     if(whBuy)document.getElementById('fLoc').addEventListener('change',()=>{syncHead();const ix=curLines.map((l,i)=>i).filter(i=>curLines[i].item_code&&/^(단가표|최근단가)/.test(curLines[i]._hint||''));if(ix.length)fillLastPrices(ix).then(renderSlip);else renderSlip();});
     if(!whBuy)document.getElementById('fLoc').addEventListener('change',()=>{syncHead();slipInfoPaint();whShortCheck();});
     document.getElementById('fDate').addEventListener('change',()=>{syncHead();slipInfo();});
@@ -1828,7 +1903,7 @@ function renderSlip(){
           syncHead();whAuto(l);autoNextLine(i);fillLastPrices([i]).then(()=>{renderSlip();focusPending();});});
       }
       inp.addEventListener('change',()=>{if(inp._pick)return;const l=curLines[i];if(!l)return;
-        if(fd==='qty'||fd==='unit_price'||fd==='fc_price'){l[fd]=num(inp.value);recalcLine(l);syncHead();renderSlip();}
+        if(fd==='qty'||fd==='unit_price'||fd==='fc_price'){l[fd]=num(inp.value);if(fd==='unit_price'&&lgSale(curSlip))l.fc_currency=l.fc_price=l.fx_rate=null;recalcLine(l);syncHead();renderSlip();}
         else{l[fd]=inp.value.trim();if(fd==='item_code'){const it=resolveItem(l.item_code);if(it){l.item_code=it.item_code;l.description=l.description||it.description||'';l.brand=it.brand||null;l.maker_pn=it.maker_pn||null;l.lg_pn=it.lg_pn||null;l._kind=kindOf(it.item_code);tkAutoLine(l);syncHead();whAuto(l);autoNextLine(i);fillLastPrices([i]).then(()=>{renderSlip();focusPending();});}else if(l.item_code)toast(resolveErr(l.item_code));}}});
     });
   }
@@ -1837,6 +1912,8 @@ function warnText(w){
   const d=w.detail||{};
   if(w.warn_type==='출고이상')return `${d.item_code||''} — 이달 누계 ${fmt(d.cur)} / 최근 3개월 평균 ${fmt(d.avg)} (${d.pct>0?'+':''}${fmt(d.pct,0)}%, 기준 ±${fmt(d.limit,0)}%)`;
   if(w.warn_type==='단가차이')return `${d.item_code||''} — 단가 ${fmt(d.price,4)} / 최근 ${fmt(d.last,4)} (${d.pct>0?'+':''}${fmt(d.pct,0)}%)`;
+  if(w.warn_type==='추정단가')return `${d.item_code||''} — 코스트테이블에 LG전자 단가가 없어 최근 단가 ${fmt(d.price,4)}원을 썼습니다`;
+  if(w.warn_type==='단가차이'&&d.rule)return `${d.item_code||''} — 단가 ${fmt(d.price,4)} / 코스트테이블 ${fmt(d.last,4)}`;
   if(w.warn_type==='수량차이')return d.unchk?`${d.item_code||''} — 검수 미확인 (출하지시 ${fmt(d.req)})`:`${d.item_code||''} — 요구 ${fmt(d.req)} / 출하 ${fmt(d.qty)} (${num(d.qty)>num(d.req)?'초과':'부족'})`;
   if(w.warn_type==='샘플재고부족')return `${d.item_code||''} — 샘플출고 ${fmt(d.qty)} / 샘플재고 ${fmt(d.avail)} (부족분은 일반재고에서 출고)`;
   if(w.warn_type==='명세서미대조')return '업체 거래명세서와 대조하지 않았습니다 (「업체 명세서 대조」)';
@@ -1955,12 +2032,13 @@ function syncHead(){
   if(curSlip.slip_type==='매입'&&whOn()){curSlip.currency='KRW';curSlip.fx_rate=1;const was=curSlip._fc||null;const c=g('fCur').value;if((c==='KRW'?null:c)!==was){buyCur(c);g('fVat').selectedIndex=['과세','영세','면세'].indexOf(curSlip.vat_type);}else if(was)curSlip._fx=num(g('fFx').value)||null;}
   else{curSlip.currency=g('fCur').value;curSlip.fx_rate=num(g('fFx').value)||(curSlip.currency==='KRW'?1:null);}
   if(g('fShipMgr'))curSlip.ship_manager=g('fShipMgr').value||null;
-  curSlip.vat_type=g('fVat').value.replace(/ \(.*/,'');curSlip.note=g('fNote').value||null;
+  curSlip.vat_type=g('fVat').value.replace(/ \(.*/,'')||null;curSlip.note=g('fNote').value||null;
   if(g('fKind')&&!g('fKind').disabled)curSlip.supply_kind=g('fKind').value;
   const pin=g('fPartner');if(pin.value!==curSlip.partner_name){curSlip.partner_id=null;curSlip.partner_name=pin.value;}
 }
 async function fillLastPrices(idx){
   if(!curSlip.partner_id)return;
+  if(lgSale(curSlip)){await lgReprice(idx?'all':'fill',idx);if(!idx)renderSlip();return;}
   const p=PBYID[curSlip.partner_id];const isSale=curSlip.slip_type==='매출';
   const targets=(idx||curLines.map((_,i)=>i)).filter(i=>curLines[i].item_code&&!tkEtc(curSlip.slip_type,curLines[i].trade_kind)&&(!num(curLines[i].unit_price)||idx));
   if(!targets.length)return;
@@ -2066,7 +2144,7 @@ function applyPaste(){
   document.getElementById('pasteOv').classList.remove('on');document.getElementById('pasteTxt').value='';PASTE_ROWS=[];pasteBackToInput();
   fillLastPrices(curLines.map((l,i)=>i).filter(i=>curLines[i].item_code&&!num(curLines[i].unit_price)&&!num(curLines[i].fc_price))).then(renderSlip);renderSlip();
 }
-function fcCols(s,l){const o=s.slip_type==='매입'&&s._fc&&l.fc_price!=null;return {fc_currency:o?s._fc:null,fc_price:o?num(l.fc_price):null,fx_rate:o?num(s._fx):null};}
+function fcCols(s,l){if(lgSale(s)&&l.fc_currency)return {fc_currency:l.fc_currency,fc_price:num(l.fc_price),fx_rate:num(l.fx_rate)||null};const o=s.slip_type==='매입'&&s._fc&&l.fc_price!=null;return {fc_currency:o?s._fc:null,fc_price:o?num(l.fc_price):null,fx_rate:o?num(s._fx):null};}
 async function saveSlip(showMsg,dupDone){
   syncHead();const s=curSlip;s.supply_kind=s.supply_kind||'직거래';
   const all=curLines.filter(l=>l.item_code||l.description);
@@ -2102,7 +2180,7 @@ async function saveSlip(showMsg,dupDone){
     if(lines.length){
       const ins=await post('trade_slip_line',lines.map(l=>({slip_id:s.id,line_no:l.line_no,item_code:l.item_code||null,description:l.description||null,spec:l.spec||null,brand:l.brand||null,maker_pn:pnOf(l).maker_pn||null,lg_pn:pnOf(l).lg_pn||null,
         qty:num(l.qty),unit_price:num(l.unit_price),supply_amt:num(l.supply_amt),vat_amt:num(l.vat_amt),source_line_id:l.source_line_id||null,note:l.note||null,memo:l.memo||null,trade_kind:l.trade_kind||'일반',...fcCols(s,l)})));
-      curLines=ins.map((r,i)=>Object.assign(r,{_hint:lines[i]._hint,_kind:s.supply_kind}));
+      curLines=ins.map((r,i)=>Object.assign(r,{_hint:lines[i]._hint,_lgr:lines[i]._lgr,_lgc:lines[i]._lgc,_kind:s.supply_kind}));
     }else curLines=[];
     Object.assign(s,head);
     if(moving.length){const n=await moveLinesToSibling(s,moving);toast(`구분이 다른 ${n}줄을 「${moving[0]._kind}」 전표로 나눴습니다.`);showMsg=showMsg||true;}
@@ -2171,6 +2249,7 @@ async function startConfirm(){
   if(!curSlip.partner_id){alert('거래처를 목록에서 선택해야 확정할 수 있습니다.');return;}
   if(curSlip.currency&&curSlip.currency!=='KRW'&&!(num(curSlip.fx_rate)>0)){alert('외화 전표입니다. 환율을 입력해야 확정할 수 있습니다.');return;}
   if(!curLines.some(l=>l.item_code&&num(l.qty))){alert('품목을 입력하세요.');return;}
+  if(lgSale(curSlip)&&!(await lgReady()))return;
   {const dl=slipDupList(curSlip,curLines);if(dl.length&&!(await saleDupOk(dl,curSlip.id||null,'확정')))return;}
   const ok=await saveSlip(false,true);if(!ok)return;
   const btns=document.querySelectorAll('#slipFoot .btn');btns.forEach(b=>b.disabled=true);
@@ -2262,6 +2341,10 @@ async function computeWarnings(){
     if(!ic)out.push({line_id:null,warn_type:'명세서미대조',detail:{}});
     else{const r=invCmpRun(ic.text);r.rows.filter(x=>x.dq||x.dp).forEach(x=>out.push({line_id:x.line_id||null,warn_type:'명세서차이',detail:{item_code:x.code,qty:x.sq,inv:x.iq,price:x.sp,inv_price:x.ip}}));}
   }
+  // LG전자 직납: 코스트테이블 기준 (최근 단가 비교는 환율 때문에 하지 않음)
+  if(lgSale(s)){lines.forEach(l=>{if(!tkGeneral(s.slip_type,l.trade_kind)||!l._lgc)return;
+      if(!l._lgr)out.push({line_id:l.id,warn_type:'추정단가',detail:{item_code:l.item_code,price:num(l.unit_price)}});
+      else{const u=lgUnit(l._lgr,s.slip_date);if(Math.abs(num(l.unit_price)-u)>1e-6)out.push({line_id:l.id,warn_type:'단가차이',detail:{item_code:l.item_code,price:num(l.unit_price),last:u,rule:true}});}});return out;}
   // ④ 단가차이: 최근 단가 대비 기준% 초과 (사급 납품은 금액이 없으므로 제외)
   if(dl)return out;
   const hp=await priceHistory(p.name,codes,s.slip_type==='매출',s.slip_date);
