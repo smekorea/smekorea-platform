@@ -89,10 +89,9 @@
     for(let i=0;i<codes.length;i+=100){
       const part=codes.slice(i,i+100);
       try{(await getAll('item_lookup_mv?select=item_code,description,spec,brand&item_code='+inCodes(part))).forEach(x=>info[x.item_code]=x);}catch(e){}
-      if(M.supplyYm){
-        try{(await getAll('stock_inventory?select=item_code,supply_type&ym=eq.'+M.supplyYm+'&item_code='+inCodes(part)))
-          .forEach(x=>{supply[x.item_code]=String(x.supply_type||'').replace(/\s/g,'')==='LG사급'?'LG사급':'직거래';});}catch(e){}
-      }
+      // (V20261223-25) 공급구분 기준 = DB item_supply_kinds (최근 재고조사 → 이전 출하지시 선택 → 제조 제품)
+      // 조회에 실패하면 전표를 만들지 않는다 (LG사급이 직거래 금액 전표로 잘못 만들어지는 것 방지)
+      (await api('rpc/item_supply_kinds',{method:'POST',body:JSON.stringify({p_items:part})})||[]).forEach(x=>{supply[x.item_code]=x.kind;});
     }
     return {info,supply};
   }
@@ -104,7 +103,7 @@
     if(x.is_done){const q=num(x.qty_scanned);return {q,note:q!==req?('요구 '+req):null};}
     return {q:req,note:'검수 미확인'};
   }
-  const ITEM_SEL='ship_lot_item?select=id,ship_schedule_id,item_code,description,qty_required,qty_scanned,qty_confirmed,is_done,unit_price,maker';
+  const ITEM_SEL='ship_lot_item?select=id,ship_schedule_id,item_code,description,qty_required,qty_scanned,qty_confirmed,is_done,unit_price,maker,supply_kind';
 
   async function createKind(s,its,kind,info,by){
     const p=findPartner(s.customer);
@@ -148,7 +147,7 @@
       const {info,supply}=await itemInfo([...new Set(items.map(x=>x.item_code).filter(Boolean))]);
       for(const s of chunk){
         const its=items.filter(x=>x.ship_schedule_id===s.id);if(!its.length)continue;
-        const g={};its.forEach(x=>{const k=supply[x.item_code]||'직거래';(g[k]=g[k]||[]).push(x);});
+        const g={};its.forEach(x=>{const k=x.supply_kind||supply[x.item_code]||'직거래';(g[k]=g[k]||[]).push(x);});
         const who=by||(s.ship_done==='완료'?'자동(출하완료)':'자동(검수완료)');
         let any=false;for(const k of Object.keys(g)){if(await createKind(s,g[k],k,info,who))any=true;}
         if(any)made++;
