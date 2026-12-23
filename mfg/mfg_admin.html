@@ -62,6 +62,14 @@ table.dt th:last-child,table.dt td:last-child{border-right:none;}
 table.dt tbody tr:hover td{background:#F7F9FC;}
 table.dt tr.off td{background:#F7F8FA;}table.dt tr.stop td{color:#6B717A;}
 .c{text-align:center;}.r{text-align:right;}.b{font-weight:700;}
+#bom_tbl.pts th:nth-child(-n+2),#bom_tbl.pts td:nth-child(-n+2){position:sticky;left:0;z-index:2;background:#fff;}
+#bom_tbl.pts th:nth-child(-n+2){z-index:4;background:#F3F5F8;}#bom_tbl.pts th:nth-child(2),#bom_tbl.pts td:nth-child(2){left:var(--l2,48px);border-right:2px solid #B4C1D6;}
+#bom_tbl.pts tr.tot td{background:#DCE4F0;color:var(--point-dk);font-weight:700;border-bottom:1px solid #B4C1D6;}#bom_tbl.pts tbody tr:hover:not(.tot) td{background:#F1F5FB;}
+#bom_tbl.pts td.z{color:#A9B0BA;}
+.tw{display:inline-flex;}.tw .chip{margin-left:-1px;}
+.pt{max-height:250px;overflow:auto;border:1px solid var(--border);}.pt table{border-collapse:separate;border-spacing:0;table-layout:fixed;width:460px;}
+.pt th{position:sticky;top:0;background:#DCE4F0;color:var(--point-dk);font-size:12px;padding:6px;border-bottom:1px solid #B4C1D6;}
+.pt td{height:30px;padding:2px 8px;border-bottom:1px solid #EEF1F6;border-right:1px solid #E8EDF5;font-size:12.5px;}.pt .inp{width:74px;height:25px;text-align:right;}.pt .chg{border:2px solid var(--point);font-weight:700;}
 table.dt td.navy{color:var(--point);font-weight:700;}table.dt td.red{color:var(--red);font-weight:700;}table.dt td.amb{color:var(--warn);font-weight:700;}
 .empty{padding:36px;text-align:center;color:var(--muted);}
 .ac{position:relative;}.ac-list{position:absolute;left:0;top:32px;z-index:50;min-width:230px;max-height:260px;overflow:auto;background:#fff;border:1px solid var(--point);display:none;}
@@ -138,9 +146,11 @@ input[type=file]{display:none;}
     <span id="bom_sels" style="display:contents"></span>
     <input class="inp" id="bom_q" style="width:210px" oninput="S.bom.q=this.value;S.bom.page=1;render('bom')">
     <span id="bom_chips" style="display:contents"></span>
-    <span class="ac"><input class="inp" id="bom_model" style="width:190px" placeholder="소요량 볼 모델 (최대 5개)" oninput="bomAC()" onfocus="bomAC()"><span class="ac-list" id="bom_ac"></span></span>
+    <span class="tw"><button class="chip on" id="bom_v1" data-perm="v" onclick="bomView(1)">품목 목록</button><button class="chip" id="bom_v2" data-perm="v" onclick="bomView(2)">모델별 점수표</button></span>
+    <span id="bom_ptools" style="display:none"><span class="tw"><button class="chip" data-face="" data-perm="v" onclick="bomFace('')">합계</button><button class="chip" data-face="TOP" data-perm="v" onclick="bomFace('TOP')">TOP</button><button class="chip" data-face="BOT" data-perm="v" onclick="bomFace('BOT')">BOT</button></span> <input class="inp" id="bom_mq" style="width:170px" placeholder="모델 검색 (예: 0649_85)" oninput="render('bom')"></span>
+    <span class="ac" id="bom_mac"><input class="inp" id="bom_model" style="width:190px" placeholder="소요량 볼 모델 (최대 5개)" oninput="bomAC()" onfocus="bomAC()"><span class="ac-list" id="bom_ac"></span></span>
     <span id="bom_tags" style="display:contents"></span><span class="grow"></span>
-    <button class="btn" data-perm="v" onclick="document.getElementById('bom_colsel').classList.toggle('on');render('bom')">표시 칸 선택</button>
+    <button class="btn" id="bom_colbtn" data-perm="v" onclick="document.getElementById('bom_colsel').classList.toggle('on');render('bom')">표시 칸 선택</button>
     <button class="btn" data-perm="v" onclick="exportBOM()">조회 결과 엑셀</button>
     <button class="btn" data-perm="v" onclick="download('bom')">엑셀 내려받기</button>
     <button class="btn" data-perm="d" onclick="document.getElementById('bom_file').click()">엑셀 업로드</button>
@@ -294,7 +304,7 @@ const CFG={
     sels:[['process','전체 공정',()=>[...new Set(D.bom.map(r=>r.process).filter(Boolean))].sort((a,b)=>(b==='SMT')-(a==='SMT')||a.localeCompare(b))],['trade_type','전체 거래유형',()=>[...new Set(D.bom.map(r=>r.trade_type).filter(Boolean))].sort()]],
     chips:[['전체',()=>true],['SMT 메이커품번 미등록',noMaker,1],['적용모델 없음',r=>!modelCnt[r.lg_pn]],['선택 모델이 쓰는 부품',r=>bomSel.some(m=>(qtyMap[r.lg_pn]||{})[m]),0,()=>bomSel.length>0]],
     hay:r=>[r.lg_pn,r.description,r.maker,r.maker_pn1,r.maker_pn2,r.maker_pn3,r.spec],
-    cols:()=>BOMCOLS.filter(c=>bomShow[c.k]).concat(bomSel.map(m=>C('m_'+m,m,125,r=>(qtyMap[r.lg_pn]||{})[m]||'',{cls:'c navy',num:r=>(qtyMap[r.lg_pn]||{})[m]||0})),
+    cols:()=>bomV===2?ptCols():BOMCOLS.filter(c=>bomShow[c.k]).concat(bomSel.map(m=>C('m_'+m,m,125,r=>(qtyMap[r.lg_pn]||{})[m]||'',{cls:'c navy',num:r=>(qtyMap[r.lg_pn]||{})[m]||0})),
       [C('act','관리',70,null,{sort:false,cls:'c',html:r=>`<button class="btn sm" data-perm="u" onclick="openBOM(${r.id})">수정</button>`})])},
   pl:{ph:'ST No · LG품번 검색',empty:'배치도가 없습니다',
     sels:[['line','전체 라인',['1라인','2라인','3라인']],['machine','전체 설비',['M1','M2']],['side','전면/후면 전체',[['F','F (전면)'],['R','R (후면)']]]],
@@ -368,9 +378,9 @@ function render(k){
     const v=c.val(r),tx=v==null||v===''?'-':v;
     return `<td class="${cls}" title="${esc(c.tip?c.tip(r):(v||''))}">${esc(tx)}</td>`;
   }).join('')+'</tr>').join('');
-  tbl.querySelector('tbody').innerHTML=body;
-  $(k+'_cntText').innerHTML=`조회 <b>${L.length.toLocaleString()}</b>건 / 전체 ${D[k].length.toLocaleString()}건`;
-  setWidths(k,cols);
+  tbl.querySelector('tbody').innerHTML=(k==='bom'&&bomV===2&&s.ready&&L.length?ptRow(cols):'')+body;
+  $(k+'_cntText').innerHTML=`조회 <b>${L.length.toLocaleString()}</b>건 / 전체 ${D[k].length.toLocaleString()}건`+(k==='bom'&&bomV===2?` · 모델 <b>${ptModels().length}</b>개 · ${bomF||'TOP+BOT 합계'} · 숫자 = 기판 1대에 붙는 개수`:'');
+  setWidths(k,cols);if(k==='bom')tbl.style.setProperty('--l2',tbl.querySelector('col').style.width);
   SmerpPager.render({key:'mfg_admin_'+k,total:L.length,page:s.page,go:p=>{s.page=p;render(k);},box:k+'_pg',slot:k+'_cnt',wrap:'#'+k+'_wrap',fit:true});
 }
 function sortBy(k,c){const s=S[k];if(s.sort!==c){s.sort=c;s.asc=false;}else if(!s.asc)s.asc=true;else s.sort=null;s.page=1;render(k);}
@@ -388,7 +398,7 @@ function setWidths(k,cols){
   tbl.querySelectorAll('.col-resizer').forEach((h,i)=>{h.onmousedown=e=>{
     e.preventDefault();e.stopPropagation();
     const colEls=tbl.querySelectorAll('col'),x0=e.clientX,w0=w[i];
-    const mv=ev=>{w[i]=Math.max(36,w0+ev.clientX-x0);colEls[i].style.width=w[i]+'px';tbl.style.width=w.reduce((a,b)=>a+b,0)+'px';};
+    const mv=ev=>{w[i]=Math.max(36,w0+ev.clientX-x0);colEls[i].style.width=w[i]+'px';if(!i)tbl.style.setProperty('--l2',w[0]+'px');tbl.style.width=w.reduce((a,b)=>a+b,0)+'px';};
     const up=()=>{document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);
       const o=savedW(k);cols.forEach((c,j)=>o[c.k]=w[j]);try{localStorage.setItem(WKEY(k),JSON.stringify(o));}catch(err){}};
     document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
@@ -397,11 +407,25 @@ function setWidths(k,cols){
 
 // ══ BOM: 모델별 소요량(최대 5개) · 표시 칸 ══
 let bomSel=[];
+// 모델별 점수표: 한 모델 = TOP + BOT (같은 기준: 출하 때 부품 차감)
+let bomV=1,bomF='';
+const mBase=m=>String(m).replace(/[-_](TOP|BOT|단면)$/i,''),mFace=m=>(String(m).match(/(TOP|BOT|단면)$/i)||[''])[0].toUpperCase();
+function ptModels(){const q=key($('bom_mq').value);return [...new Set(D.bm.map(r=>mBase(r.model_code)))].sort().filter(m=>!q||key(m).includes(q));}
+function ptOf(pn,m,f){const o=qtyMap[pn]||{};return Object.keys(o).reduce((a,k)=>a+(mBase(k)===m&&(!f||mFace(k)===f)?+o[k]||0:0),0);}
+let ptTot={};
+function ptCols(){return [C('lg_pn','LG품번',125,r=>r.lg_pn,{cls:'b',tip:r=>[r.lg_pn,r.description,r.spec].filter(Boolean).join(' / ')}),C('description','품명',130,r=>r.description),C('process','공정',85,r=>r.process,{cls:'c'})]
+  .concat(ptModels().map(m=>C('p_'+m,m.replace(/^EBR/,''),82,r=>ptOf(r.lg_pn,m,bomF)||'',{cls:r=>ptOf(r.lg_pn,m,bomF)?'r b':'r z',num:r=>ptOf(r.lg_pn,m,bomF),model:m})),
+    [C('act','관리',70,null,{sort:false,cls:'c',html:r=>`<button class="btn sm" data-perm="u" onclick="openBOM(${r.id})">수정</button>`})]);}
+function bomView(v){bomV=v;S.bom.page=1;S.bom.sort=null;render('bom');}
+function bomFace(f){bomF=f;render('bom');}
+function ptRow(cols){const smt=D.bom.filter(r=>r.process==='SMT');return '<tr class="tot">'+cols.map((c,i)=>i===0?'<td></td>':c.k==='lg_pn'?'<td title="공정이 SMT인 부품의 점수를 모두 더한 값">SMT 총 점수</td>':c.model?`<td class="r">${smt.reduce((a,r)=>a+c.num(r),0).toLocaleString()}</td>`:'<td></td>').join('')+'</tr>';}
 const BOMCOLS=[C('process','공정',95,r=>r.process,{cls:'c'}),C('lg_pn','LG품번',140,r=>r.lg_pn,{cls:'b'}),C('description','품명',190,r=>r.description),C('spec','Spec',220,r=>r.spec),C('maker','메이커',150,r=>r.maker),
   C('maker_pn1','메이커품번①',180,r=>r.maker_pn1||(noMaker(r)?'미등록':''),{cls:r=>noMaker(r)?'red':''}),C('maker_pn2','메이커품번②',160,r=>r.maker_pn2),C('maker_pn3','메이커품번③',150,r=>r.maker_pn3),
   C('moq','MOQ',80,r=>r.moq?r.moq.toLocaleString():'',{cls:'r',num:r=>r.moq||0}),C('trade_type','거래유형',80,r=>r.trade_type,{cls:'c'}),C('models','적용모델',80,r=>modelCnt[r.lg_pn]||'',{cls:'c',num:r=>modelCnt[r.lg_pn]||0})];
 let bomShow=(()=>{const d={};BOMCOLS.forEach(c=>d[c.k]=!['spec','maker_pn3'].includes(c.k));try{Object.assign(d,JSON.parse(localStorage.getItem('mfg_admin_bom_show')||'{}'));}catch(e){}d.lg_pn=true;return d;})();
 function renderBomTools(){
+  const p=bomV===2;$('bom_v1').classList.toggle('on',!p);$('bom_v2').classList.toggle('on',p);$('bom_ptools').style.display=p?'':'none';$('bom_mac').style.display=p?'none':'';$('bom_tags').style.display=p?'none':'contents';$('bom_colbtn').style.display=p?'none':'';if(p)$('bom_colsel').classList.remove('on');
+  document.querySelectorAll('#bom_ptools [data-face]').forEach(b=>b.classList.toggle('on',b.dataset.face===bomF));$('bom_tbl').classList.toggle('pts',p);
   $('bom_tags').innerHTML=bomSel.map((m,i)=>`<span class="tag">${esc(m)}<button data-perm="v" aria-label="${esc(m)} 빼기" onclick="bomSel.splice(${i},1);render('bom')">×</button></span>`).join('');
   $('bom_colsel').innerHTML=BOMCOLS.map(c=>`<label><input type="checkbox"${bomShow[c.k]?' checked':''}${c.k==='lg_pn'?' disabled':''} onchange="toggleCol('${c.k}',this.checked)">${esc(c.label)}</label>`).join('');
 }
@@ -472,6 +496,17 @@ function lmHint(){
   h.innerHTML=!p?'<span class="hint no">TOP, BOT 또는 단면으로 끝나야 합니다.</span>':`<span class="hint ok">저장값: <b>${esc(bc)}</b> (모델 ${esc(p.model)}, 면 ${esc(p.face)})</span>`+(modelParts[key(bc)]?'':'<br><span class="hint no">이 모델은 BOM이 없습니다. 생산 전에 BOM을 등록하세요.</span>');
 }
 // BOM
+function ptEdit(pn){
+  const o=qtyMap[pn]||{},all=[...new Set(D.bm.map(r=>r.model_code))],B=[...new Set(all.map(mBase))].sort((a,b)=>(ptOf(pn,b)>0)-(ptOf(pn,a)>0)||a.localeCompare(b));
+  const cell=(b,f)=>{const m=all.find(x=>mBase(x)===b&&mFace(x)===f);return m?`<input class="inp" data-pm="${esc(m)}" data-o="${o[m]||0}" value="${o[m]||''}" inputmode="numeric" aria-label="${esc(m)}" placeholder="0" oninput="ptSum(this)">`:'';};
+  return B.map(b=>`<tr><td class="b">${esc(b)}</td><td class="r">${cell(b,'TOP')}</td><td class="r">${cell(b,'BOT')}</td><td class="r b">${ptOf(pn,b)||''}</td></tr>`).join('');
+}
+function ptSum(i){i.classList.toggle('chg',(Number(i.value.replace(/,/g,''))||0)!==+i.dataset.o);const tr=i.closest('tr');tr.cells[3].textContent=[...tr.querySelectorAll('input')].reduce((a,x)=>a+(Number(x.value.replace(/,/g,''))||0),0)||'';}
+async function ptLog(pn){
+  try{const {data,error}=await sb.from('mfg_bom_point_log').select('*').eq('lg_pn',pn).order('id',{ascending:false}).limit(20);if(error)throw error;const el=$('e_ptl');if(!el||$('e_pn').value!==pn)return;
+    el.innerHTML=data.length?data.map(x=>`${esc(new Date(new Date(x.at).getTime()+324e5).toISOString().slice(5,16).replace('T',' '))} ${esc(x.by_name||'')} · ${esc(x.model_code)} ${x.old_qty} → <b>${x.new_qty}</b>${x.note?' · '+esc(x.note):''}`).join('<br>'):'없음 (엑셀 업로드로 바뀐 것은 「업로드 이력」에 있습니다)';}
+  catch(e){const el=$('e_ptl');if(el)el.textContent='기록을 읽지 못했습니다: '+errMsg(e);}
+}
 function openBOM(id){
   const r=D.bom.find(x=>x.id===id);if(!r)return;
   const uniq=f=>[...new Set(D.bom.map(x=>x[f]).filter(Boolean))].sort();
@@ -479,12 +514,17 @@ function openBOM(id){
     field('e_pn','LG품번',r.lg_pn,{dis:1})+field('e_proc','공정',r.process,{opts:withCur(uniq('process'),r.process)})+field('e_desc','품명',r.description,{wide:1})+field('e_spec','Spec',r.spec,{wide:1})+
     field('e_mk','메이커',r.maker)+field('e_tt','거래유형',r.trade_type,{opts:withCur([['','선택 안 함']].concat(uniq('trade_type')),r.trade_type)})+
     field('e_m1','메이커품번① (피더체크 판정 기준)',r.maker_pn1,{wide:1})+field('e_m2','메이커품번②',r.maker_pn2)+field('e_m3','메이커품번③',r.maker_pn3)+field('e_moq','MOQ',r.moq,{type:'number'})+
-    `<div class="fg"><label>적용모델</label><div class="hint">${modelCnt[r.lg_pn]?modelCnt[r.lg_pn]+'개 모델 (소요량은 엑셀 업로드로 변경)':'없음'}</div></div>`,
+    `<div class="fg w"><label>모델별 점수 (기판 1대에 붙는 개수, 0이면 쓰지 않음)</label><div class="pt"><table><colgroup><col style="width:170px"><col style="width:95px"><col style="width:95px"><col style="width:100px"></colgroup><thead><tr><th>모델</th><th>TOP</th><th>BOT</th><th>합계</th></tr></thead><tbody>${ptEdit(r.lg_pn)}</tbody></table></div></div>`+
+    field('e_ptn','점수 변경 이유','',{wide:1,ph:'예: 날짜 표기용 0Ω 미실장 (라벨 부착)'})+`<div class="fg w"><label>점수 변경 기록</label><div class="hint" id="e_ptl">읽는 중입니다</div></div>`,
     async()=>{
       const moq=$('e_moq').value.trim();if(moq&&!(Number.isInteger(+moq)&&+moq>=0)){alert('MOQ는 0 이상의 정수로 입력하세요.');return false;}
+      const pt=[];for(const i of document.querySelectorAll('#ed_b [data-pm]')){const v=i.value.trim()===''?0:Number(i.value.replace(/,/g,''));if(!Number.isInteger(v)||v<0||v>9999){alert('점수는 0~9999 사이 정수로 입력하세요: '+i.dataset.pm);i.focus();return false;}if(v!==+i.dataset.o)pt.push({m:i.dataset.pm,o:+i.dataset.o,n:v});}
+      if(pt.length&&!$('e_ptn').value.trim()){alert('점수 변경 이유를 적어 주세요.');$('e_ptn').focus();return false;}
+      if(pt.length){const {error}=await sb.rpc('mfg_bom_point_save',{p_pn:r.lg_pn,p_rows:pt,p_note:$('e_ptn').value});if(error)throw error;pt.forEach(x=>{const i=document.querySelector(`#ed_b [data-pm="${x.m}"]`);if(i)i.dataset.o=x.n;});}
       await writeRow('mfg_bom',id,{process:nul($('e_proc').value),description:nul($('e_desc').value),spec:nul($('e_spec').value),maker:nul($('e_mk').value),trade_type:nul($('e_tt').value),maker_pn1:nul($('e_m1').value),maker_pn2:nul($('e_m2').value),maker_pn3:nul($('e_m3').value),moq:+moq||null});
-      showToast('수정했습니다');await reload(['bom']);return true;
+      showToast(pt.length?'수정했습니다 (점수 '+pt.length+'곳)':'수정했습니다');await reload(['bom','bm']);return true;
     });
+  ptLog(r.lg_pn);
 }
 // 배치도
 function openPL(id){
@@ -542,7 +582,7 @@ async function exportBOM(){
   L.forEach((r,i)=>{const row=ws.addRow([i+1].concat(cols.map(c=>c.num?(c.num(r)||''):(c.val(r)||''))));row.height=16;row.eachCell({includeEmpty:true},(c,ci)=>{const co=cols[ci-2];c.font={name:'맑은 고딕',size:9};c.border=bd;c.alignment={vertical:'middle',horizontal:!co?'center':co.num?'right':'left'};if(co&&co.num)c.numFmt='#,##0';});});
   ws.views=[{state:'frozen',ySplit:1}];
   const buf=await wb.xlsx.writeBuffer(),u=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');
-  a.href=u;a.download=`SME_BOM_조회_${today().replace(/-/g,'')}.xlsx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);showToast('엑셀을 내려받았습니다');
+  a.href=u;a.download=`SME_BOM_${bomV===2?'점수표'+(bomF?'_'+bomF:''):'조회'}_${today().replace(/-/g,'')}.xlsx`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);showToast('엑셀을 내려받았습니다');
 }
 
 // ══ 엑셀 업로드: 읽기 → 비교 → 확인 → 백업 후 교체 ══
