@@ -42,7 +42,7 @@ const O=(line_id,slip_id,d,p,pn,c,q,lg,ret)=>({line_id,slip_id,slip_no:'SK-'+sli
 (async()=>{await sleep(1500);const E=x=>w.eval(x),$=i=>w.document.getElementById(i);
  DB['rpc/sagup_open']=[O(1,1,'2026-12-24',10,'파라콤','3000-2046',600,100,0),O(2,2,'2026-12-26',10,'파라콤','3000-2046',400,0,50),O(3,2,'2026-12-26',10,'파라콤','5000-1',100,0,0),O(4,3,'2026-12-25',20,'세영','8000-1',70,0,0),O(5,3,'2026-12-25',20,'세영','5000-1',50,50,0)];
  DB.fx_day=[{apply_date:'2026-12-28',currency:'USD',rate:1450.5,notice_date:'2026-12-27'}];
- DB.sagup_settle=[{id:1,slip_id:501,item_code:'3000-2046',qty:100,order_no:'PO-9',created_by:'김종길',s:{slip_no:'SK-501',slip_date:'2026-12-28',status:'확정',deliver_partner_name:'파라콤'},o:{slip_no:'SK-1',slip_date:'2026-12-24'}},{id:2,slip_id:502,item_code:'5000-1',qty:5,order_no:'PO-8',canceled_at:'2026-12-28T01:00:00Z',canceled_by:'김종길',cancel_reason:'오입력',s:{slip_no:null,slip_date:'2026-12-28',status:'취소',deliver_partner_name:'세영'},o:{slip_no:'SK-3',slip_date:'2026-12-25'}}];
+ DB.sagup_settle=[{id:1,kind:'LG주문',slip_id:501,item_code:'3000-2046',qty:100,order_no:'PO-9',created_by:'김종길',s:{slip_no:'SK-501',slip_date:'2026-12-28',status:'확정',deliver_partner_name:'파라콤'},o:{slip_no:'SK-1',slip_date:'2026-12-24'}},{id:2,kind:'LG주문',slip_id:502,item_code:'5000-1',qty:5,order_no:'PO-8',canceled_at:'2026-12-28T01:00:00Z',canceled_by:'김종길',cancel_reason:'오입력',s:{slip_no:null,slip_date:'2026-12-28',status:'취소',deliver_partner_name:'세영'},o:{slip_no:'SK-3',slip_date:'2026-12-25'}}];
  DB.trade_slip=[];DB.trade_slip_line=[];
  E("switchTab('lg')");await sleep(300);
  const x=E("SGB.find(r=>r.k==='10|3000-2046')");ok(x.sup===1000&&x.lg===100&&x.ret===50&&x.bal===850&&x.first==='2026-12-24','잔량 = 공급 1,000 − 처리 100 − 반납 50',x);

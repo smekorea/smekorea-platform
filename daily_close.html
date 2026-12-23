@@ -261,7 +261,7 @@ function setToday(){const t=today();document.getElementById('ymSel').value=t.sli
 
 /* ── 분류 ── */
 const krw=(s,v)=>num(v)*((s.currency&&s.currency!=='KRW')?(num(s.fx_rate)||1):1);
-function isDelivery(s){return s.supply_kind==='LG사급'&&s.source_type!=='LG마감'&&!(s.slip_type!=='매입'&&s.partner_name===LG_NAME);} // LG전자 직납은 금액 있음 (V20261223-19)
+function isDelivery(s){return s.supply_kind==='LG사급'&&!['LG마감','직거래마감'].includes(s.source_type)&&!(s.slip_type!=='매입'&&s.partner_name===LG_NAME);} // LG전자 직납은 금액 있음 (V20261223-19)
 function isMfg(s){return /제조/.test(s.dept||'');}
 function isOversea(s){const p=PART[s.partner_id]||{};return s.vat_type==='영세'||(s.currency&&s.currency!=='KRW')||!!p.is_export||SUBSIDIARY.has(s.partner_name);}
 function grpName(s){return (s.partner_name===LG_NAME)?'LG전자(영세율)':(s.partner_name||'(거래처 없음)');}
@@ -434,7 +434,7 @@ const SALE_COLS=[
   {t:'기타 항목',k:'etc_kind',w:110,sv:ETCN,f:s=>esc(ETCN(s))},
   {t:'샘플원가',k:'sample_cost',w:90,c:'r',sv:SMP,f:s=>SMP(s)?fmt(SMP(s)):''},
   {t:'차이',k:'diff',w:90,c:'r',sv:s=>s.mgr_margin==null?0:MM(s)-MG(s),f:s=>s.mgr_margin==null?'':`<span class="${negc(MM(s)-MG(s))}">${fmt(MM(s)-MG(s))}</span>`},
-  {t:'구분',k:'supply_kind',w:70,c:'c',f:s=>s.supply_kind==='LG사급'?'<span class="tag lg">LG사급</span>':''},
+  {t:'구분',k:'supply_kind',w:70,c:'c',f:s=>s.supply_kind==='LG사급'?`<span class="tag lg">${s.source_type==='직거래마감'?'사급 직거래':'LG사급'}</span>`:''},
   {t:'담당',k:'manager',w:70,c:'c'},
   {t:'비고',k:'note',w:150}
 ];
@@ -542,12 +542,12 @@ function renderSum(){
   // LG 마감 내역: 사급 납품(수량만) 납품처별 + LG 마감 전표
   const by={};DELIV.forEach(s=>{const k=s.partner_name||'-';const x=by[k]||(by[k]={n:0,qty:0,done:0,wait:0});x.n++;x.qty+=(FIRST[s.id]||{}).qty||0;
     if(s.close_status==='마감완료')x.done++;else x.wait++;});
-  const lgc=SALE.filter(s=>s.source_type==='LG마감'||s.source_type==='LG주문');
+  const lgc=SALE.filter(s=>s.source_type==='LG마감'||s.source_type==='LG주문'||s.source_type==='직거래마감');
   let h='<table class="kv"><tr><th>납품처</th><th>사급 납품 전표</th><th>수량</th><th>마감완료</th><th>마감대기</th></tr>';
   const ks=Object.keys(by);
   h+=ks.length?ks.map(k=>`<tr><td class="l">${esc(k)}</td><td>${fmt(by[k].n)}</td><td>${fmt(by[k].qty)}</td><td>${fmt(by[k].done)}</td><td class="${by[k].wait?'neg':''}">${fmt(by[k].wait)}</td></tr>`).join(''):'<tr><td class="l" colspan="5">이 기간 사급 납품 없음</td></tr>';
-  h+='</table><div style="height:10px"></div><table class="kv"><tr><th>LG전자 주문처리 전표</th><th>일자</th><th>수량</th><th>마감금액</th><th>ERP 마진</th></tr>';
-  h+=lgc.length?lgc.map(s=>`<tr><td class="l">${esc(s.slip_no||'')}</td><td class="l">${esc(s.slip_date)}</td><td>${fmt((FIRST[s.id]||{}).qty||0)}</td><td>${fmt(SV(s))}</td><td>${s.margin_amt==null?'-':fmt(s.margin_amt)}</td></tr>`).join(''):'<tr><td class="l" colspan="5">이 기간 LG전자 주문처리 전표 없음</td></tr>';
+  h+='</table><div style="height:10px"></div><table class="kv"><tr><th>LG사급 마감 전표</th><th>구분</th><th>일자</th><th>수량</th><th>마감금액</th><th>ERP 마진</th></tr>';
+  h+=lgc.length?lgc.map(s=>`<tr><td class="l">${esc(s.slip_no||'')}</td><td class="l">${s.source_type==='직거래마감'?'직거래':'LG전자'}</td><td class="l">${esc(s.slip_date)}</td><td>${fmt((FIRST[s.id]||{}).qty||0)}</td><td>${fmt(SV(s))}</td><td>${s.margin_amt==null?'-':fmt(s.margin_amt)}</td></tr>`).join(''):'<tr><td class="l" colspan="6">이 기간 LG사급 마감 전표 없음</td></tr>';
   h+='</table>';
   document.getElementById('sumLg').innerHTML=h;
 }
