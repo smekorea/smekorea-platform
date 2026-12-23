@@ -105,6 +105,18 @@ table { border-collapse: separate; border-spacing: 0; }   /* collapse면 sticky 
 - 대상 = `type="number"` 또는 **오른쪽 정렬**된 글자 칸(숫자만 있을 때). 새 수량·단가·금액 칸은 오른쪽 정렬로 만들 것. 빼려면 `data-no000`
 - 끌어서 옮기는 창은 **제목줄이 화면 위로 나가지 않게** 제한하고, 닫으면 원래 자리로 (trade.html 「창 이동」 코드 참고)
 
+### 사용 가이드 `smerp-guide.js` (2026-12-23 상무님 확정)
+
+- **내용이 복잡한 앱에는 가이드를 둔다.** 회색 `GUIDE` 배지 = 상단바 마지막 선택칸(법인·부서) 바로 오른쪽 + 메인 메뉴 이름 옆(자동)
+  ```html
+  <script src="smerp-guide.js?v=1" data-screen="화면키" defer></script>   <!-- smerp-keys.js 다음 줄 -->
+  <span data-guide-slot></span>                                          <!-- 배지 자리. 가이드가 없으면 안 보임 -->
+  ```
+- 형식: 기본 흐름 | 이럴 때는(예외 갈림길) | 설명 한 줄 + 화면 위치. **짧게** — 단계 6개 안팎, 설명은 한 줄
+- 내용은 DB `smerp_guide`(이력 `smerp_guide_log`)에 있고 파일에 넣지 않음. 저장은 함수 `guide_save` 로만, 수정 권한 = 화면키 `guide`의 수정(u)
+- **화면 규칙·버튼 이름을 바꾸면 그 화면 가이드도 같은 작업에서 고친다**
+- 화면 스타일과 겹치지 않게 클래스는 모두 `sg-` 로 시작
+
 ### 독립 컬럼 리사이즈 4원칙 (모든 테이블 필수 — 상세 목록뿐 아니라 집계·패널 표도)
 
 ① `initColResize` 진입 시 모든 컬럼 `offsetWidth`를 px로 고정
@@ -260,6 +272,7 @@ grep -n "Courier\|monospace" file.html
 | `kpi_shipping.html` | KPI 출하관리 |
 | `import.html` | 수입통관 (개발 예정) |
 | `psi.html` | PSI 관리 (1단계: 구매영업2팀 스마트전자 발주 대비, 조회) |
+| `smerp-guide.js` | 사용 가이드 창·GUIDE 배지 (전 화면 공통) |
 | `smerp_dict.html` | SMERP 사전 (한·영·중, 화면 번역 사전·업무 용어) |
 
 ---
@@ -282,7 +295,7 @@ grep -n "Courier\|monospace" file.html
 `work_diary` / `work_diary_confirm` / `cal_todos` / `mfg_*` / `kpi_time_setting` /
 `extra_time_reason_master` / `customer_extra_time_rule` / `po_history` /
 `lot_force_reason_master` / `extra_category` / `smerp_request` / `i18n_missing` /
-`smerp_dict` / `smerp_dict_log` / `smerp_dict_meta`
+`smerp_dict` / `smerp_dict_log` / `smerp_dict_meta` / `smerp_guide` / `smerp_guide_log`
 
 ---
 
