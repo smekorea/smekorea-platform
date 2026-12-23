@@ -39,6 +39,13 @@ with sync_playwright() as p:
     errs=[];pg.on('pageerror',lambda e:errs.append(str(e)));pg.on('dialog',lambda d:(errs.append('dlg '+d.message),d.accept()))
     pg.add_init_script("localStorage.setItem('sme_user','홍길동');localStorage.setItem('sme_auth','1');localStorage.setItem('sme_entity','KOREA');localStorage.setItem('sme_emp_no','10');window.SmerpPager={render(){},size(){return 50}}")
     pg.route('**/*',h);pg.goto('file://'+R+'trade.html');pg.wait_for_timeout(1200)
+    W=lambda:pg.locator('#tLines thead th').evaluate_all("a=>a.map(h=>Math.round(h.getBoundingClientRect().width))")
+    for ty in('매입','매출'):
+        pg.evaluate(f"openNewSlip('{ty}')");pg.wait_for_timeout(150);w=W();ok(min(w)>=30 and w[3]>=160 and w[7]>=85,ty+' 창을 처음 열 때 칸 너비 정상',w)
+        if ty=='매입':
+            pg.screenshot(path='/tmp/g2.png');q=pg.locator('#tLines th').nth(3).locator('.col-resizer').bounding_box();pg.mouse.move(q['x']+2,q['y']+8);pg.mouse.down();pg.mouse.move(q['x']+52,q['y']+8);pg.mouse.up()
+            pg.evaluate("closeSlip()");pg.wait_for_timeout(100);pg.evaluate("openNewSlip('매입')");pg.wait_for_timeout(150);w2=W();ok(abs(w2[3]-w[3]-50)<=2 and w2[1]==w[1],'조절한 너비가 닫았다 열어도 유지',(w,w2))
+        pg.evaluate("closeSlip()")
     pg.evaluate("openNewSlip('매출')");pg.evaluate("pickPartner(PBYID[10])");pg.wait_for_timeout(200)
     def setv(i,f,v):
         e=pg.locator(f'#tLines input[data-i="{i}"][data-f="{f}"]');e.fill(v);e.press('Tab');pg.wait_for_timeout(350)
@@ -76,14 +83,14 @@ with sync_playwright() as p:
     setv(0,'unit_price','405');t=T('#pd0');ok(t=='단가표 450 (-10.0%)' and 'C8001E' in pg.locator('#pd0').inner_html(),'매출 단가표보다 낮음 → 빨강',t)
     setv(0,'unit_price','495');ok(T('#pd0')=='단가표 450 (+10.0%)' and 'C8001E' not in pg.locator('#pd0').inner_html(),'높으면 회색',T('#pd0'))
     setv(1,'item_code','EAC2');v=pg.evaluate("curLines[1].item_code");ok(v=='7000-2','LG품번 입력 → 품목코드',v)
-    setv(1,'memo','개별 비고');pg.locator('#fNote').fill('1월 5일 납품');pg.click('text=품목에 모두 적용');pg.wait_for_timeout(200)
+    setv(1,'memo','개별 비고');pg.locator('#fNote').fill('1월 5일 납품');pg.click('#slipMd button:has-text("품목에 모두 적용")');pg.wait_for_timeout(200)
     v=pg.evaluate("curLines.map(l=>l.memo||'')");ok(v[:2]==['1월 5일 납품','개별 비고'] and v[2]=='','비고 일괄: 빈 품목만',v)
-    pg.locator('#fNote').fill('1월 6일 납품');pg.click('text=품목에 모두 적용');pg.wait_for_timeout(200);v=pg.evaluate("curLines.map(l=>l.memo||'')");ok(v[:2]==['1월 6일 납품','개별 비고'],'고쳐서 다시 적용하면 앞서 넣은 것만 바뀜',v)
+    pg.locator('#fNote').fill('1월 6일 납품');pg.click('#slipMd button:has-text("품목에 모두 적용")');pg.wait_for_timeout(200);v=pg.evaluate("curLines.map(l=>l.memo||'')");ok(v[:2]==['1월 6일 납품','개별 비고'],'고쳐서 다시 적용하면 앞서 넣은 것만 바뀜',v)
     pg.screenshot(path='/tmp/s3.png')
     setv(2,'item_code','없는품번');errs.clear();n0=len(posts);pg.evaluate("saveSlip(true)");pg.wait_for_timeout(500)
     ok(any('연결되지 않은 줄' in x and '없는품번' in x and '수량이 0인 줄' in x and '7000-2' in x for x in errs),'저장 때 연결 안 된 줄·수량 0 알림',errs);errs.clear()
     # 붙여넣기
-    pg.evaluate("openNewSlip('매출')");pg.evaluate("pickPartner(PBYID[10])");pg.click('text=엑셀 붙여넣기');pg.wait_for_timeout(100);pg.click('text=예시 보기');pg.wait_for_timeout(300);pg.screenshot(path='/tmp/s4.png');ex=pg.locator('#pasteTxt').input_value();ok(ex.startswith('품번\t수량\t단가') and '0.5' in ex,'예시 보기: 제목줄·단가',ex)
+    pg.evaluate("openNewSlip('매출')");pg.evaluate("pickPartner(PBYID[10])");pg.click('#slipMd button:has-text("엑셀 붙여넣기")');pg.wait_for_timeout(100);pg.click('text=예시 보기');pg.wait_for_timeout(300);pg.screenshot(path='/tmp/s4.png');ex=pg.locator('#pasteTxt').input_value();ok(ex.startswith('품번\t수량\t단가') and '0.5' in ex,'예시 보기: 제목줄·단가',ex)
     pg.locator('#pasteTxt').fill('품번\t수량\t단가\nRC-80TRF4K70\t1000\t0.45\nEAB2\t20\t\n없음1\t5\t1\n5000-1\t3\t450');pg.click('#pasteGo');pg.wait_for_timeout(500)
     t=pg.locator('#pastePrev tbody tr').evaluate_all("r=>r.map(x=>[...x.children].map(c=>c.innerText.trim()))");ok(t[0][6:9]==['0.45','0.5','-10.0%'] and t[1][6:9]==['자동','450',''] and t[3][8]=='같음' and '찾을 수 없음' in t[2][9],'붙여넣기 미리보기 단가 비교',t)
     pg.screenshot(path='/tmp/s5.png');pg.click('#pasteAdd');pg.wait_for_timeout(600);ok(T('#pd0')=='단가표 0.5 (-10.0%)' and pg.evaluate("curLines[1].unit_price")==450,'추가 뒤 차이 표시·빈 단가 자동',T('#pd0'))
