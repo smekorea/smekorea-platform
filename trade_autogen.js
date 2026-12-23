@@ -10,6 +10,9 @@
   const SB_KEY='sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb';
   const H={apikey:SB_KEY,Authorization:'Bearer '+SB_KEY,'Content-Type':'application/json'};
   const ENTITY='KOREA';
+  // (V20261223-19) LG전자 직납: LG사급품이어도 납품처 = LG전자면 금액을 계산하고 마감대기로 보내지 않는다. 단가 = LG전자 최근 매출단가(추정)
+  const LG_NAME='LG전자 주식회사',LG_EST='추정단가(LG전자 최근 매출단가)';
+  const isLG=pid=>{const p=pid&&M.partners.find(x=>x.id===pid);return !!p&&p.name===LG_NAME;};
   const P_SEL='partners?select=id,name,alias1,alias2,currency,fx_rule,fx_fixed&entity=eq.';
 
   async function api(path,opt){
@@ -91,7 +94,7 @@
 
   async function createKind(s,its,kind,info,by){
     const p=findPartner(s.customer);
-    const vp=num(M.setting.default_vat_pct);const dl=kind==='LG사급';
+    const vp=num(M.setting.default_vat_pct);const lgD=!!p&&isLG(p.id),dl=kind==='LG사급'&&!lgD;
     const lines=its.map((x,i)=>{
       const lq=lineQty(x);const q=lq.q;const pr=num(x.unit_price);const sup=dl?0:Math.round(q*pr);
       const it=info[x.item_code]||{};
@@ -103,7 +106,7 @@
     const head={entity:ENTITY,slip_type:'매출',slip_date:s.ship_date,partner_id:p?p.id:null,partner_name:p?p.name:s.customer,
       dept:e.dept||s.recv_dept||null,manager:s.manager||null,emp_no:e.emp_no||null,ship_manager:s.lot_completed_by||s.recv_manager||null,
       location_id:p?partnerLocation(p.id):(M.locs[0]&&M.locs[0].id)||null,currency:fx.currency,fx_rate:fx.fx_rate,vat_type:'과세',
-      status:'작성중',source_type:'출하',source_id:s.id,supply_kind:kind,supply_total:sup,vat_total:vat,total:sup+vat,created_by:by};
+      status:'작성중',source_type:'출하',source_id:s.id,supply_kind:kind,supply_total:sup,vat_total:vat,total:sup+vat,note:lgD?LG_EST:null,created_by:by};
     try{
       const r=await post('trade_slip',head);
       await post('trade_slip_line',lines.map(l=>Object.assign({slip_id:r[0].id},l)));
@@ -153,7 +156,7 @@
     const items=await getAll(ITEM_SEL+'&ship_schedule_id=eq.'+ship.id);const IB={};items.forEach(x=>IB[x.id]=x);
     const vp=num(M.setting.default_vat_pct);
     for(const sl of slips){
-      const dl=sl.supply_kind==='LG사급';
+      const lgD=isLG(sl.partner_id),dl=sl.supply_kind==='LG사급'&&!lgD;
       const lines=await getAll('trade_slip_line?select=id,item_code,qty,unit_price,supply_amt,vat_amt,note,source_line_id&slip_id=eq.'+sl.id+'&order=line_no');
       const diffs=[];
       for(const l of lines){
@@ -171,6 +174,8 @@
       await patch('trade_slip','id=eq.'+sl.id,hp);
       if(diffs.length){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'qty',diffs});continue;}
       if(!sl.partner_id){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'partner',diffs:[]});continue;}
+      if(lgD){const np=lines.filter(l=>num(l.qty)&&!num(l.unit_price)).map(l=>l.item_code);
+        if(np.length){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'price',items:np,diffs:[]});continue;}}
       if(sl.currency&&sl.currency!=='KRW'&&!(num(sl.fx_rate)>0)){out.pending.push({slip_id:sl.id,supply_kind:sl.supply_kind,reason:'fx',diffs:[]});continue;}
       try{const r=await api('rpc/confirm_trade_slip',{method:'POST',body:JSON.stringify({p_slip_id:sl.id,p_user:(user||'출하팀')+' (출고검수)',p_warnings:[]})});
         out.confirmed.push((r&&r.slip_no)||'');}

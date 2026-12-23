@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="smerp-mobile.css?v=1">
 <script src="smerp-mobile.js?v=1" defer></script>
-<script src="trade_autogen.js?v=3"></script>
+<script src="trade_autogen.js?v=4"></script>
 <script src="smerp-pager.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="smerp-ui.css?v=20261213">
@@ -358,7 +358,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
 
 <!-- ⑦ LG 마감 -->
 <div class="wrap" id="tab-lg" style="display:none">
-  <div class="info">LG사급 품목은 납품처(세영 등)에는 <b>수량만</b> 전표로 나가고, 15일·말일 단위로 <b>LG전자</b>에 마감 청구합니다. 기간을 고르면 「마감대기」 사급 납품을 품목별로 합산하고, LG전자 매출 전표(작성중)를 만듭니다. 납품 전표는 삭제되지 않고 「마감완료」로 남습니다.</div>
+  <div class="info">LG사급 품목은 납품처(세영 등)에는 <b>수량만</b> 전표로 나가고, 15일·말일 단위로 <b>LG전자</b>에 마감 청구합니다. 기간을 고르면 「마감대기」 사급 납품을 품목별로 합산하고, LG전자 매출 전표(작성중)를 만듭니다. 납품 전표는 삭제되지 않고 「마감완료」로 남습니다. LG전자로 바로 나간 건은 납품할 때 금액이 잡혀 여기에 나오지 않습니다.</div>
   <div class="toolbar">
     <input class="inp" type="date" id="lgFrom"> ~ <input class="inp" type="date" id="lgTo">
     <button class="btn" onclick="lgQuick(0,1)">이번 달 1~15일</button>
@@ -547,7 +547,9 @@ let SUPPLY={};   // item_code → '직거래'|'LG사급' (최근 재고조사 �
 let LGD=[], LGITEMS=[], LGSLIPS=[];
 function kindOf(code){return SUPPLY[code]||'직거래';}
 // 사급 납품 전표: 공급구분 LG사급이면서 LG 마감 전표가 아닌 것 → 금액 없음(수량만), 재고는 차감, 매출 아님
-function isDelivery(sl){return !!sl&&sl.supply_kind==='LG사급'&&sl.source_type!=='LG마감';}
+// (V20261223-19) 납품처가 LG전자(직납)면 LG사급품도 납품할 때 금액을 잡으므로 제외
+const LG_NAME='LG전자 주식회사';
+function isDelivery(sl){return !!sl&&sl.supply_kind==='LG사급'&&sl.source_type!=='LG마감'&&!(sl.slip_type!=='매입'&&sl.partner_name===LG_NAME);}
 // (V20261130) 공급구분 — 테두리 없음, 직거래 검정 · LG사급 빨강
 function kindBadge(r){if(r.supply_kind!=='LG사급')return '직거래';
   return r.source_type==='LG마감'?'<span class="badge b-sale" style="border:none">LG마감</span>':'<span class="badge" style="border:none;color:#dc2626;font-weight:700">LG사급</span>';}
@@ -710,6 +712,7 @@ function pickPartner(p){
   showPartnerInfo();
   if(curSlip.slip_type==='매출'){const loc=partnerLocation(p.id);if(loc){curSlip.location_id=loc;const fl=document.getElementById('fLoc');if(fl)fl.value=loc;}}
   applyPartnerFx(PBYID[p.id]||p,true);
+  curLines.forEach(recalcLine); // 납품처가 LG전자로 바뀌거나 LG전자에서 바뀌면 금액 다시 계산
   fillLastPrices();
 }
 /* ── 환율 (V20261124-09) — 거래처 「거래 통화·환율 기준」 + 월별 평균환율(fx_month). 전월평균 = 전표일자 전월 평균 ── */
@@ -799,7 +802,7 @@ function downloadTemplate(){
       ['수량','숫자 (0 제외)','50000'],
       ['단가','비우면 단가표 → 최근 단가 순으로 자동','1.23'],
       ['과세구분','과세 / 영세 / 면세 (비우면 과세). 이카운트 거래유형 11·21 = 과세, 12·22 = 영세','과세'],
-      ['공급구분','직거래 또는 LG사급. 비우면 최근 재고조사 공급유형으로 자동 (LG사급은 수량만)','직거래'],
+      ['공급구분','직거래 또는 LG사급. 비우면 최근 재고조사 공급유형으로 자동 (LG사급은 수량만, LG전자 직납은 금액 포함)','직거래'],
       ['담당자','이름 (비우면 올린 사람). 부서는 담당자 기준 자동',''],
       ['비고','선적번호 등 메모 — 품목 줄과 전표 비고에 함께 저장','SME261106(VSL)'],
       ['거래구분','비우면 부품(일반). 부품: '+tkGrpList('매출','부품','').map(k=>k.name).join('·')+' / 기타: '+tkGrpList('매출','기타','').map(k=>k.name).join('·')+'. 기타는 단가표·재고와 상관없고 단가(금액)를 꼭 적음. 정해진 품목코드는 자동으로 기타. 반품은 수량을 양수로 적어도 자동 마이너스','재작업비'],
@@ -961,7 +964,7 @@ function showBulkErrors(errs,missP,src){
   document.getElementById('errBody').innerHTML=h;document.getElementById('errOv').classList.add('on');
 }
 async function saveBulkGroup(g){
-  const r0=g[0];const p=r0.p;const isSale=r0.tp==='매출';const dl=r0.kd==='LG사급';
+  const r0=g[0];const p=r0.p;const isSale=r0.tp==='매출';const dl=r0.kd==='LG사급'&&!(isSale&&p.name===LG_NAME);
   const cur=SETTING.default_currency||'KRW';const k=cur==='KRW'?1:100;const vt=r0.vt||'과세';const vp=vatPct(vt);
   const need=[...new Set(g.filter(r=>r.pr==null&&!tkEtc(r0.tp,r.tk)).map(r=>r.it.item_code))];const price={};
   if(need.length&&!dl){
@@ -2098,7 +2101,7 @@ async function saveSlip(showMsg,dupDone){
 }
 // 구분이 다른 줄 → 같은 출처의 다른 구분 작성중 전표에 붙이거나, 없으면 새로 만든다
 async function moveLinesToSibling(s,moving){
-  const kind=moving[0]._kind;const dl=kind==='LG사급';const vp=vatPct(s.vat_type);
+  const kind=moving[0]._kind;const dl=isDelivery({slip_type:s.slip_type,supply_kind:kind,source_type:s.source_type,partner_name:s.partner_name});const vp=vatPct(s.vat_type);
   const mk=l=>{const sup=dl?0:Math.round(num(l.qty)*num(l.unit_price));return {item_code:l.item_code||null,description:l.description||null,spec:l.spec||null,brand:l.brand||null,maker_pn:pnOf(l).maker_pn||null,lg_pn:pnOf(l).lg_pn||null,
     qty:num(l.qty),unit_price:num(l.unit_price),supply_amt:sup,vat_amt:dl?0:Math.round(sup*vp/100),source_line_id:l.source_line_id||null,note:l.note||null,memo:l.memo||null,trade_kind:l.trade_kind||'일반',...fcCols(s,l)};};
   let sib=null;
@@ -2759,6 +2762,7 @@ async function loadLg(){
   document.getElementById('lgItemTbl').innerHTML='<div class="loading">불러오는 중…</div>';
   try{
     LGD=await getAll('trade_slip?select=id,slip_no,slip_date,partner_name,dept,manager,close_status,closed_slip_id,total&entity=eq.'+curEntity+'&supply_kind=eq.LG사급&status=eq.확정&source_type=neq.LG마감&slip_date=gte.'+f.value+'&slip_date=lte.'+t2.value+'&order=slip_date,slip_no');
+    LGD=LGD.filter(r=>r.partner_name!==LG_NAME); // LG전자 직납은 납품할 때 매출로 잡힘
     const pend=LGD.filter(r=>r.close_status==='마감대기'&&!r.closed_slip_id);
     let lines=[];for(let i=0;i<pend.length;i+=150){lines=lines.concat(await getAll('trade_slip_line?select=slip_id,item_code,description,brand,qty&slip_id=in.('+pend.slice(i,i+150).map(r=>r.id).join(',')+')'));}
     const m={};const pname={};pend.forEach(r=>pname[r.id]=r.partner_name);
