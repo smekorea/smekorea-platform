@@ -12,8 +12,9 @@
 <link rel="stylesheet" href="../smerp-ui.css?v=20261213">
 <script src="../smerp-keys.js?v=1"></script>
 <script src="../smerp-pager.js?v=1"></script>
+<script src="mfg-prod-calc.js?v=1"></script>
 <!-- 제조 관리자 (2026-12-22 전면 개편)
-     탭: 적용모델 / BOM / 배치도 / 작업자 / CAPA·단가(준비중 — 부품사업부 완료 후 진행)
+     탭: 적용모델 / BOM / 배치도 / 작업자 / 제품견적가(2026-12-23, mfg_model_price — 재료비·가공비 항목은 견적서 양식 받은 뒤). CAPA는 생산관리 화면에서 관리
      개편 전 화면의 CAPA·단가 업로드 코드는 git 798277c 의 mfg/mfg_admin.html 에 있음
      엑셀 업로드: 읽기 → 바뀌는 내용 확인 → DB 함수 mfg_master_replace 가 백업 후 한 번에 교체(실패 시 전체 취소) -->
 <style>
@@ -114,7 +115,7 @@ input[type=file]{display:none;}
   <button class="tab-btn" id="tab_bom" onclick="showTab('bom')">② BOM</button>
   <button class="tab-btn" id="tab_pl" onclick="showTab('pl')">③ 배치도</button>
   <button class="tab-btn" id="tab_op" onclick="showTab('op')">④ 작업자</button>
-  <button class="tab-btn" disabled title="부품사업부 완료 후 진행">⑤ CAPA·단가 (준비중)</button>
+  <button class="tab-btn" id="tab_pq" onclick="showTab('pq')">⑤ 제품견적가</button>
 </div>
 
 <div class="pnl on" id="pnl_lm">
@@ -177,6 +178,22 @@ input[type=file]{display:none;}
   <div class="box"><div class="tbl-scroll" id="op_wrap"><table class="dt" id="op_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div id="op_pg"></div></div>
 </div>
 
+<div class="pnl" id="pnl_pq">
+  <div class="toolbar">
+    <span id="pq_sels" style="display:contents"></span>
+    <input class="inp" id="pq_q" style="width:210px" oninput="S.pq.q=this.value;S.pq.page=1;render('pq')">
+    <span id="pq_chips" style="display:contents"></span>
+    <span class="grow"></span>
+    <button class="btn btn-p" data-perm="c" onclick="openPQ()">＋ 견적가 입력</button>
+    <button class="btn" data-perm="v" onclick="pqTemplate()">엑셀 양식 받기</button>
+    <button class="btn" data-perm="c" onclick="$('pq_file').click()">엑셀 올리기</button>
+    <input type="file" id="pq_file" accept=".xlsx,.xls" style="display:none" onchange="pqUpload(this)">
+  </div>
+  <div class="cntline" id="pq_cnt"><span id="pq_cntText"></span></div>
+  <div class="box"><div class="tbl-scroll" id="pq_wrap"><table class="dt" id="pq_tbl"><colgroup></colgroup><thead></thead><tbody></tbody></table></div><div id="pq_pg"></div></div>
+  <div class="hint" style="padding:10px 2px;font-size:12.5px;line-height:1.7">제품견적가는 1대 기준 원, 부가세 별도입니다. 가격이 바뀌면 새 적용일로 추가해 이전 가격을 남기세요. 최근 판매단가는 매출자료(최근 1년)의 실제 단가이며 비교용입니다. 매출자료가 올라온 날까지만 나옵니다.</div>
+</div>
+
 <!-- 입력 창 (탭 공용) -->
 <div class="ov" id="ed"><div class="md">
   <div class="md-h"><h2 id="ed_t"></h2><button class="btn sm" data-perm="v" onclick="closeOv('ed')" aria-label="닫기">✕</button></div>
@@ -188,6 +205,12 @@ input[type=file]{display:none;}
   <div class="md-h"><h2 id="up_t"></h2><button class="btn sm" data-perm="v" onclick="closeOv('up')" aria-label="닫기">✕</button></div>
   <div class="md-b" id="up_b"></div>
   <div class="md-f"><span class="grow"></span><button class="btn" data-perm="v" onclick="closeOv('up')">취소</button><button class="btn btn-p" id="up_go" data-perm="d" onclick="runUpload()">교체 실행</button></div>
+</div></div>
+<!-- 제품견적가 업로드 확인 창 -->
+<div class="ov" id="pu"><div class="md" style="width:820px">
+  <div class="md-h"><h2 id="pu_t"></h2><button class="btn sm" data-perm="v" onclick="closeOv('pu')" aria-label="닫기">✕</button></div>
+  <div class="md-b" id="pu_b"></div>
+  <div class="md-f"><span class="grow"></span><button class="btn" data-perm="v" onclick="closeOv('pu')">취소</button><button class="btn btn-p" id="pu_go" data-perm="c">저장</button></div>
 </div></div>
 <!-- 업로드 이력 창 -->
 <div class="ov" id="hi"><div class="md" style="width:760px">
@@ -209,13 +232,13 @@ function closeOv(id){$(id).classList.remove('on');}
 function errMsg(e){return (e&&(e.message||e.details))||String(e);}
 
 // ══ 자료 ══
-const D={lm:[],bom:[],pl:[],op:[],bm:[]};      // bm = 모델별 소요량
+const D={lm:[],bom:[],pl:[],op:[],bm:[],pq:[],qp:[]};      // bm = 모델별 소요량
 let SUM={models:{},ops:{}};                      // 최근 피더체크 요약
 let modelParts={};                               // 모델 → BOM 부품 수
 let bomBy={};                                    // LG품번 → BOM
 let qtyMap={};                                   // LG품번 → {모델:소요량}
 let modelCnt={};                                 // LG품번 → 적용모델 수
-const LOAD={lm:['mfg_line_model',['line','barcode_val']],bom:['mfg_bom',['process','lg_pn']],bm:['mfg_bom_model',['lg_pn','model_code']],pl:['mfg_placement',['line','machine','side','st_no']],op:['mfg_operators',['department','name']]};
+const LOAD={lm:['mfg_line_model',['line','barcode_val']],bom:['mfg_bom',['process','lg_pn']],bm:['mfg_bom_model',['lg_pn','model_code']],pl:['mfg_placement',['line','machine','side','st_no']],op:['mfg_operators',['department','name']],qp:['mfg_model_price',['model_code','customer','effective_date']]};
 async function fetchAll(k){
   const [tb,ords]=LOAD[k];let page=0,all=[];
   while(true){
@@ -231,20 +254,21 @@ function index(){
   modelParts={};bomBy={};qtyMap={};modelCnt={};
   D.bom.forEach(r=>bomBy[r.lg_pn]=r);
   D.bm.forEach(r=>{const m=key(r.model_code);modelParts[m]=(modelParts[m]||0)+1;(qtyMap[r.lg_pn]=qtyMap[r.lg_pn]||{})[r.model_code]=r.qty;modelCnt[r.lg_pn]=(modelCnt[r.lg_pn]||0)+1;});
+  buildPQ();
 }
 async function reload(ks){
   try{
     const got=await Promise.all(ks.map(fetchAll));ks.forEach((k,i)=>D[k]=got[i]);index();
-    TABS.forEach(k=>{S[k].ready=true;});render(cur);
+    TABS.forEach(k=>{if(k!=='pq')S[k].ready=true;});render(cur);
     return true;
-  }catch(e){console.error(e);TABS.forEach(k=>{S[k].err=errMsg(e);});render(cur);return false;}
+  }catch(e){console.error(e);TABS.forEach(k=>{if(k!=='pq')S[k].err=errMsg(e);});render(cur);return false;}
 }
 async function loadSummary(){
   try{const {data,error}=await sb.rpc('mfg_check_summary');if(error)throw error;if(data){SUM={models:data.models||{},ops:data.ops||{}};SUM.on=true;render(cur);}}catch(e){console.warn('피더체크 요약을 읽지 못함',e);}
 }
 
 // ══ 목록 공용 ══
-const TABS=['lm','bom','pl','op'];
+const TABS=['lm','bom','pl','op','pq'];
 let cur='lm';
 const S={};TABS.forEach(k=>S[k]={q:'',f:{},chip:0,sort:null,asc:true,page:1,ready:false});
 const parseBC=v=>{const m=String(v||'').match(/^(.+?)[-_]?(TOP|BOT|단면)$/i);return m?{model:m[1].replace(/[-_]$/,''),face:m[2].toUpperCase()}:null;};
@@ -286,7 +310,18 @@ const CFG={
     hay:r=>[r.name],row:r=>r.active==='N'?'stop':'',
     cols:()=>[C('name','이름',110,r=>r.name,{cls:'c b'}),C('position','직급/직책',100,r=>r.position,{cls:'c'}),C('department','소속',100,r=>r.department,{cls:'c'}),C('join_date','입사일자',110,r=>r.join_date,{cls:'c'}),C('phone','연락처',140,r=>r.phone,{cls:'c'}),C('telegram_id','Telegram ID',120,r=>r.telegram_id?'@'+r.telegram_id:'',{cls:'c'}),C('active','사용',60,r=>r.active||'Y',{cls:'c'}),
       C('last','최근 피더체크',120,r=>(SUM.ops[r.name]||{}).last,{cls:'c'}),C('n','이번 달 체크',110,r=>{const n=(SUM.ops[r.name]||{}).n;return n?n+'건':'';},{cls:'c',num:r=>(SUM.ops[r.name]||{}).n||0}),C('note','비고',170,r=>r.note),
-      C('act','관리',120,null,{sort:false,cls:'c',html:r=>`<button class="btn sm" data-perm="u" onclick="openOp(${r.id})">수정</button> <button class="btn btn-r sm" data-perm="d" onclick="delRow('op',${r.id})">삭제</button>`})]}
+      C('act','관리',120,null,{sort:false,cls:'c',html:r=>`<button class="btn sm" data-perm="u" onclick="openOp(${r.id})">수정</button> <button class="btn btn-r sm" data-perm="d" onclick="delRow('op',${r.id})">삭제</button>`})]},
+  pq:{ph:'모델 · 비고 검색',empty:'제품이 없습니다',
+    sels:[['customer','전체 마감처',()=>[...new Set(D.pq.map(r=>r.customer).filter(Boolean))].sort()]],
+    chips:[['전체',()=>true],['견적가 없음',r=>!r.now,1],['BOM 없음',r=>!r.bom],['판매단가와 다름',r=>pqGap(r)!==null&&Math.abs(pqGap(r))>=1]],
+    hay:r=>[r.model,key(r.model),(r.now||{}).note],
+    cols:()=>[C('model','모델',130,r=>r.model,{cls:'b'}),C('bom','BOM',60,r=>r.bom?'있음':'없음',{cls:r=>r.bom?'c':'c red'}),C('customer','마감처',90,r=>r.customer,{cls:'c'}),
+      C('price','제품견적가(원)',110,r=>r.now?won(r.now.unit_price):'미입력',{cls:r=>r.now?'r b':'r red',num:r=>r.now?+r.now.unit_price:0}),C('date','적용일',95,r=>(r.now||{}).effective_date,{cls:'c'}),
+      C('prev','이전 견적가',90,r=>r.prev?won(r.prev.unit_price):'',{cls:'r',num:r=>r.prev?+r.prev.unit_price:0}),C('chg','변동',75,r=>r.now&&r.prev?sgn(r.now.unit_price-r.prev.unit_price):'',{cls:'r',num:r=>r.now&&r.prev?r.now.unit_price-r.prev.unit_price:0}),
+      C('next','예정 견적가',140,r=>r.next?won(r.next.unit_price)+' ('+r.next.effective_date.slice(2)+')':'',{cls:'c navy',num:r=>r.next?+r.next.unit_price:0}),
+      C('sale','최근 판매단가',100,r=>r.sale?won(r.sale.unit_price):'',{cls:'r',num:r=>r.sale?+r.sale.unit_price:0,tip:r=>r.sale?r.sale.customer+' '+r.sale.trade_date:''}),C('sdate','판매일',95,r=>(r.sale||{}).trade_date,{cls:'c'}),
+      C('gap','판매−견적',85,r=>{const g=pqGap(r);return g===null?'':sgn(g);},{cls:r=>pqGap(r)<=-1?'r red':'r',num:r=>pqGap(r)||0}),C('note','비고',120,r=>(r.now||{}).note),C('by','등록자',75,r=>(r.now||{}).updated_by,{cls:'c'}),
+      C('act','관리',75,null,{sort:false,cls:'c',html:r=>`<button class="btn sm" data-perm="${r.hist.length?'u':'c'}" onclick="openPQ('${esc(r.model)}','${esc(r.customer)}')">${r.hist.length?'수정':'입력'}</button>`})]}
 };
 function showTab(k){
   cur=k;TABS.forEach(x=>{$('pnl_'+x).classList.toggle('on',x===k);$('tab_'+x).classList.toggle('active',x===k);});
@@ -661,8 +696,114 @@ async function restore(k,id,n){
     await reload(k==='bom'?['bom','bm']:[k]);showToast('되돌렸습니다. 현재 '+data.new+'건');openHist(k);
   }catch(e){console.error(e);alert('되돌리지 못했습니다. 지금 자료는 그대로입니다.\n'+errMsg(e));}
 }
+
+// ══ 제품견적가 ══   mfg_model_price: 모델·마감처·적용일별. 제품 목록 = BOM 모델 + 견적가가 있는 모델 + BOM 없이 판매된 제조 제품(브랜드 SME KOREA)
+const won=v=>(+v).toLocaleString('ko-KR',{maximumFractionDigits:2});
+const sgn=v=>{v=Math.round(v*100)/100;return v?(v>0?'+':'')+won(v):'0';};
+const pqGap=r=>r.now&&r.sale?r.sale.unit_price-r.now.unit_price:null;
+const CUSTS=['LG전자','대영전자'];
+const custName=v=>{const s=String(v||'').replace(/주식회사|\(주\)|㈜/g,'').trim();return /^LG전자/.test(s)?'LG전자':s;};
+let SALES={},SOLD=new Set();                      // 모델 → {마감처:최근 판매}
+function buildPQ(){
+  const bom=new Set(D.bm.map(r=>MfgCalc.model(r.model_code))),by={},t0=today();
+  D.qp.forEach(r=>{const m=by[r.model_code]=by[r.model_code]||{};(m[r.customer]=m[r.customer]||[]).push(r);});
+  const L=[];
+  [...new Set([...bom,...Object.keys(by),...SOLD])].sort().forEach(m=>{
+    const cs=by[m]?Object.keys(by[m]).sort():[''],sl=SALES[m]||{};
+    cs.forEach(c=>{
+      const h=c?by[m][c].slice().sort((a,b)=>a.effective_date<b.effective_date?1:-1):[],past=h.filter(x=>x.effective_date<=t0),fut=h.filter(x=>x.effective_date>t0);
+      L.push({model:m,customer:c,bom:bom.has(m),hist:h,now:past[0]||null,prev:past[1]||null,next:fut[fut.length-1]||null,
+        sale:c?sl[c]||null:Object.values(sl).sort((a,b)=>a.trade_date<b.trade_date?1:-1)[0]||null});
+    });
+  });
+  D.pq=L;
+}
+async function loadPQ(){
+  try{D.qp=await fetchAll('qp');buildPQ();S.pq.ready=true;S.pq.err=null;}catch(e){console.error(e);S.pq.err=errMsg(e);}
+  if(cur==='pq')render('pq');
+}
+async function loadSales(){                        // 실제 판매단가(비교용). 못 읽어도 견적가 입력에는 영향 없음
+  try{
+    const d=new Date();d.setFullYear(d.getFullYear()-1);const from=d.toISOString().slice(0,10);let page=0,all=[];
+    while(true){
+      const {data,error}=await sb.from('sales_data').select('id,trade_date,customer,item_code,description,unit_price,brand').ilike('description','%EBR%').gte('trade_date',from).order('id').range(page*1000,(page+1)*1000-1);
+      if(error)throw error;if(!data||!data.length)break;all=all.concat(data);if(data.length<1000)break;page++;
+    }
+    SALES={};SOLD=new Set();
+    all.forEach(r=>{
+      const x=String(r.description).toUpperCase().replace(/[-_]/g,'').match(/EBR\d{8}/);if(!x||r.item_code==='1000-01')return;      // 1000-01 = 개발비 등 기타
+      const m=MfgCalc.model(x[0]);if(r.brand==='SME KOREA')SOLD.add(m);
+      if(!(r.unit_price>0))return;const c=custName(r.customer),o=(SALES[m]=SALES[m]||{})[c];
+      if(!o||r.trade_date>o.trade_date||r.trade_date===o.trade_date&&r.id>o.id)SALES[m][c]={trade_date:r.trade_date,unit_price:+r.unit_price,customer:c,id:r.id};
+    });
+    buildPQ();if(cur==='pq')render('pq');
+  }catch(e){console.warn('판매단가를 읽지 못함',e);}
+}
+function priceOf(v){const s=String(v==null?'':v).replace(/[,\s원₩]/g,'');if(!s)return null;const n=Number(s);return isFinite(n)&&n>0&&Math.round(n*100)/100===n?n:undefined;}
+function openPQ(model,cust,id){
+  const e=id?D.qp.find(x=>x.id===id):null,row=D.pq.find(r=>r.model===model&&r.customer===(cust||''));
+  const hist=row?row.hist:[],c0=e?e.customer:cust||'LG전자',opts=[...new Set(CUSTS.concat(D.qp.map(r=>r.customer)))];
+  const tbl=!hist.length?'<div class="hint">아직 입력한 견적가가 없습니다</div>':`<div class="tbl-scroll" style="max-height:200px;border:1px solid #C7CCD4"><table class="dt" style="width:100%"><thead><tr><th style="width:140px">적용일</th><th style="width:110px">제품견적가(원)</th><th>비고</th><th style="width:70px">등록자</th><th style="width:70px">관리</th></tr></thead><tbody>${hist.map(h=>`<tr><td class="c">${esc(h.effective_date)}${h.effective_date>today()?' (예정)':h===row.now?' (현재)':''}</td><td class="r b">${won(h.unit_price)}</td><td>${esc(h.note||'-')}</td><td class="c">${esc(h.updated_by||'-')}</td><td class="c"><button class="btn sm" data-perm="u" onclick="openPQ('${esc(model)}','${esc(cust)}',${h.id})">${id===h.id?'수정 중':'고치기'}</button></td></tr>`).join('')}</tbody></table></div>`;
+  openEd(e?'제품견적가 고치기: '+model:'제품견적가 입력'+(model?': '+model:''),
+    field('e_m','모델 (필수)',model,{dis:!!model,ph:'예: EBR850649_85'})+field('e_c','마감처 (필수)',c0,{opts:opts,dis:!!e})+
+    field('e_p','제품견적가 — 원/대, 부가세 별도 (필수)',e?won(e.unit_price):'',{})+field('e_d','적용일 (필수)',e?e.effective_date:today(),{type:'date'})+field('e_n','비고',e?e.note:'',{wide:1,ph:'예: 견적번호, 인상·인하 사유'})+
+    (model?`<div class="fg w"><label>견적가 이력${row&&row.sale?` <span style="font-weight:400">— 최근 판매단가 ${won(row.sale.unit_price)}원 (${esc(row.sale.customer)} ${esc(row.sale.trade_date)})</span>`:''}</label>${tbl}</div>`:''),
+    async()=>{
+      const m=model||MfgCalc.model($('e_m').value),c=$('e_c').value,p=priceOf($('e_p').value),d=$('e_d').value;
+      if(!m)throw new Error('모델을 적어 주세요');if(!p)throw new Error('제품견적가를 0보다 큰 숫자로 적어 주세요(소수점 둘째 자리까지)');if(!d)throw new Error('적용일을 골라 주세요');
+      if(!model&&!D.pq.some(r=>r.model===m&&r.bom)&&!confirm(m+'은(는) BOM에 없는 모델입니다.\n제조 제품이 맞으면 저장하고, 나중에 BOM을 등록해 주세요. 저장할까요?'))return false;
+      if(D.qp.some(x=>x.id!==id&&x.model_code===m&&x.customer===c&&x.effective_date===d))throw new Error('같은 적용일의 견적가가 이미 있습니다. 이력에서 「고치기」를 누르거나 적용일을 바꿔 주세요');
+      await writeRow('mfg_model_price',id,{model_code:m,customer:c,unit_price:p,effective_date:d,note:nul($('e_n').value)});
+      showToast(e?'고쳤습니다':'저장했습니다');await loadPQ();return true;
+    },
+    e?async()=>{
+      if(!confirm('정말 삭제하시겠습니까?'))return false;
+      try{const {data,error}=await sb.from('mfg_model_price').delete().eq('id',id).select('id');if(error)throw error;if(!data||!data.length)throw new Error('이미 삭제되었거나 권한이 없습니다');showToast('삭제했습니다');await loadPQ();return true;}
+      catch(x){console.error(x);alert('삭제하지 못했습니다.\n'+errMsg(x));return false;}
+    }:null,!e);
+  $('e_p').style.textAlign='right';if(e)$('e_c').disabled=true;(model?$('e_p'):$('e_m')).focus();
+}
+async function pqTemplate(){
+  if(!S.pq.ready)return showToast('자료를 불러오는 중입니다');
+  const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet('제품견적가',{views:[{state:'frozen',ySplit:3}]}),bs={style:'thin',color:{argb:'FFC7CCD4'}},bd={top:bs,left:bs,bottom:bs,right:bs},fill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:'FF'+c}}),fn={name:'맑은 고딕',size:10};
+  ws.getCell('A1').value='제품견적가 (원/대, 부가세 별도)';ws.getCell('A1').font={name:'맑은 고딕',size:14,bold:true,color:{argb:'FF1B3A6B'}};
+  ws.getCell('A2').value='노란 칸만 적습니다. 견적가를 비운 줄은 올릴 때 건너뜁니다. 가격이 바뀌면 적용일을 새 날짜로 적어 주세요. 오른쪽 흰 칸은 참고용입니다.';ws.getCell('A2').font=fn;
+  [['모델',18],['마감처',13],['제품견적가',15],['적용일',14],['비고',30],['현재 견적가(참고)',18],['최근 판매단가(참고)',19],['판매일(참고)',14]].forEach((h,i)=>{const c=ws.getCell(3,i+1);c.value=h[0];c.font=Object.assign({},fn,{bold:true,color:{argb:'FFFFFFFF'}});c.fill=fill('1B3A6B');c.alignment={horizontal:'center',vertical:'middle'};c.border=bd;ws.getColumn(i+1).width=h[1];});
+  D.pq.forEach((r,i)=>{[r.model,r.customer||(r.sale?r.sale.customer:'LG전자'),null,null,null,r.now?+r.now.unit_price:null,r.sale?r.sale.unit_price:null,r.sale?r.sale.trade_date:null].forEach((v,j)=>{const c=ws.getCell(i+4,j+1);c.value=v;c.font=fn;c.border=bd;c.fill=fill(j<5?'FFF9DB':'FFFFFF');c.alignment={horizontal:j===2||j===5||j===6?'right':j===4?'left':'center'};if(j===2||j===5||j===6)c.numFmt='#,##0.##';if(j===3)c.numFmt='yyyy-mm-dd';if(j===1)c.dataValidation={type:'list',allowBlank:true,formulae:['"'+CUSTS.join(',')+'"'],showErrorMessage:false};});});
+  const buf=await wb.xlsx.writeBuffer(),u=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),a=document.createElement('a');
+  a.href=u;a.download='SME_제품견적가_'+today().replace(/-/g,'')+'.xlsx';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);
+}
+async function pqUpload(inp){
+  const f=inp.files[0];inp.value='';if(!f)return;
+  try{
+    await loadPQ();if(S.pq.err)throw new Error(S.pq.err);
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),A=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',blankrows:true}),sq=v=>String(v).replace(/\s/g,'');
+    const h=A.findIndex((r,i)=>i<10&&r.some(c=>sq(c)==='모델')&&r.some(c=>sq(c)==='제품견적가'));if(h<0)throw new Error('「모델 · 제품견적가」 제목줄을 찾지 못했습니다. 양식을 받아 확인해 주세요');
+    const H=A[h].map(sq),ix=n=>H.indexOf(n),V=(r,n)=>ix(n)<0?'':r[ix(n)],errs=[],rows=[],show=[],seen={},noB=new Set();let same=0,skip=0;
+    A.slice(h+1).forEach((r,i)=>{
+      const m=MfgCalc.model(V(r,'모델')),raw=String(V(r,'제품견적가')).trim();if(!m&&!raw)return;if(!raw){skip++;return;}
+      const at=(h+i+2)+'번째 줄('+(m||'모델 없음')+'): ',p=priceOf(raw),d=excelDate(V(r,'적용일')),c=custName(V(r,'마감처')),e=[];
+      if(!m)e.push('모델');if(!p)e.push('견적가는 0보다 큰 숫자(소수 둘째 자리까지)');if(!d)e.push('적용일');if(!c)e.push('마감처');if(e.length){errs.push(at+e.join(', ')+' 확인');return;}
+      const k=m+'|'+c+'|'+d;if(seen[k]){errs.push(at+'같은 모델·마감처·적용일이 두 번 있습니다');return;}seen[k]=1;
+      const o=D.qp.find(x=>x.model_code===m&&x.customer===c&&x.effective_date===d),n=nul(V(r,'비고'))||(o?o.note:null);
+      if(o&&+o.unit_price===p&&(o.note||null)===n){same++;return;}
+      if(!D.pq.some(x=>x.model===m&&x.bom))noB.add(m);
+      rows.push({model_code:m,customer:c,effective_date:d,unit_price:p,note:n});show.push([o?'변경':'추가',m,c,o&&+o.unit_price!==p?won(o.unit_price)+' → '+won(p):won(p),d,n||'-']);
+    });
+    $('pu_t').textContent='제품견적가 올리기 — '+f.name;
+    $('pu_b').innerHTML=`<div class="sumrow" style="margin-top:0"><span>추가 <b>${show.filter(x=>x[0]==='추가').length}</b>건</span><span>변경 <b>${show.filter(x=>x[0]==='변경').length}</b>건</span><span>그대로 <b>${same}</b>건</span><span>견적가 빈 줄 <b>${skip}</b>건</span></div>`+
+      (errs.length?`<ul class="warnbox"><li><b>고쳐야 올릴 수 있습니다</b></li>${errs.slice(0,12).map(x=>`<li>${esc(x)}</li>`).join('')}${errs.length>12?`<li>외 ${errs.length-12}건</li>`:''}</ul>`:'')+
+      (noB.size?`<ul class="infobox" style="margin:0 0 12px"><li>BOM에 없는 모델 ${noB.size}개: ${esc([...noB].slice(0,8).join(', '))} — 제조 제품이 맞는지 확인해 주세요</li></ul>`:'')+
+      (show.length?`<div class="tbl-scroll" style="max-height:340px;border:1px solid #C7CCD4"><table class="dt" style="width:100%"><thead><tr><th>구분</th><th>모델</th><th>마감처</th><th>제품견적가(원)</th><th>적용일</th><th>비고</th></tr></thead><tbody>${show.map(x=>'<tr>'+x.map((v,j)=>`<td class="${j===3?'r b':'c'}">${esc(v)}</td>`).join('')+'</tr>').join('')}</tbody></table></div>`:'<div class="empty">바뀌는 내용이 없습니다</div>');
+    const b=$('pu_go');b.disabled=!!errs.length||!rows.length;b.textContent='저장';
+    b.onclick=async()=>{if(b.disabled)return;b.disabled=true;b.textContent='저장 중';
+      try{const {data,error}=await sb.from('mfg_model_price').upsert(rows,{onConflict:'model_code,customer,effective_date'}).select('id');if(error)throw error;if(!data||data.length!==rows.length)throw new Error('저장 권한이 없습니다');closeOv('pu');await loadPQ();showToast('제품견적가 '+rows.length+'건을 저장했습니다');}
+      catch(x){console.error(x);b.disabled=false;b.textContent='저장';alert('저장하지 못했습니다. 기존 자료는 그대로입니다.\n'+errMsg(x));}};
+    $('pu').classList.add('on');
+  }catch(x){console.error(x);alert('파일을 읽지 못했습니다.\n'+errMsg(x));}
+}
 window.addEventListener('resize',()=>render(cur));
-window.addEventListener('DOMContentLoaded',()=>{render('lm');reload(['lm','bom','bm','pl','op']);loadSummary();});
+window.addEventListener('DOMContentLoaded',()=>{render('lm');reload(['lm','bom','bm','pl','op']);loadSummary();loadPQ();loadSales();});
 </script>
 </body>
 </html>
