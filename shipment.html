@@ -724,8 +724,7 @@
           <div class="form-group">
             <div class="form-label">입력부서</div>
             <select class="form-select" id="editInputBy">
-              <option value="자재구매">자재구매</option>
-              <option value="개발구매">개발구매</option>
+              <option value="">부서 선택</option>
             </select>
           </div>
           <div class="form-group">
@@ -1306,8 +1305,19 @@
     completeTargetId = null;
   }
 
+  // (V20261223-16) 매출전표가 확정된 출하지시는 삭제·거래명세표 교체·LOT관리 해제를 막는다 (DB 트리거 ship_confirmed_guard 에서도 막음)
+  async function slipLocked(id) {
+    let rows;
+    try { rows = await sbGet('trade_slip', 'source_type=eq.출하&status=eq.확정&source_id=eq.' + id + '&select=slip_no&order=slip_no'); } catch (e) { rows = null; }
+    if (!Array.isArray(rows)) { alert('매출전표 상태를 확인하지 못했습니다. 잠시 후 다시 해 주세요.'); return true; }
+    if (!rows.length) return false;
+    alert('매출전표가 확정된 출하입니다.\n전표번호: ' + rows.map(x => x.slip_no).join(', ') + '\n\n매입매출관리에서 이 전표를 「확정 취소」한 뒤 다시 해 주세요.');
+    return true;
+  }
+
   // ── 삭제 ──
   async function deleteRecord(id) {
+    if (await slipLocked(id)) return;
     const r = allData.find(x => x.id === id);
     const lotRequired = r && (r.lot_required === true || r.lot_required === 'true' || r.lot_required === 't');
     const warnMsg = lotRequired
@@ -2140,9 +2150,11 @@ function openNewWindow(){
     </div>`;
   }
 
-  function confirmEditLotPreview() {
+  async function confirmEditLotPreview() {
     if (!editPendingLotPreview) return;
     const r = editLotTargetRow;
+    if (r && await slipLocked(r.id)) return;
+    if (!editPendingLotPreview || editLotTargetRow !== r) return;
     const inProgress = r && (r.lot_status === '진행중' || r.lot_status === '완료');
     if (inProgress && !confirm(`⚠ 이 출하 건은 이미 바코드검수가 "${r.lot_status}" 상태입니다.\n거래명세표를 교체하면 지금까지의 스캔 이력이 전부 삭제됩니다.\n그래도 교체하시겠습니까?`)) return;
     editLotItemsToSave = editPendingLotPreview.enriched;
@@ -2157,14 +2169,15 @@ function openNewWindow(){
   async function removeLotFromEdit() {
     const r = editLotTargetRow;
     if (!r) return;
+    if (await slipLocked(r.id)) return;
     const inProgress = r.lot_status === '진행중' || r.lot_status === '완료';
     const msg = inProgress
       ? `⚠ 이 출하 건은 이미 바코드검수가 "${r.lot_status}" 상태입니다.\nLOT관리를 해제하면 거래명세표 품목/스캔 이력이 전부 삭제됩니다.\n그래도 해제하시겠습니까?`
       : '거래명세표(LOT관리) 정보를 전부 삭제하시겠습니까?';
     if (!confirm(msg)) return;
     try {
-      await fetch(SB_URL + '/rest/v1/ship_lot_item?ship_schedule_id=eq.' + r.id, { method:'DELETE', headers:{...SB_HEADERS,'Prefer':'return=minimal'} });
-      await fetch(SB_URL + '/rest/v1/ship_lot_log?ship_schedule_id=eq.' + r.id, { method:'DELETE', headers:{...SB_HEADERS,'Prefer':'return=minimal'} });
+      await sbDeleteWhere('ship_lot_item', 'ship_schedule_id', r.id);
+      await sbDeleteWhere('ship_lot_log', 'ship_schedule_id', r.id);
       await sbPatch('ship_schedule', r.id, {
         lot_required: false, lot_status: null, lot_started_at: null, lot_started_by: null,
         lot_completed_at: null, lot_completed_by: null, lot_force_reason: null
@@ -2786,7 +2799,11 @@ function openNewWindow(){
     document.getElementById('editExtraCategory').value = r.extra_category || '';
     document.getElementById('editManager').value = r.manager || '';
     document.getElementById('editArrivalTime').value = (r.arrival_time && r.arrival_time !== '-') ? r.arrival_time : '';
-    document.getElementById('editInputBy').value = r.input_by || '자재구매';
+    // (V20261223-16) 부서 목록을 등록 창과 같게 — 예전 목록(자재구매·개발구매)에는 지금 부서가 없어 수정하면 입력부서가 비워졌음
+    const editDeptSel = document.getElementById('editInputBy');
+    fillDeptSelect(editDeptSel);
+    if (r.input_by && !DEPT_EMP_MAP[r.input_by]) editDeptSel.add(new Option(r.input_by, r.input_by));
+    editDeptSel.value = r.input_by || '';
     document.getElementById('editPackDone').value = (r.pack_done && r.pack_done !== '-') ? r.pack_done : '';
     document.getElementById('editNote').value = (r.note && r.note !== '-') ? r.note : '';
     document.getElementById('editBy').value = '';
@@ -2852,6 +2869,7 @@ function openNewWindow(){
 
     const editCustomerOfficial = validateCustomerOrWarn('editCustomer','editCustAcList','editCustAcMsg');
     if (!editCustomerOfficial) return;
+    if (editLotItemsToSave && editLotItemsToSave.length > 0 && await slipLocked(editTargetId)) return;
 
     const btn = document.getElementById('saveEditBtn');
     btn.disabled = true; btn.textContent = '저장 중...';
@@ -2882,8 +2900,8 @@ function openNewWindow(){
       }
       await sbPatch('ship_schedule', editTargetId, body);
       if (editLotItemsToSave && editLotItemsToSave.length > 0) {
-        await fetch(SB_URL + '/rest/v1/ship_lot_item?ship_schedule_id=eq.' + editTargetId, { method:'DELETE', headers:{...SB_HEADERS,'Prefer':'return=minimal'} });
-        await fetch(SB_URL + '/rest/v1/ship_lot_log?ship_schedule_id=eq.' + editTargetId, { method:'DELETE', headers:{...SB_HEADERS,'Prefer':'return=minimal'} });
+        await sbDeleteWhere('ship_lot_item', 'ship_schedule_id', editTargetId);
+        await sbDeleteWhere('ship_lot_log', 'ship_schedule_id', editTargetId);
         const itemBody = editLotItemsToSave.map(it => Object.assign({
           ship_schedule_id: editTargetId, item_code: it.item_code, description: it.description,
           qty_required: it.qty_required, qty_scanned: 0, is_done: false, check_type: it.check_type, maker: it.maker || null,
