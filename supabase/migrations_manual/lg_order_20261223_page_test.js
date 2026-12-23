@@ -44,7 +44,7 @@ const O=(line_id,slip_id,d,p,pn,c,q,lg,ret)=>({line_id,slip_id,slip_no:'SK-'+sli
  DB.fx_day=[{apply_date:'2026-12-28',currency:'USD',rate:1450.5,notice_date:'2026-12-27'}];
  DB.sagup_settle=[{id:1,kind:'LG주문',slip_id:501,item_code:'3000-2046',qty:100,order_no:'PO-9',created_by:'김종길',s:{slip_no:'SK-501',slip_date:'2026-12-28',status:'확정',deliver_partner_name:'파라콤'},o:{slip_no:'SK-1',slip_date:'2026-12-24'}},{id:2,kind:'LG주문',slip_id:502,item_code:'5000-1',qty:5,order_no:'PO-8',canceled_at:'2026-12-28T01:00:00Z',canceled_by:'김종길',cancel_reason:'오입력',s:{slip_no:null,slip_date:'2026-12-28',status:'취소',deliver_partner_name:'세영'},o:{slip_no:'SK-3',slip_date:'2026-12-25'}}];
  DB.trade_slip=[];DB.trade_slip_line=[];
- E("switchTab('lg')");await sleep(300);
+ E("switchTab('lg')");await sleep(300);E("setLgView('hist')");await sleep(300);
  const x=E("SGB.find(r=>r.k==='10|3000-2046')");ok(x.sup===1000&&x.lg===100&&x.ret===50&&x.bal===850&&x.first==='2026-12-24','잔량 = 공급 1,000 − 처리 100 − 반납 50',x);
  ok($('cnt-lg').textContent==='3','탭 숫자 = 잔량 있는 품목',$('cnt-lg').textContent);ok(!$('lgMake'),'예전 「LG 마감 전표 만들기」 없음');
  ok(/PO-9/.test($('lghTbl').textContent)&&!/PO-8/.test($('lghTbl').textContent),'이력: 취소건은 기본 숨김');$('lghCx').checked=true;E('renderLgh()');ok(/PO-8/.test($('lghTbl').textContent)&&/오입력/.test($('lghTbl').textContent),'이력: 취소 포함');

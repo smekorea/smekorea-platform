@@ -45,7 +45,7 @@ const O=(line_id,slip_id,d,p,pn,c,q,lg,ret)=>({line_id,slip_id,slip_no:'SK-'+sli
  DB.fx_day=[{apply_date:'2026-12-28',currency:'USD',rate:1450.5,notice_date:'2026-12-27'}];
  const S=(k,o)=>Object.assign({id:1,slip_id:501,item_code:'3000-2046',created_by:'김종길',o:{slip_no:'SK-1',slip_date:'2026-12-24'}},k,o);
  DB.sagup_settle=[S({kind:'LG주문',qty:800,order_no:'PO-9',s:{slip_no:'SK-501',slip_date:'2026-12-28',status:'확정',partner_name:'LG전자 주식회사',deliver_partner_name:'파라콤',trade_slip_line:[{item_code:'3000-2046',unit_price:2901}]}}),S({kind:'직거래',qty:50,lg_price:2901,reason:'과잉 생산',s:{slip_no:'SK-600',slip_date:'2026-12-28',status:'확정',partner_name:'파라콤',trade_slip_line:[{item_code:'3000-2046',unit_price:2800}]}})];
- DB.trade_slip=[];DB.trade_slip_line=[];E("switchTab('lg')");await sleep(300);
+ DB.trade_slip=[];DB.trade_slip_line=[];E("switchTab('lg')");await sleep(300);E("setLgView('hist')");await sleep(300);
  const x=E("SGB.find(r=>r.k==='10|3000-2046')");ok(x.sup===1000&&x.lg===800&&x.dt===50&&x.bal===150,'공급 1,000 = LG전자 800 + 직거래 50 + 잔량 150',x);
  const H=E('LGH');ok(H[1].kind==='직거래'&&H[1].price===2800&&H[1].lgp===2901&&H[1].diff===-5050&&H[1].partner_name==='파라콤'&&H[0].diff===''&&H[0].partner_name==='파라콤','이력: 합의 단가·LG 기준·차액',H);
  ok(/LG전자 800 · 직거래 50/.test($('lghSum').textContent),'이력 합계 구분');$('lghKd').value='직거래';E('renderLgh()');ok(!/PO-9/.test($('lghTbl').textContent)&&/과잉 생산/.test($('lghTbl').textContent),'이력 구분 선택');$('lghKd').value='';

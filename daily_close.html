@@ -291,6 +291,7 @@ async function loadAll(){
         const f=FIRST[l.slip_id];if(!f)FIRST[l.slip_id]={item_code:l.item_code,description:l.description,n:1,qty:num(l.qty)};else{f.n++;f.qty+=num(l.qty);}
       });
     }
+    SGS=[];if(ENTITY==='KOREA'&&to>='2026-12-24')try{SGS=await getAll('rpc/sagup_status?p_from='+d0+'&p_to='+to+'&order=partner_name');}catch(e){}
     build();renderAll();
     msg.textContent=`확정 전표 ${slips.length}건 · ${d0} ~ ${to}`;
     fillMargins();
@@ -343,6 +344,7 @@ async function fillMargins(){
 }
 
 /* ── 마감대장 구성 ── */
+let SGS=[];   // LG사급 협력사 수량 현황 (rpc sagup_status, 2026-12-24 공급분부터)
 let SALE_DOM=[],SALE_OS=[],SALE_MF=[],BUY_PT=[],BUY_MF=[];
 function build(){
   SALE=SLIPS.filter(s=>s.slip_type==='매출'&&!isDelivery(s));
@@ -549,6 +551,9 @@ function renderSum(){
   h+='</table><div style="height:10px"></div><table class="kv"><tr><th>LG사급 마감 전표</th><th>구분</th><th>일자</th><th>수량</th><th>마감금액</th><th>ERP 마진</th></tr>';
   h+=lgc.length?lgc.map(s=>`<tr><td class="l">${esc(s.slip_no||'')}</td><td class="l">${s.source_type==='직거래마감'?'직거래':'LG전자'}</td><td class="l">${esc(s.slip_date)}</td><td>${fmt((FIRST[s.id]||{}).qty||0)}</td><td>${fmt(SV(s))}</td><td>${s.margin_amt==null?'-':fmt(s.margin_amt)}</td></tr>`).join(''):'<tr><td class="l" colspan="6">이 기간 LG사급 마감 전표 없음</td></tr>';
   h+='</table>';
+  const sg={};SGS.forEach(r=>{const x=sg[r.partner_name]||(sg[r.partner_name]=[0,0,0,0,0,0]);['opening','sup','lg','dt','ret','closing'].forEach((k,i)=>x[i]+=num(r[k]));});const sk=Object.keys(sg);
+  if(sk.length){const row=(n,v)=>`<tr><td class="l">${esc(n)}</td>${v.map(q=>`<td>${fmt(q)}</td>`).join('')}</tr>`;
+    h+='<div style="height:10px"></div><table class="kv"><tr><th>LG사급 수량</th><th>기초 이월</th><th>공급</th><th>LG전자</th><th>직거래</th><th>반납</th><th>이월</th></tr>'+sk.map(k=>row(k,sg[k])).join('')+row('합계',[0,1,2,3,4,5].map(i=>sk.reduce((a,k)=>a+sg[k][i],0)))+'</table>';}
   document.getElementById('sumLg').innerHTML=h;
 }
 // (V20261222) 기타 항목별 — 매입·매출 구분, 항목별 전표 수·금액
