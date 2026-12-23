@@ -529,9 +529,9 @@ function applyTk(l,tp){const k=tkOf(tp,l.trade_kind);if(k.price_zero)l.unit_pric
 function tkEtc(tp,name){return (tkOf(tp,name).grp||'부품')==='기타';}
 function tkGrpList(tp,grp,cur){return tkList(tp,cur).filter(k=>(k.grp||'부품')===grp);}
 function tkAuto(tp,code){const k=TKINDS.find(k=>k.slip_type===tp&&k.is_active&&(k.item_codes||[]).includes(String(code||'').trim()));return k?k.name:null;}
-// (V20261223-10) 여러 비용이 섞여 쓰이는 공용 품목코드 — 매출에서는 기타 항목을 사람이 직접 골라야 저장됨
+// (V20261223-10) 여러 비용이 섞여 쓰이는 공용 품목코드 — 기타 항목을 사람이 직접 골라야 저장됨 (V20261223-11 매입도 적용)
 const TK_MUST=['1000-01'];
-function tkMust(tp,code){return tp==='매출'&&TK_MUST.includes(String(code||'').trim());}
+function tkMust(tp,code){return TK_MUST.includes(String(code||'').trim());}
 function tkAsk(l,tp){return tkMust(tp,l.item_code)&&(l._tkAsk||!tkEtc(tp,l.trade_kind));}   // 아직 항목을 고르지 않은 줄
 // 업로드 칸 값 → 거래구분. 비우거나 「부품」이면 품목코드 자동 → 일반, 「기타」만 적으면 품목코드 자동(없으면 '' = 오류)
 function tkCell(v,tp,code){const x=String(v==null?'':v).trim();if(!x||x==='부품')return tkAuto(tp,code)||(tkMust(tp,code)?'':'일반');if(x==='기타')return tkAuto(tp,code)||'';return x;}
@@ -1794,7 +1794,7 @@ function renderSlip(){
       recalcLine(l);syncHead();if(was.price_zero&&!k.price_zero&&!num(l.unit_price))fillLastPrices([i]).then(renderSlip);else renderSlip();}));
     document.querySelectorAll('#tLines input[data-etc]').forEach(cb=>cb.addEventListener('change',()=>{const i=+cb.dataset.i,l=curLines[i];const was=tkOf(curSlip.slip_type,l.trade_kind);
       const a=tkAuto(curSlip.slip_type,l.item_code);const list=tkGrpList(curSlip.slip_type,cb.checked?'기타':'부품','');
-      l.trade_kind=cb.checked?((a&&tkEtc(curSlip.slip_type,a))?a:(list[0]?list[0].name:'일반')):'일반';l._tkMan=true;l._tkAsk=cb.checked&&tkMust(curSlip.slip_type,l.item_code)&&!a;
+      l.trade_kind=cb.checked?((a&&tkEtc(curSlip.slip_type,a))?a:((tkMust(curSlip.slip_type,l.item_code)?list.find(k=>!k.price_zero):list[0])||{name:'일반'}).name):'일반';l._tkMan=true;l._tkAsk=cb.checked&&tkMust(curSlip.slip_type,l.item_code)&&!a;
       if(was.stock_dir==='역')l.qty=Math.abs(num(l.qty));if(cb.checked)l._hint='기타 — 단가표·재고와 상관없음';
       recalcLine(l);syncHead();if(!cb.checked&&!num(l.unit_price))fillLastPrices([i]).then(renderSlip);else renderSlip();}));
     document.querySelectorAll('#tLines input[data-f]').forEach(inp=>{
@@ -1823,7 +1823,7 @@ function warnText(w){
 // 매입: 스마트전자 외 메이커를 넣으면 창고를 본사로 자동 선택 (스마트전자는 직접 고름)
 // 품목코드를 넣으면 정해진 기타 항목 자동 선택 (직접 바꾼 줄은 그대로)
 function tkAutoLine(l){const tp=curSlip.slip_type;if(l._tkAsk&&!tkMust(tp,l.item_code)){l._tkAsk=false;l._tkMan=false;l.trade_kind='일반';}
-  if(tkMust(tp,l.item_code)&&!tkEtc(tp,l.trade_kind)){const e0=tkGrpList(tp,'기타','')[0];if(e0){l.trade_kind=e0.name;l._tkAsk=true;l._hint='기타 항목을 골라 주세요';}return;}
+  if(tkMust(tp,l.item_code)&&!tkEtc(tp,l.trade_kind)){const e0=tkGrpList(tp,'기타','').find(k=>!k.price_zero);if(e0){l.trade_kind=e0.name;l._tkAsk=true;l._hint='기타 항목을 골라 주세요';}return;}
   if(l._tkMan||(l.trade_kind||'일반')!=='일반')return;const a=tkAuto(curSlip.slip_type,l.item_code);if(a)l.trade_kind=a;}
 /* (V20261222-09) 전표 창 품목별 마진·현재고 — 화면을 다시 그리지 않고 칸만 채움(입력 중인 칸 유지). 마진은 거래명세서에 나오지 않음 */
 let SINF={k:'',cost:{},stk:{},pr:{}},SINF_SEQ=0;
