@@ -259,6 +259,7 @@ grep -n "Courier\|monospace" file.html
 | `mfg_production.html` | 생산관리 |
 | `kpi_shipping.html` | KPI 출하관리 |
 | `import.html` | 수입통관 (개발 예정) |
+| `psi.html` | PSI 관리 (1단계: 구매영업2팀 스마트전자 발주 대비, 조회) |
 | `smerp_dict.html` | SMERP 사전 (한·영·중, 화면 번역 사전·업무 용어) |
 
 ---

@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<script src="smerp-session.js?v=2"></script>
+<script src="i18n.js?v=20261119e"></script>
+<script src="smerp-pager.js?v=1"></script>
+<script src="smerp-auth.js?v=3" data-screen="psi"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PSI 관리 | SMERP</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="smerp-mobile.css?v=1">
+<script src="smerp-mobile.js?v=1" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+<link rel="stylesheet" href="smerp-ui.css?v=20261213">
+<script src="smerp-keys.js?v=1"></script>
+<style>
+/* psi.html v1.0 (2026-12-23) — PSI 관리 1단계: 구매영업2팀(스마트전자) 발주 대비, 조회 전용
+   자료: DB 함수 psi_smart_order_data() 한 번 호출(권한 psi 확인). 파일에는 수량을 넣지 않음(공개 저장소)
+   기준: 메이커품번 합산(매출처·창고·ERP코드 구분 없음). 입고는 먼저 발주한 달부터 차감
+   설계·다음 단계: 프로젝트 문서 SME_PSI관리_기획안_20261223.md */
+:root{color-scheme:light;--pt:#1B3A6B;--ptd:#142C52;--sub:#EEF0F3;--ln:#C7CCD4;--ts:#4b5565;--rd:#B3261E;--br:#C8001E}
+*{box-sizing:border-box;margin:0;min-width:0}
+body{background:#fff;color:#111827;font:13px/1.5 'Noto Sans KR',sans-serif;overflow-x:clip}
+.w{padding:0 27px 30px}
+button,select,input{font:inherit;color:#111827;border:1px solid var(--ln);border-radius:2px;background:#fff;padding:5px 10px}
+button{cursor:pointer}button:hover{border-color:var(--pt);color:var(--pt)}:focus-visible{outline:2px solid var(--pt);outline-offset:1px}
+.top{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 -27px;padding:11px 27px;border-bottom:2px solid var(--pt)}
+.tag{background:var(--br);color:#fff;font-weight:700;font-size:14px;padding:4px 9px;border-radius:2px}
+h1{font-size:17px}.cy{color:var(--ts)}.sp{flex:1}.nav{display:flex;gap:6px;flex-wrap:wrap}.nav .hm,.on,.on:hover{background:var(--pt);border-color:var(--pt);color:#fff}
+.view{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:12px 0 8px;font-size:14px}.view b{background:var(--pt);color:#fff;padding:5px 13px;border-radius:2px}
+.inf{border:1px solid var(--ln);background:var(--sub);padding:8px 11px;line-height:1.7}
+.warn{border:1px solid #e0b84f;background:#fff8e5;padding:8px 11px;margin-top:8px;line-height:1.7}
+.kp{display:flex;flex-wrap:wrap;gap:4px 28px;margin:12px 0 6px;font-size:13px}.kp b{font-size:19px;margin-left:5px;font-variant-numeric:tabular-nums}
+.ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:6px}.ctl label{display:inline-flex;gap:6px;align-items:center}
+.r,.kp .r{color:var(--rd);font-weight:700}
+.tbl-scroll{overflow:auto;max-height:560px;border:1px solid var(--ln)}
+.tbl-scroll table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12.5px}
+.tbl-scroll thead th{position:sticky;top:0;z-index:3;background:#DCE5F2;padding:8px 6px;font-weight:700;border-right:1px solid #c5d0e2;border-bottom:2px solid #98A0AB;user-select:none;cursor:pointer;line-height:1.35;overflow:hidden}
+tbody td{color:#111827;padding:5px 8px;border-right:1px solid #e8edf5;border-bottom:1px solid #DFE3E8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#fff}
+tbody td:last-child{border-right:0}tbody tr:hover td{background:#EDF1F7}
+.n{text-align:right;font-variant-numeric:tabular-nums}.c{text-align:center}
+.fx{position:sticky;left:0;z-index:2}.tbl-scroll thead .fx{z-index:4}
+.fx small{display:block;color:var(--ts);font-size:11.5px;overflow:hidden;text-overflow:ellipsis}
+.pn{border:0;background:none;padding:0;color:#1a4fb4;font-weight:700}.pn:hover{text-decoration:underline}
+.col-resizer{position:absolute;right:0;top:0;bottom:0;width:6px;cursor:col-resize}
+.how{color:var(--ts);margin-top:8px;line-height:1.7}.ld{padding:40px 0;font-size:14px}
+dialog{border:1px solid #8fa0bb;border-radius:3px;width:min(600px,calc(100vw - 24px));max-height:88vh;padding:16px 18px;margin:auto;color:#111827}
+dialog::backdrop{background:#0006}dialog h2{font-size:16px}dialog h3{font-size:13.5px;margin:14px 0 5px}dialog table{width:100%;border-collapse:collapse}
+dialog th{background:var(--sub);padding:5px;border:1px solid #DFE3E8}dialog td{border:1px solid #DFE3E8}.end{text-align:right;margin-top:12px}
+@media(max-width:700px){.w{padding:0 12px 24px}.top{margin:0 -12px;padding:11px 12px}.fx{max-width:150px}}
+</style>
+</head>
+<body><div class="w">
+<div class="top"><span class="tag">SME</span><h1>PSI 관리</h1><span class="cy">1단계 조회</span><span class="sp"></span>
+<div class="nav" data-perm="v"><button id="rl">↻ 새로 불러오기</button><button id="nw" title="SMERP 메인을 새 탭으로 엽니다 (현재 화면 유지)">⧉ 새창열기</button><button id="bk">← 뒤로</button><button id="hm" class="hm">⌂ 홈</button></div></div>
+<div class="ld" id="ld">자료를 불러오는 중입니다.</div>
+<div id="bd" data-perm="v" style="display:none">
+<div class="view"><b>구매영업2팀 · 발주 대비</b><span>스마트전자에 발주한 것이 제때 들어오는지 품번별로 합산해 봅니다. 발주 − 입고 = 미입고 잔량</span></div>
+<div class="inf" id="inf"></div><div class="warn" id="warn" style="display:none"></div>
+<div class="kp" id="kp"></div>
+<div class="ctl"><label>보기 <select id="fl"><option value="ord">발주 있는 품번</option><option value="late">지난달까지 덜 들어온 품번</option><option value="short">부족 예상 품번</option><option value="neg">현재고 0 미만</option><option value="all">전체 품번</option></select></label>
+<label>품번 <input id="q" placeholder="메이커품번 · LG품번 · ERP코드" size="26"></label><button id="xl" data-perm="v">엑셀 다운로드</button><span class="sp"></span><span id="ps"></span></div>
+<div class="tbl-scroll" id="tw"></div><div id="pb"></div>
+<div class="how">현재고 = 기준 재고 + 그 뒤 확정 매입 − 확정 매출. 입고는 먼저 발주한 달부터 뺍니다. 확보 개월 = (현재고 + 미입고 합계) ÷ 월평균 출고. 부족 예상일은 앞으로 월평균만큼 나가고, 남은 발주는 그 달 마지막 영업일에, 지난달까지 덜 들어온 수량은 이번 달 마지막 영업일에 들어온다고 보고 계산합니다.</div>
+</div></div>
+<dialog id="dlg"></dialog>
+<script>
+'use strict';
+/* 계산 (화면과 분리) — 시험: window.PSI_CALC */
+const PSI_CALC=(function(){
+ const iso=d=>d.toISOString().slice(0,10),at=s=>new Date(s+'T00:00:00Z'),add=(s,n)=>iso(new Date(at(s).getTime()+n*864e5));
+ const nextYm=m=>{let y=+m.slice(0,4),k=+m.slice(5)+1;if(k>12){k=1;y++}return y+'-'+String(k).padStart(2,'0')};
+ function make(D){
+  const hol=new Set(D.hol||[]),off=s=>{const w=at(s).getUTCDay();return w===0||w===6||hol.has(s)};
+  const cur=D.today.slice(0,7),ms=(D.months||[]).slice().sort(),past=ms.filter(m=>m<cur),fut=ms.filter(m=>m>=cur);
+  const endM=nextYm(ms.length&&ms[ms.length-1]>cur?ms[ms.length-1]:cur);                       // 마지막 발주 달의 다음 달까지 계산
+  const start=D.last_out&&D.last_out>=D.today?add(D.today,1):D.today;                          // 오늘 매출이 확정돼 있으면 내일부터
+  const days=[],cnt={},lastBiz={};
+  for(let s=cur+'-01';s.slice(0,7)<=endM;s=add(s,1)){const m=s.slice(0,7),b=!off(s);if(b){cnt[m]=(cnt[m]||0)+1;lastBiz[m]=s}if(s>=start)days.push([s,b,m])}
+  const arr=m=>lastBiz[m]&&lastBiz[m]>=start?lastBiz[m]:start;
+  const sm=[];{let m=D.sales_ym;for(let i=0;i<3;i++){sm.unshift(m);let y=+m.slice(0,4),k=+m.slice(5)-1;if(k<1){k=12;y--}m=y+'-'+String(k).padStart(2,'0')}}
+  function row(x){
+   const o=x.o||{},r=x.r||{},got=Object.values(r).reduce((a,b)=>a+ +b,0);let g=Math.max(0,got);
+   const left={};ms.forEach(m=>{const q=+o[m]||0,u=Math.min(q,g);left[m]=q-u;g-=u});
+   const now=(+x.q||0)+(+x.i||0)-(+x.u||0),sale=sm.map(m=>+(x.s||{})[m]||0),avg=Math.max(0,sale.reduce((a,b)=>a+b,0)/3);
+   const s=a=>a.reduce((p,m)=>p+(+o[m]||0),0),late=past.reduce((p,m)=>p+left[m],0),open=ms.reduce((p,m)=>p+left[m],0);
+   const inn={};if(late)inn[arr(cur)]=late;fut.forEach(m=>{if(left[m]){const d=arr(m);inn[d]=(inn[d]||0)+left[m]}});
+   let sh='',v=now;if(avg>0&&now>=0)for(const[d,b,m]of days){v+=(inn[d]||0)-(b?avg/cnt[m]:0);if(v<-.5){sh=d;break}}
+   return{x,pn:x.pn,ord:s(ms),po:s(past),got,late,left,open,over:g,now,avg,sale,sh,neg:now<0,has:ms.some(m=>o[m]!=null),cv:avg>0?(now+open)/avg:null};
+  }
+  return{row,past,fut,ms,sm,endM,start};
+ }
+ return{make};
+})();window.PSI_CALC=PSI_CALC;
+
+function boot(D){
+ const $=s=>document.querySelector(s),E=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),f=v=>Math.round(v).toLocaleString('ko-KR');
+ const C=PSI_CALC.make(D),R=(D.rows||[]).map(C.row),mo=m=>+m.slice(5)+'월',ymk=m=>`${m.slice(0,4)}년 ${+m.slice(5)}월`,dk=d=>`${+d.slice(5,7)}/${+d.slice(8)}`,dy=d=>(d.slice(0,4)!==D.today.slice(0,4)?d.slice(2,4)+'년 ':'')+dk(d);
+ const P=C.past,pl=!P.length?'지난달':P.length===1?mo(P[0]):`${+P[0].slice(5)}~${mo(P[P.length-1])}`;
+ const till=mo(C.endM)+'까지 가능';
+ const COL=[['pn','품번',190,x=>x.pn],['now','현재고',104,x=>x.now],['avg','월평균 출고',104,x=>x.avg],
+  ...(P.length?[['po',pl+' 발주',104,x=>x.po]]:[]),['got','들어온 수량',104,x=>x.got],...(P.length?[['late',pl+' 미입고',104,x=>x.late]]:[]),
+  ...C.fut.map(m=>['m'+m,mo(m)+' 잔량',104,x=>x.left[m]]),['open','미입고 합계',112,x=>x.open],['cv','확보 개월',82,x=>x.cv??1e9],['sh','부족 예상일',104,x=>x.neg?'0':x.sh||(x.avg?'8':'9')]];
+ const LW='psi_ord_w_v1';let W={};try{W=JSON.parse(localStorage.getItem(LW)||'{}')||{}}catch(e){}
+ const S={fl:'ord',q:'',k:P.length?'late':'open',asc:false,pg:1};let drag=false;
+ const list=()=>{const q=S.q.trim().toLowerCase();return R.filter(x=>(S.fl==='all'||S.fl==='ord'&&x.has||S.fl==='late'&&x.late>0||S.fl==='short'&&x.sh||S.fl==='neg'&&x.neg)&&(!q||[x.pn,x.x.cs,x.x.lg,x.x.ds].join(' ').toLowerCase().includes(q)))};
+ const sorted=A=>{const g=COL.find(c=>c[0]===S.k)[3];return A.map(x=>[g(x),x]).sort((a,b)=>(a[0]<b[0]?-1:a[0]>b[0]?1:0)*(S.asc?1:-1)||b[1].open-a[1].open).map(a=>a[1])};
+ $('#inf').innerHTML=`기준 재고 <b>${ymk(D.stock_ym)} 말</b> · 매출 반영 <b>${D.last_out?dk(D.last_out)+'까지':'없음'}</b> · 발주 <b>${D.order_date?dk(D.order_date)+' 발주분까지':'없음'}</b> · 입고 <b>${D.last_in?dk(D.last_in)+'까지':ymk(D.buy_ym)+'까지'}</b>`;
+ if(!D.last_in&&D.buy_ym<D.today.slice(0,7)){$('#warn').style.display='';$('#warn').innerHTML=`<b>이번 달 매입 전표가 없습니다.</b> 이번 달에 들어온 수량이 빠져 있어 현재고는 실제보다 적고, 미입고 잔량은 실제보다 많을 수 있습니다.`}
+ const O=R.filter(x=>x.has),k=(t,v,r)=>`<span>${t}<b class="${r?'r':''}">${f(v)}</b></span>`;
+ $('#kp').innerHTML=k('발주 있는 품번',O.length)+(P.length?k(pl+' 발주가 덜 들어온 품번',O.filter(x=>x.late>0).length,1)+k('덜 들어온 수량',O.reduce((a,x)=>a+x.late,0),1):'')+k('미입고 합계',O.reduce((a,x)=>a+x.open,0))+k('현재고 0 미만',R.filter(x=>x.neg).length,1);
+ const shT=x=>x.neg?'<span class="r">확인 필요</span>':x.sh?`<span class="r">${dy(x.sh)}</span>`:x.avg?till:'출고 없음';
+ const val=(x,c)=>{const v=c[3](x);
+  if(c[0]==='pn'){const cs=x.x.cs.split(', ');return`<td class="fx" title="${E(x.x.ds||'')}"><button class="pn no-i18n" data-perm="v" data-pn="${E(x.pn)}">${E(x.pn)}</button><small class="no-i18n">${E(cs[0])}${cs.length>1?' +'+(cs.length-1):''}${x.x.lg?' · '+E(x.x.lg):''}</small></td>`}
+  if(c[0]==='sh')return`<td class="c">${shT(x)}</td>`;if(c[0]==='cv')return`<td class="n">${x.cv==null?'-':x.cv.toFixed(1)}</td>`;
+  return`<td class="n">${v?`<span class="${v<0||c[0]==='late'?'r':''}">${c[0]==='open'?'<b>'+f(v)+'</b>':f(v)}</span>`:'-'}</td>`};
+ function draw(){
+  const A=sorted(list()),by=SmerpPager.size('psi_ord',A.length),N=Math.max(1,Math.ceil(A.length/by));S.pg=Math.min(S.pg,N);
+  const w=COL.map(c=>W[c[0]]||c[2]),tw=$('#tw'),sl=tw.scrollLeft;
+  tw.innerHTML=`<table style="width:${w.reduce((a,b)=>a+b,0)}px"><colgroup>${w.map(x=>`<col style="width:${x}px">`).join('')}</colgroup><thead><tr>${COL.map((c,i)=>`<th class="${i?'':'fx'}" data-k="${c[0]}"><span>${c[1]}</span>${S.k===c[0]?(S.asc?' ↑':' ↓'):''}<span class="col-resizer" data-w="${i}"></span></th>`).join('')}</tr></thead><tbody>${A.slice((S.pg-1)*by,S.pg*by).map(x=>`<tr>${COL.map(c=>val(x,c)).join('')}</tr>`).join('')||`<tr><td colspan="${COL.length}" style="padding:22px">조건에 맞는 품번이 없습니다.</td></tr>`}</tbody></table>`;
+  tw.scrollLeft=sl;SmerpPager.render({key:'psi_ord',total:A.length,page:S.pg,go:p=>{S.pg=p;draw()},box:'pb',slot:'ps',wrap:'#tw',fit:true});
+ }
+ function detail(pn){const x=R.find(r=>r.pn===pn),o=x.x.o||{},r=x.x.r||{},ms=[...new Set([...C.ms,...Object.keys(r)])].sort(),line=(a,b)=>`<tr><td>${a}</td><td class="n">${b}</td></tr>`;
+  $('#dlg').innerHTML=`<h2 class="no-i18n">${E(x.pn)}</h2><div class="cy no-i18n">${E(x.x.ds||'')} · ${E(x.x.cs)}</div>
+  <h3>월별 발주와 입고</h3><table><thead><tr><th>월</th><th>발주</th><th>입고</th><th>미입고 잔량</th></tr></thead><tbody>${ms.map(m=>`<tr><td class="c">${ymk(m)}</td><td class="n">${o[m]?f(o[m]):'-'}</td><td class="n">${r[m]?f(r[m]):'-'}</td><td class="n">${x.left[m]?f(x.left[m]):'-'}</td></tr>`).join('')}</tbody></table>${x.over?`<div class="how">발주보다 더 들어온 수량 <b>${f(x.over)}</b></div>`:''}
+  <h3>현재고</h3><table><tbody>${line(ymk(D.stock_ym)+' 말 재고',f(x.x.q||0))}${line('그 뒤 확정 매입',f(x.x.i||0))}${line('그 뒤 확정 매출',f(x.x.u||0))}${line('<b>현재고</b>',`<b class="${x.neg?'r':''}">${f(x.now)}</b>`)}</tbody></table>
+  <h3>최근 3개월 출고</h3><table><tbody>${C.sm.map((m,i)=>line(ymk(m),f(x.sale[i]))).join('')}${line('<b>월평균 출고</b>',`<b>${f(x.avg)}</b>`)}</tbody></table>
+  ${x.x.cu?`<h3>매출처별 출고 (최근 3개월)</h3><table><tbody class="no-i18n">${x.x.cu.map(c=>line(E(c[0]),f(c[1]))).join('')}</tbody></table>${x.x.n>5?`<div class="how">많이 나간 5곳만 표시했습니다. 전체 ${x.x.n}곳</div>`:''}`:''}
+  <div class="end"><button id="cl" data-perm="v">닫기</button></div>`;$('#dlg').showModal()}
+ document.addEventListener('click',e=>{const t=e.target,h=t.closest('th[data-k]');
+  if(t.dataset&&t.dataset.pn)detail(t.dataset.pn);else if(t.id==='cl'||t.id==='dlg')$('#dlg').close();
+  else if(h&&!t.dataset.w&&!drag){const c=h.dataset.k;S.asc=S.k===c?!S.asc:(c==='pn'||c==='sh'||c==='cv');S.k=c;S.pg=1;draw()}});
+ $('#fl').onchange=e=>{S.fl=e.target.value;S.pg=1;if(S.fl==='short'){S.k='sh';S.asc=true}draw()};$('#q').oninput=e=>{S.q=e.target.value;S.pg=1;draw()};
+ $('#xl').onclick=()=>{const T=window.SMERP_I18N&&SMERP_I18N.t?s=>SMERP_I18N.t(s)||s:s=>s,A=sorted(list());
+  const rows=[['품번','ERP코드','LG품번','품명',...COL.slice(1).map(c=>c[1])].map(T),...A.map(x=>[x.pn,x.x.cs,x.x.lg||'',x.x.ds||'',...COL.slice(1).map(c=>c[0]==='sh'?(x.neg?T('확인 필요'):x.sh||''):c[0]==='cv'?(x.cv==null?'':Math.round(x.cv*10)/10):Math.round(c[3](x)))])];
+  const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=rows[0].map((_,i)=>({wch:i===3?34:i<3?18:13}));
+  Object.keys(ws).forEach(a=>{if(a[0]!=='!'&&ws[a].t==='n')ws[a].z='#,##0.##'});const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'PSI');XLSX.writeFile(wb,`PSI_스마트전자_발주대비_${D.today}.xlsx`)};
+ document.addEventListener('pointerdown',e=>{if(!e.target.dataset||e.target.dataset.w==null)return;e.preventDefault();const i=+e.target.dataset.w,tb=e.target.closest('table'),cs=[...tb.querySelectorAll('col')],x0=e.clientX,w0=parseInt(cs[i].style.width),t0=parseInt(tb.style.width);
+  const mv=v=>{const z=Math.max(50,w0+v.clientX-x0);drag=true;cs[i].style.width=z+'px';tb.style.width=t0+z-w0+'px';W[COL[i][0]]=z},up=()=>{removeEventListener('pointermove',mv);removeEventListener('pointerup',up);try{localStorage.setItem(LW,JSON.stringify(W))}catch(e){}setTimeout(()=>{drag=false},0)};addEventListener('pointermove',mv);addEventListener('pointerup',up)});
+ $('#ld').style.display='none';$('#bd').style.display='';draw();
+}
+(function(){
+ const g=i=>document.getElementById(i);
+ g('rl').onclick=()=>location.reload();g('bk').onclick=()=>{if(history.length>1)history.back();else location.href='index.html'};g('hm').onclick=()=>{location.href='index.html'};
+ g('nw').onclick=()=>{const w=window.open('index.html','_blank');if(!w)alert('팝업이 차단되어 새 탭을 열 수 없습니다.\n주소창의 팝업 차단 아이콘에서 허용해주세요.')};
+ const bad=m=>{g('ld').textContent='자료를 불러오지 못했습니다. 「새로 불러오기」를 눌러 주세요. ('+m+')'};
+ const sb=supabase.createClient('https://muxuhrbsbrstmrrvlupw.supabase.co','sb_publishable_RYvQTDoDvwTuVPezpIeotg_EDSd9Wbb');
+ sb.rpc('psi_smart_order_data').then(({data,error})=>{if(error)return bad(error.message);if(!data||!data.allowed){g('ld').textContent='이 화면을 볼 권한이 없습니다.';return}boot(data)}).catch(e=>bad(e.message));
+})();
+</script>
+</body>
+</html>
