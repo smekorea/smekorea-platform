@@ -273,7 +273,7 @@ function closeOv(id){$(id).classList.remove('on');}
 const canDo=a=>!window.SMERP_AUTH||SMERP_AUTH.can(a);
 
 // ══ 자료 ══
-const D={plan:[],job:[],result:[],capa:[],set:null,bom:[],bm:[],stock:[],hol:new Set(),lm:[]};
+const D={alias:[],plan:[],job:[],result:[],capa:[],set:null,bom:[],bm:[],stock:[],hol:new Set(),lm:[]};
 let READY=false,CAPA=K.capaIndex([]),PT={},MODELS=[],BOMOF={};
 async function fetchAll(tb,ords,sel){
   let page=0,all=[];
@@ -289,19 +289,20 @@ async function fetchAll(tb,ords,sel){
 const LOAD={
   plan:()=>fetchAll('mfg_prod_plan',['lg_date','id']),job:()=>fetchAll('mfg_prod_job'),result:()=>fetchAll('mfg_prod_result'),capa:()=>fetchAll('mfg_prod_capa'),
   set:async()=>{const {data,error}=await sb.from('mfg_prod_set').select('*').eq('id',1).single();if(error)throw error;return data;},
-  bom:()=>fetchAll('mfg_bom',['id'],'id,lg_pn,process,description'),bm:()=>fetchAll('mfg_bom_model',['lg_pn','model_code'],'lg_pn,model_code,qty'),
+  alias:()=>fetchAll('mfg_part_alias',['bom_pn'],'bom_pn,stock_pn'),bom:()=>fetchAll('mfg_bom',['id'],'id,lg_pn,process,description'),bm:()=>fetchAll('mfg_bom_model',['lg_pn','model_code'],'lg_pn,model_code,qty'),
   stock:()=>fetchAll('mfg_stock_current',['location','lg_pn','lot_no'],'location,lg_pn,lot_no,qty'),
   hol:async()=>new Set((await fetchAll('kr_holidays',['d'],'d')).map(r=>r.d)),lm:()=>fetchAll('mfg_line_model',['id'],'id,barcode_val')
 };
 function index(){
   CAPA=K.capaIndex(D.capa);PT={};BOMOF={};
-  const pr={},ds={};D.bom.forEach(b=>{pr[b.lg_pn]=b.process;ds[b.lg_pn]=b.description;});
+  const AL={},pr={},ds={},real=p=>AL[p]||p;D.alias.forEach(a=>AL[a.bom_pn]=a.stock_pn);      // BOM 품번과 입고 품번이 다른 같은 부품은 재고 품번으로 계산
+  D.bom.forEach(b=>{pr[b.lg_pn]=b.process;ds[b.lg_pn]=b.description;});
   const set=new Set();
   D.bm.forEach(r=>{
     const f=(String(r.model_code).toUpperCase().match(/(TOP|BOT)$/)||[])[1],m=K.model(r.model_code);set.add(m);
     const smt=pr[r.lg_pn]==='SMT',p=smt?(f==='BOT'?'SMT BOT':'SMT TOP'):'조립';     // PCB·마이컴·조립 부품은 조립 공정에서 쓰는 것으로 봄
     if(smt)PT[p+'|'+m]=(PT[p+'|'+m]||0)+(+r.qty||0);
-    (BOMOF[m]=BOMOF[m]||[]).push({pn:r.lg_pn,p,q:+r.qty||0,ds:ds[r.lg_pn],pr:pr[r.lg_pn]});
+    (BOMOF[m]=BOMOF[m]||[]).push({pn:real(r.lg_pn),p,q:+r.qty||0,ds:ds[r.lg_pn],pr:pr[r.lg_pn]});
   });
   D.lm.forEach(r=>set.add(K.model(r.barcode_val)));D.plan.concat(D.capa).forEach(r=>set.add(r.model_code));set.delete('');
   MODELS=[...set].sort();
