@@ -563,8 +563,19 @@
         </div>
         <div class="form-group">
           <div class="form-label">출하일자 <span class="req">*</span></div>
-          <input type="date" class="form-input" id="inShipDate">
+          <input type="date" class="form-input" id="inShipDate" onchange="slipDateSync('in')">
         </div>
+      </div>
+      <div class="form-row form-row-3">
+        <div class="form-group">
+          <div class="form-label">매출 전표일</div>
+          <input type="date" class="form-input" id="inSlipDate" onchange="slipDateUI('in')">
+        </div>
+        <div class="form-group" id="inSlipWhyBox" style="grid-column: span 2;display:none;">
+          <div class="form-label">전표일을 바꾸는 사유 <span class="req">*</span></div>
+          <input type="text" class="form-input" id="inSlipWhy" placeholder="예) 1월 매출로 협의">
+        </div>
+        <div id="inSlipNote" style="grid-column: 1 / -1;display:none;font-size:12px;color:#B54708;"></div>
       </div>
       <div class="form-row form-row-3">
         <div class="form-group">
@@ -693,7 +704,7 @@
         <div class="form-row">
           <div class="form-group">
             <div class="form-label">출하일자</div>
-            <input type="date" class="form-input" id="editShipDate">
+            <input type="date" class="form-input" id="editShipDate" onchange="slipDateSync('edit')">
           </div>
           <div class="form-group">
             <div class="form-label">납품처 (물건이 가는 곳) <span class="req">*</span></div>
@@ -703,6 +714,17 @@
             </div>
             <div class="cust-ac-msg" id="editCustAcMsg"></div>
           </div>
+        </div>
+        <div class="form-row form-row-3">
+        <div class="form-group">
+          <div class="form-label">매출 전표일</div>
+          <input type="date" class="form-input" id="editSlipDate" onchange="slipDateUI('edit')">
+        </div>
+        <div class="form-group" id="editSlipWhyBox" style="grid-column: span 2;display:none;">
+          <div class="form-label">전표일을 바꾸는 사유 <span class="req">*</span></div>
+          <input type="text" class="form-input" id="editSlipWhy" placeholder="예) 1월 매출로 협의">
+        </div>
+        <div id="editSlipNote" style="grid-column: 1 / -1;display:none;font-size:12px;color:#B54708;"></div>
         </div>
         <div class="form-row">
           <div class="form-group">
@@ -1460,8 +1482,39 @@ function openNewWindow(){
   const w = window.open('index.html', '_blank');
   if(!w) alert('팝업이 차단되어 새 탭을 열 수 없습니다.\n주소창의 팝업 차단 아이콘에서 허용해주세요.');
 }
+  // ── 매출 전표일 (V20261224-05) — 기본은 출하일. 직거래만 다른 날짜로 전표를 만들 수 있음 ──
+  const SLIPD = { in: '', edit: '' };   // 직전 출하일 — 전표일을 따로 고르지 않았으면 출하일을 따라감
+  function slipDateInit(m, ship, slip, why) {
+    SLIPD[m] = ship || '';
+    document.getElementById(m + 'SlipDate').value = slip || ship || '';
+    document.getElementById(m + 'SlipWhy').value = why || '';
+    slipDateUI(m);
+  }
+  function slipDateSync(m) {
+    const ship = document.getElementById(m + 'ShipDate').value, el = document.getElementById(m + 'SlipDate');
+    if (!el.value || el.value === SLIPD[m] || el.value < ship) el.value = ship;
+    SLIPD[m] = ship; slipDateUI(m);
+  }
+  function slipDateUI(m) {
+    const ship = document.getElementById(m + 'ShipDate').value, slip = document.getElementById(m + 'SlipDate').value, diff = !!slip && slip !== ship;
+    document.getElementById(m + 'SlipWhyBox').style.display = diff ? '' : 'none';
+    const n = document.getElementById(m + 'SlipNote'); n.style.display = diff ? '' : 'none';
+    n.textContent = diff ? '매출·재고·거래명세서 날짜는 전표일로 잡힙니다. 출하일은 그대로입니다. LG사급 품목에는 적용하지 않습니다.' : '';
+  }
+  // 저장할 값. 잘못되면 안내하고 null
+  function slipDateRead(m) {
+    const ship = document.getElementById(m + 'ShipDate').value, slip = document.getElementById(m + 'SlipDate').value, why = document.getElementById(m + 'SlipWhy').value.trim();
+    if (!slip || slip === ship) return { slip_date: null, slip_date_reason: null };
+    const e = new Date(ship + 'T00:00:00'), x = new Date(e.getFullYear(), e.getMonth() + 3, 0), max = x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
+    if (slip < ship) { alert('매출 전표일은 출하일보다 빠를 수 없습니다.'); return null; }
+    if (slip > max) { alert('매출 전표일은 출하한 달부터 두 달 뒤 말일까지 고를 수 있습니다.'); return null; }
+    if (!why) { alert('전표일을 바꾸는 사유를 입력하세요.'); return null; }
+    return { slip_date: slip, slip_date_reason: why };
+  }
+
   function openInputModal() {
     document.getElementById('inShipDate').value = todayStr();
+    slipDateInit('in', todayStr());
     document.getElementById('inDeptSelect').value = '';
     document.getElementById('inManagerSelect').innerHTML = '<option value="">부서 먼저 선택</option>';
     document.getElementById('inRecvDeptSelect').value = '';
@@ -2741,6 +2794,7 @@ function openNewWindow(){
     if (!deptVal) { showToast('⚠ 입력 부서를 선택해주세요', true); return; }
     if (!manager)  { showToast('⚠ 담당자를 선택해주세요', true); return; }
     if (!shipDate) { showToast('⚠ 출하 일자를 선택해주세요', true); return; }
+    const slipD = slipDateRead('in'); if (!slipD) return;
     // 매출처명은 partners 마스터에 등록된 정식명만 허용 (직접입력 · 거래명세표 자동채움 모두 포함)
     const customerOfficial = validateCustomerOrWarn('inCustomer','custAcList','custAcMsg');
     if (!customerOfficial) return;
@@ -2777,7 +2831,8 @@ function openNewWindow(){
       pack_done: `${packQty}${unit.value}`,
       ship_done: '미완료',
       lot_required: lotRequired,
-      lot_status: lotRequired ? '대기' : null
+      lot_status: lotRequired ? '대기' : null,
+      ...slipD
     };
 
     try {
@@ -2837,6 +2892,7 @@ function openNewWindow(){
     document.getElementById('origInfo').innerHTML = `
       <div class="orig-row"><span class="orig-label">등록일시</span><span>${fmtDatetime(r.created_at)}</span></div>
       <div class="orig-row"><span class="orig-label">출하일자</span><span>${r.ship_date||'-'}</span></div>
+      ${r.slip_date?`<div class="orig-row"><span class="orig-label">매출 전표일</span><span>${r.slip_date} · ${escHtml(r.slip_date_reason||'')}</span></div>`:''}
       <div class="orig-row"><span class="orig-label">매출처명</span><span>${r.customer||'-'}</span></div>
       <div class="orig-row"><span class="orig-label">추가구분</span><span>${r.extra_category||'-'}</span></div>
       <div class="orig-row"><span class="orig-label">담당자</span><span>${r.manager||'-'}</span></div>
@@ -2847,6 +2903,7 @@ function openNewWindow(){
     `;
 
     document.getElementById('editShipDate').value = r.ship_date || '';
+    slipDateInit('edit', r.ship_date, r.slip_date, r.slip_date_reason);
     document.getElementById('editCustomer').value = r.customer || '';
     onEditCustomerInput();   // 기존 값이 마스터와 맞는지 즉시 표시
     document.getElementById('editExtraCategory').value = r.extra_category || '';
@@ -2923,6 +2980,13 @@ function openNewWindow(){
     const editCustomerOfficial = validateCustomerOrWarn('editCustomer','editCustAcList','editCustAcMsg');
     if (!editCustomerOfficial) return;
     if (editLotItemsToSave && editLotItemsToSave.length > 0 && await slipLocked(editTargetId)) return;
+    const slipD = slipDateRead('edit'); if (!slipD) return;
+    const slipWas = (allData.find(x => x.id === editTargetId) || {}).slip_date || null;
+    if (slipD.slip_date !== slipWas) {
+      let cf; try { cf = await sbGet('trade_slip', 'source_type=eq.출하&status=eq.확정&source_id=eq.' + editTargetId + '&select=slip_no,supply_kind'); } catch (e) { cf = null; }
+      if (!Array.isArray(cf)) { alert('매출전표 상태를 확인하지 못했습니다. 잠시 후 다시 해 주세요.'); return; }
+      if (cf.some(x => x.supply_kind !== 'LG사급')) { alert('이미 확정된 매출전표가 있습니다: ' + cf.map(x => x.slip_no).join(', ') + '\n매입매출관리에서 그 전표를 열고 「전표일 변경」을 누르세요.'); return; }
+    }
 
     const btn = document.getElementById('saveEditBtn');
     btn.disabled = true; btn.textContent = '저장 중...';
@@ -2940,7 +3004,8 @@ function openNewWindow(){
       note:         document.getElementById('editNote').value.trim() || null,
       updated_at:   now.toISOString(),
       updated_by:   editBy,
-      update_reason: editReason
+      update_reason: editReason,
+      ...slipD
     };
     if (extraCategoryVal) await ensureExtraCategoryRegistered(extraCategoryVal);
 
@@ -2952,6 +3017,7 @@ function openNewWindow(){
         if (qtyHist.removedText) body.update_reason = `${editReason} / 명세표 교체 — 삭제 품목: ${qtyHist.removedText}`;
       }
       await sbPatch('ship_schedule', editTargetId, body);
+      if (slipD.slip_date !== slipWas) await sbPatchByFilter('trade_slip', 'source_type=eq.출하&status=eq.작성중&supply_kind=eq.직거래&source_id=eq.' + editTargetId, { slip_date: slipD.slip_date || body.ship_date });
       if (editLotItemsToSave && editLotItemsToSave.length > 0) {
         await sbDeleteWhere('ship_lot_item', 'ship_schedule_id', editTargetId);
         await sbDeleteWhere('ship_lot_log', 'ship_schedule_id', editTargetId);

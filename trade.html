@@ -10,7 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="smerp-mobile.css?v=1">
 <script src="smerp-mobile.js?v=1" defer></script>
-<script src="trade_autogen.js?v=6"></script>
+<script src="trade_autogen.js?v=7"></script>
 <script src="smerp-pager.js?v=1"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <link rel="stylesheet" href="smerp-ui.css?v=20261213">
@@ -333,7 +333,8 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
 <div class="wrap" id="tab-stock" style="display:none">
   <div class="info" id="stockInfo">재고는 재고원장 기준입니다. 확정된 매입은 입고(+), 매출은 출고(−)로 반영되고, 고객별 배정은 장부상 몫입니다(실물은 보관위치별).</div>
   <div class="toolbar">
-    <button class="btn btn-p" id="stkModeFlow" onclick="setStockMode('flow')">수불</button><button class="btn" id="stkModeNow" onclick="setStockMode('now')">현재고·배정</button>
+    <button class="btn btn-p" id="stkModeFlow" onclick="setStockMode('flow')">수불</button><button class="btn" id="stkModeNow" onclick="setStockMode('now')">현재고·배정</button><button class="btn" id="stkModeCarry" onclick="setStockMode('carry')" title="출하했지만 매출 전표는 다음 달로 잡은 건">다음 달 전표분</button>
+    <span id="stkCarryCtl" style="display:none;align-items:center;gap:6px;margin-left:8px"><span class="note" style="margin:0">기준일</span><input class="inp" type="date" id="crAsof"><button class="btn" onclick="crQuick(0)">이번 달 말일</button><button class="btn" onclick="crQuick(-1)">지난 달 말일</button><button class="btn btn-p" onclick="loadCarry()">조회</button><button class="btn" onclick="crExcel()">엑셀</button></span>
     <span id="stkFlowCtl" style="display:inline-flex;align-items:center;gap:6px;margin-left:8px">
       <input class="inp" type="date" id="flowFrom"> ~ <input class="inp" type="date" id="flowTo">
       <button class="btn" onclick="flowQuick(0)">이번 달</button><button class="btn" onclick="flowQuick(-1)">지난 달</button>
@@ -351,6 +352,9 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
     <div class="box"><div class="box-h">품목별 수불 <span class="note" id="flowSum"></span></div><div class="tbl-wrap" id="flowTbl"></div></div>
     <div class="box"><div class="box-h" id="flowDetH">입출고 내역</div><div class="box-b" id="flowDet"><div class="note">왼쪽에서 품목을 선택하면 기간 중 언제 몇 개가 어느 거래처에서 들어오고 나갔는지 보입니다.</div></div></div>
   </div>
+  <div class="box" id="stkCarryBox" style="display:none"><div class="box-h">출하했지만 다음 달 전표 <span class="note" id="crSum"></span></div>
+    <div class="info" style="margin:8px">기준일까지 물건은 나갔지만 전표일이 그 뒤인 매출입니다. <b>기준일 재고에 포함</b>되므로 창고에서 센 수량에 아래 수량을 더합니다. 물건이 나가기 전에 이미 센 재고조사라면 더하지 않습니다.</div>
+    <div class="tbl-wrap" id="crTbl" style="max-height:520px"></div></div>
   <div class="grid2" id="stkNowBox" style="display:none">
     <div class="box"><div class="box-h">품목별 재고·배정</div><div class="tbl-wrap" id="stockTbl"></div></div>
     <div class="box"><div class="box-h" id="stockDetH">품목 상세</div><div class="box-b" id="stockDet"><div class="note">왼쪽에서 품목을 선택하세요.</div></div></div>
@@ -1268,11 +1272,11 @@ async function downloadList(withLines){
   const rows=LIST_VIEW;if(!rows.length){alert('내려받을 전표가 없습니다.');return;}
   const ym=document.getElementById('listMonth').value||today().slice(0,7);
   await ensureShipWho(rows); // (V20261130) 구매부서·구매담당·출하담당
-  const hd=['전표번호','일자','구분','상태','출처','공급구분','거래처','마감처','구매부서','구매담당','출하담당'];
-  const hv=r=>[r.slip_no||'',r.slip_date,r.slip_type,r.status,r.source_type,r.supply_kind||'직거래',r.partner_name||'',billName(r),r.dept||'',r.manager||'',shipPerson(r)];
+  const hd=['전표번호','일자','구분','상태','출처','공급구분','거래처','마감처','구매부서','구매담당','출하담당','출하일'];
+  const hv=r=>[r.slip_no||'',r.slip_date,r.slip_type,r.status,r.source_type,r.supply_kind||'직거래',r.partner_name||'',billName(r),r.dept||'',r.manager||'',shipPerson(r),shipDateOf(r)];
   const mv=r=>mgShow(r)?[num(r.margin_amt),r.margin_rate!=null?num(r.margin_rate):'',num(r.cost_missing)||'']:['','',''];
   if(!withLines){
-    xlsxSave([{name:'전표목록',cols:[16,12,8,8,10,10,26,26,12,10,10,8,14,12,14,14,8,10,8],aoa:[hd.concat(['품목수','공급가','VAT','합계','마진금액','마진율(%)','원가미확인','이카운트'])]
+    xlsxSave([{name:'전표목록',cols:[16,12,8,8,10,10,26,26,12,10,10,12,8,14,12,14,14,8,10,8],aoa:[hd.concat(['품목수','공급가','VAT','합계','마진금액','마진율(%)','원가미확인','이카운트'])]
       .concat(rows.map(r=>hv(r).concat([lineCount(r),num(r.supply_total),num(r.vat_total),num(r.total)]).concat(mv(r)).concat([r.ecount_done?'Y':''])))}],'매입매출_전표목록_'+ym+'.xlsx');
     return;
   }
@@ -1282,7 +1286,7 @@ async function downloadList(withLines){
   const by={};ls.forEach(l=>(by[l.slip_id]=by[l.slip_id]||[]).push(l));
   const aoa=[hd.concat(['전표 마진금액','전표 마진율(%)','순번','품목코드','메이커품번','LG품번','품명','규격','메이커','거래구분','수량','단가','공급가','VAT','비고'])];
   rows.forEach(r=>(by[r.id]||[]).forEach(l=>aoa.push(hv(r).concat(mv(r).slice(0,2)).concat([l.line_no,l.item_code||'',l.maker_pn||'',l.lg_pn||'',l.description||'',l.spec||'',trsStd(l.brand),l.trade_kind||'일반',num(l.qty),num(l.unit_price),num(l.supply_amt),num(l.vat_amt),[l.memo,l.note].filter(Boolean).join(' · ')]))));
-  xlsxSave([{name:'전표품목',cols:[16,12,8,8,10,10,26,26,12,10,10,14,8,6,20,20,16,30,16,12,12,10,12,12,12,20],aoa}],'매입매출_전표품목_'+ym+'.xlsx');
+  xlsxSave([{name:'전표품목',cols:[16,12,8,8,10,10,26,26,12,10,10,12,14,8,6,20,20,16,30,16,12,12,10,12,12,12,20],aoa}],'매입매출_전표품목_'+ym+'.xlsx');
 }
 
 /* ══ 창고이동 (V20261221-13) — 스마트전자 제조팀 몫: 국내 입고 → 제조팀 이동. 그 외 메이커: 본사 ↔ 제조팀 ══ */
@@ -1427,10 +1431,10 @@ async function ecRun(){
   if(!d0||!d1||d0>d1){alert('기간을 확인하세요.');return;}
   if(!EC['매입']&&!EC['매출']&&!EC['재고']){ecRender();return;}
   document.getElementById('ecSum').innerHTML='<div class="loading">비교하는 중…</div>';document.getElementById('ecList').innerHTML='';
-  let ls=[],bal=null;
+  let ls=[],bal=null,car={};
   try{
     if(EC['매입']||EC['매출'])ls=await getAll('trade_slip_line?select=id,item_code,description,qty,supply_amt,fc_currency,trade_slip!inner(slip_no,slip_date,slip_type,status,partner_id,partner_name,manager,currency,fx_rate,entity)&trade_slip.entity=eq.KOREA&trade_slip.status=in.(확정,작성중)&trade_slip.slip_date=gte.'+d0+'&trade_slip.slip_date=lte.'+d1+'&order=id');
-    if(EC['재고'])bal=await getAll('stock_balance_v?entity=eq.KOREA');
+    if(EC['재고'])[bal,car]=await Promise.all([getAll('stock_balance_v?entity=eq.KOREA'),carryMap(today())]);
   }catch(e){if(my===EC.seq)document.getElementById('ecSum').innerHTML=`<div class="empty">불러오기 실패: ${esc(e.message)}</div>`;return;}
   if(my!==EC.seq)return;
   const res=[],G={},draft={};
@@ -1456,7 +1460,7 @@ async function ecRun(){
   res.forEach(x=>{x.dq=x.sq-x.eq;x.da=Math.round(x.sa-x.ea);x.slip=[...x.slips].join(', ');});
   EC.res=res;EC.page=1;EC.spage=1;EC.cat='';
   EC.stk=null;
-  if(bal){const m={};bal.forEach(r=>{m[r.item_code]=(m[r.item_code]||0)+num(r.qty);});const I=EC['재고'].items;
+  if(bal){const m={};bal.forEach(r=>{m[r.item_code]=(m[r.item_code]||0)+num(r.qty);});Object.keys(car).forEach(c=>m[c]=(m[c]||0)+car[c]);const I=EC['재고'].items;
     const L=[...new Set([...Object.keys(m),...Object.keys(I)])].map(c=>({item:c,name:(IBYCODE[c]||{}).description||(I[c]||{}).name||'',brand:(IBYCODE[c]||{}).brand||'',sq:m[c]||0,eq:I[c]?I[c].qty:0,has:!!I[c]})).filter(x=>x.sq||x.eq);
     L.forEach(x=>{x.dq=x.sq-x.eq;x.st=Math.abs(x.dq)<0.0001?'일치':!x.has?'SMERP에만':!x.sq?'이카운트에만':'수량 차이';});EC.stk=L;}
   ecRender();
@@ -1494,7 +1498,7 @@ function ecRender(){
   box.innerHTML=h+'</div>';
   let l='';
   if(EC['매입']||EC['매출'])l+=`<div class="box" style="margin-bottom:12px"><div class="box-h">매입·매출 비교<span id="ecCnt" class="note" style="margin-left:8px"></span><span id="ecSlot"></span></div><div class="toolbar" id="ecCats" style="padding:8px 10px 0"></div><div class="tbl-wrap" id="ecTbl" style="max-height:480px"></div><div id="ecPg"></div></div>`;
-  if(EC.stk)l+=`<div class="box"><div class="box-h">재고가 다른 품목<span id="ecSCnt" class="note" style="margin-left:8px"></span><span id="ecSSlot"></span></div><div class="note" style="padding:6px 10px">SMERP 재고는 지금 시점입니다. 이카운트 재고도 같은 때 받은 것으로 비교하세요. 샘플재고는 뺐습니다.</div><div class="tbl-wrap" id="ecSTbl" style="max-height:420px"></div><div id="ecSPg"></div></div>`;
+  if(EC.stk)l+=`<div class="box"><div class="box-h">재고가 다른 품목<span id="ecSCnt" class="note" style="margin-left:8px"></span><span id="ecSSlot"></span></div><div class="note" style="padding:6px 10px">SMERP 재고는 지금 시점이며, 출하했지만 다음 달 전표로 잡은 수량을 더한 값입니다. 이카운트 재고도 같은 때 받은 것으로 비교하세요. 샘플재고는 뺐습니다.</div><div class="tbl-wrap" id="ecSTbl" style="max-height:420px"></div><div id="ecSPg"></div></div>`;
   document.getElementById('ecList').innerHTML=l;ecList();ecStkList();
 }
 function ecList(){
@@ -1630,7 +1634,7 @@ async function runAutoGen(manual){
   try{
     const start=SETTING.auto_start_date||'2026-11-01';
     // 출하완료 또는 LOT 검수완료 확정 중 먼저 된 쪽에서 초안 생성 (2026-11-03) — 생성 로직은 trade_autogen.js 공통
-    const ships=await getAll('ship_schedule?select=id,customer,ship_date,manager,recv_dept,recv_manager,lot_completed_by,ship_done&or=(ship_done.eq.완료,lot_status.eq.완료)&lot_required=is.true&ship_date=gte.'+start+'&order=ship_date,id');
+    const ships=await getAll('ship_schedule?select=id,customer,ship_date,slip_date,manager,recv_dept,recv_manager,lot_completed_by,ship_done&or=(ship_done.eq.완료,lot_status.eq.완료)&lot_required=is.true&ship_date=gte.'+start+'&order=ship_date,id');
     made=await TradeAutoGen.createForShips(ships);
     // 스마트전자 입고 기록 → 매입 전표 (발주번호·입고일 단위로 묶음)
     const rc=await getAll('smart_po_receipt?select=id,po_item_id,qty,received_date,note,created_by&slip_id=is.null&order=id');
@@ -1708,7 +1712,7 @@ function lineCount(r){return (r.trade_slip_line&&r.trade_slip_line[0])?r.trade_s
 // 출하 전표의 출하완료 여부 (ship_schedule.ship_done) — 출하 미완료면 확정 불가 (2026-11-03)
 // (V20261124-08) 출고검수 완료 확정(lot_status 완료)도 확정 가능 — 회의 결정 2026-11-24
 let SHIPDONE={},SHIPST={},SHIPWHO={};
-const SHIPSEL='id,ship_done,lot_status,lot_required,lot_completed_by,recv_manager,nolot_reason';
+const SHIPSEL='id,ship_date,slip_date,slip_date_reason,ship_done,lot_status,lot_required,lot_completed_by,recv_manager,nolot_reason';
 // 출하담당: 전표 출하담당 → 출하지시 검수완료자 → 출하 수신 담당 (V20261130)
 // (V20261130) 바코드 검수 미완료 상태로 출하완료된 건 — 사유(ship_schedule.nolot_reason)
 function nolotOf(r){if(r.source_type!=='출하'||!r.source_id)return null;const w=SHIPWHO[r.source_id];if(!w)return null;
@@ -1717,6 +1721,7 @@ function nolotOf(r){if(r.source_type!=='출하'||!r.source_id)return null;const 
 function nolotBadge(r){const why=nolotOf(r);return why?` <span class="badge" style="color:#B54708;border-color:#F79009" title="${esc('사유: '+why)}">미검수 출하</span>`:'';}
 async function ensureShipWho(rows){const ids=[...new Set(rows.filter(r=>r.source_type==='출하'&&r.source_id&&!SHIPWHO[r.source_id]).map(r=>r.source_id))];
   for(let i=0;i<ids.length;i+=150){try{(await getAll('ship_schedule?select='+SHIPSEL+'&id=in.('+ids.slice(i,i+150).join(',')+')')).forEach(x=>{SHIPWHO[x.id]=x;});}catch(e){}}}
+function shipDateOf(r){return r.source_type==='출하'&&r.source_id&&SHIPWHO[r.source_id]?SHIPWHO[r.source_id].ship_date||'':'';}
 function shipPerson(r){if(r.ship_manager)return r.ship_manager;if(r.source_type!=='출하'||!r.source_id)return '';const w=SHIPWHO[r.source_id]||{};return w.lot_completed_by||w.recv_manager||'';}
 function shipStOf(x){return x.ship_done==='완료'?'ship':(x.lot_status==='완료'?'lot':'');}
 async function loadShipDone(rows){
@@ -1822,7 +1827,7 @@ function renderSlip(){
   const p=PBYID[s.partner_id]||{};
   const nolotWhy=nolotOf(s); // (V20261130) 미검수 출하 사유 표시
   let h=(nolotWhy?`<div class="note" style="color:#B54708;font-weight:700;margin-bottom:6px">⚠ 미검수 출하 — 바코드 검수 완료 전에 출하완료됨 · 사유: ${esc(nolotWhy)}</div>`:'')+`<div class="frm">
-    <div class="k">일자</div><div><input class="inp" type="date" id="fDate" value="${esc(s.slip_date)}" ${dis}></div>
+    <div class="k">${s.source_type==='출하'?'전표일':'일자'}</div><div><input class="inp" type="date" id="fDate" value="${esc(s.slip_date)}" ${dis}>${shipDateOf(s)?`<span class="note" style="margin:0 0 0 6px${shipDateOf(s)!==s.slip_date?';color:#B54708;font-weight:700':''}" title="${esc((SHIPWHO[s.source_id]||{}).slip_date_reason||'')}">출하일 ${esc(shipDateOf(s))}</span>`:''}</div>
     <div class="k">${s.slip_type==='매출'&&!['LG마감','LG주문'].includes(s.source_type)?'납품처':'거래처'}</div><div style="position:relative"><input class="inp" id="fPartner" value="${esc(s.partner_name||'')}" placeholder="이름·코드·사업자번호" ${dis}></div>
     <div class="k">사업자번호</div><div id="fBiz">${esc(p.biz_no||'')}</div>
     <div class="k">거래처 정보</div><div class="pinfo" id="fPInfo" style="grid-column:span 5">${partnerInfoHtml(s.partner_id)}</div>
@@ -1881,6 +1886,7 @@ function renderSlip(){
     f+=`<button class="btn btn-r" onclick="dropSlip()">삭제</button><span class="tb-spacer"></span><button class="btn" onclick="previewCurrent()">미리보기</button><button class="btn" onclick="saveSlip(true)">저장</button>`+(shipDone(s)?`<button class="btn btn-p" onclick="startConfirm()">확정</button>`:`<span class="note" style="color:#b91c1c;font-weight:700;margin:0 6px">출하 미완료 — 출고검수 완료 확정 또는 출하완료 후 확정 가능</span><button class="btn btn-p" disabled style="opacity:.45;cursor:not-allowed">확정</button>`);
   }else if(s.status==='확정'){
     f+=`<button class="btn btn-r" onclick="cancelSlip()">확정 취소</button>`;
+    if(sdCan(s))f+=`<button class="btn" data-perm="f" onclick="sdOpen()" title="출하일은 두고 매출·재고를 잡는 날짜만 바꿉니다">전표일 변경</button>`;
     if(s.slip_type==='매입')f+=`<button class="btn" onclick="toSale()">판매로 넘기기</button>`;
     f+=`<label class="note" style="margin-left:8px"><input type="checkbox" ${s.ecount_done?'checked':''} onchange="toggleEcount(${s.id},this.checked)"> 이카운트 반영 완료</label>`;
     f+=`<span class="tb-spacer"></span><button class="btn btn-p" onclick="previewCurrent()">미리보기 · 인쇄</button>`;
@@ -2253,6 +2259,23 @@ async function cancelSlip(){
   try{await rpc('cancel_trade_slip',{p_slip_id:curSlip.id,p_user:curUser,p_reason:why.trim()});toast('확정을 취소했습니다.');await openSlip(curSlip.id);refreshCurrentTab();}
   catch(e){alert('취소 실패: '+e.message);}
 }
+/* ══ 전표일 변경 (V20261224-05) — 확정된 출하 직거래 매출만. 전표번호가 새로 나오고 이력(trade_slip_log)이 남음. DB 함수 change_slip_date 가 권한·기간을 다시 확인 ══ */
+function sdCan(s){return curEntity==='KOREA'&&s.slip_type==='매출'&&s.source_type==='출하'&&!!s.source_id&&s.status==='확정'&&(s.supply_kind||'직거래')==='직거래';}
+function sdOpen(){
+  const s=curSlip,sd=shipDateOf(s),e=new Date((sd||s.slip_date)+'T00:00:00'),x=new Date(e.getFullYear(),e.getMonth()+3,0),max=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+  document.getElementById('miniTitle').textContent='전표일 변경 · '+(s.slip_no||'');
+  document.getElementById('miniBody').innerHTML=`<div class="frm" style="grid-template-columns:90px 1fr"><div class="k">출하일</div><div>${esc(sd||'-')}</div><div class="k">지금 전표일</div><div>${esc(s.slip_date)}</div><div class="k">새 전표일</div><div><input class="inp" type="date" id="sdDate" min="${esc(sd)}" max="${max}" value="${esc(s.slip_date)}"></div><div class="k">사유</div><div><input class="inp" id="sdWhy" maxlength="100" placeholder="예) 1월 매출로 협의" style="width:100%"></div></div>
+    <div class="note" style="margin-top:8px">매출·마진·월말 재고·거래명세서 날짜가 새 전표일로 바뀝니다. 전표번호가 새로 나오므로 이미 출력한 거래명세서는 다시 출력하세요.${s.ecount_done?'<br><b style="color:#B42318">이카운트에 반영한 전표입니다. 이카운트 날짜도 함께 바꾸고 「이카운트 반영 완료」를 다시 표시하세요.</b>':''}</div>`;
+  document.getElementById('miniFoot').innerHTML='<span class="tb-spacer"></span><button class="btn btn-p" data-perm="f" id="sdGo" onclick="sdSave()">전표일 변경</button>';document.getElementById('miniOv').classList.add('on');
+}
+async function sdSave(){
+  const d=document.getElementById('sdDate').value,w=document.getElementById('sdWhy').value.trim();
+  if(!d||d===curSlip.slip_date){alert('새 전표일을 고르세요.');return;}if(!w){alert('변경 사유를 입력하세요.');return;}
+  const b=document.getElementById('sdGo');b.disabled=true;
+  try{const r=await rpc('change_slip_date',{p_slip_id:curSlip.id,p_date:d,p_reason:w});document.getElementById('miniOv').classList.remove('on');delete SHIPWHO[curSlip.source_id];
+    toast(`전표일을 바꿨습니다. 새 전표번호 ${r.slip_no}`);await openSlip(curSlip.id);refreshCurrentTab();}
+  catch(e){alert('변경 실패: '+e.message);b.disabled=false;}
+}
 async function toggleEcount(id,on){
   try{await patch('trade_slip','id=eq.'+id,{ecount_done:on,ecount_done_at:on?new Date().toISOString():null});const r=LIST.find(x=>x.id===id);if(r)r.ecount_done=on;if(curSlip&&curSlip.id===id)curSlip.ecount_done=on;toast(on?'이카운트 반영 완료로 표시했습니다.':'이카운트 반영 표시를 해제했습니다.');}
   catch(e){alert('저장 실패: '+e.message);}
@@ -2433,12 +2456,12 @@ async function loadList(){
   const st=document.getElementById('listStatus').value;
   try{LIST=await getAll('trade_slip?select=*,trade_slip_line(count),trade_slip_warning(count)&entity=eq.'+curEntity+'&slip_date=gte.'+d0+'&slip_date=lt.'+d1+(st?'&status=eq.'+enc(st):'')+'&order=slip_date.desc,slip_no.desc,id.desc');}
   catch(e){document.getElementById('listTbl').innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}
-  await loadTkSlip(LIST);
+  await loadTkSlip(LIST);await ensureShipWho(LIST);
   if(LIST.some(r=>r.status==='확정'&&marginTarget(r)&&r.margin_amt==null))setTimeout(async()=>{if(await fillMissingMargins(LIST)&&curTab==='list')renderList();},0);
   renderList();
 }
 const LIST_COLS=[
-  {t:'전표번호',k:'slip_no',w:130},{t:'일자',k:'slip_date',w:90},
+  {t:'전표번호',k:'slip_no',w:130},{t:'전표일',k:'slip_date',w:90},{t:'출하일',k:'_shipd',w:90,f:r=>{const d=shipDateOf(r);return d&&d.slice(0,7)!==String(r.slip_date).slice(0,7)?`<b style="color:#B54708" title="출하한 달과 전표를 잡은 달이 다릅니다">${esc(d)}</b>`:esc(d);},sv:r=>shipDateOf(r)},
   {t:'구분',k:'slip_type',w:60,f:r=>typeBadge(r.slip_type)},
   {t:'상태',k:'status',w:70,f:r=>statusBadge(r.status)},
   {t:'출처',k:'source_type',w:70},
@@ -3086,13 +3109,24 @@ function lgsExcel(){const cols=lgsCols();if(!LGS_ROWS.length){alert('내려받�
 let STKMODE='flow',FLOW=[],FLOWDET=null;
 function setStockMode(m){STKMODE=m;loadStock();}
 function applyStockModeUI(){
-  const f=STKMODE==='flow';
-  document.getElementById('stkFlowBox').style.display=f?'':'none';document.getElementById('stkNowBox').style.display=f?'none':'';
+  const f=STKMODE==='flow',c=STKMODE==='carry';document.getElementById('stkCarryBox').style.display=c?'':'none';document.getElementById('stkCarryCtl').style.display=c?'inline-flex':'none';document.getElementById('stkModeCarry').classList.toggle('btn-p',c);document.getElementById('stkModeCarry').style.display=curEntity==='KOREA'?'':'none';
+  document.getElementById('stkFlowBox').style.display=f?'':'none';document.getElementById('stkNowBox').style.display=f||c?'none':'';
   document.getElementById('stkFlowCtl').style.display=f?'inline-flex':'none';document.getElementById('flowXls').style.display=f?'':'none';
-  document.getElementById('stkModeFlow').classList.toggle('btn-p',f);document.getElementById('stkModeNow').classList.toggle('btn-p',!f);
+  document.getElementById('stkModeFlow').classList.toggle('btn-p',f);document.getElementById('stkModeNow').classList.toggle('btn-p',!f&&!c);
 }
-async function loadStock(){document.getElementById('mvBtn').style.display=whOn()?'':'none';if(whOn())mvReqLoad();applyStockModeUI();if(STKMODE==='flow')return loadFlow();return loadStockNow();}
-function renderStockAny(){if(STKMODE==='flow')renderFlow();else renderStock();}
+async function loadStock(){document.getElementById('mvBtn').style.display=whOn()?'':'none';if(whOn())mvReqLoad();if(STKMODE==='carry'&&curEntity!=='KOREA')STKMODE='flow';applyStockModeUI();if(STKMODE==='carry')return loadCarry();if(STKMODE==='flow')return loadFlow();return loadStockNow();}
+function renderStockAny(){if(STKMODE==='flow')renderFlow();else if(STKMODE==='carry')renderCarry();else renderStock();}
+/* 출하했지만 다음 달 전표 (V20261224-05) — rpc ship_carry(기준일). 현재고에서는 출하 확정 때 이미 빠져 있음 */
+let CARRY=[];
+async function carryMap(d){if(curEntity!=='KOREA')return {};const m={};(await getAll('rpc/ship_carry?p_asof='+d+'&stk=is.true&order=slip_id')).forEach(r=>m[r.item_code]=(m[r.item_code]||0)+num(r.qty));return m;}
+function crQuick(mo){const d=new Date();const x=new Date(d.getFullYear(),d.getMonth()+1+mo,0);document.getElementById('crAsof').value=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');loadCarry();}
+async function loadCarry(){const a=document.getElementById('crAsof');if(!a.value){crQuick(0);return;}const b=document.getElementById('crTbl');b.innerHTML='<div class="loading">불러오는 중…</div>';
+  try{CARRY=(await getAll('rpc/ship_carry?p_asof='+a.value+'&order=ship_date,slip_id')).map(r=>Object.assign(r,{maker:trsStd(r.brand||(IBYCODE[r.item_code]||{}).brand||''),qty:num(r.qty),supply_amt:num(r.supply_amt)}));}catch(e){b.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}renderCarry();}
+const CR_COLS=[{t:'출하일',k:'ship_date',w:95},{t:'전표일',k:'slip_date',w:95},{t:'전표번호',k:'slip_no',w:140},{t:'거래처',k:'partner_name',w:190},{t:'담당',k:'manager',w:75},{t:'메이커',k:'maker',w:100},{t:'품목코드',k:'item_code',w:110},{t:'메이커품번',k:'maker_pn',w:150},{t:'품목명',k:'description',w:200},{t:'수량',k:'qty',w:100,cls:'r',f:r=>fmt(r.qty)},{t:'공급가',k:'supply_amt',w:120,cls:'r',f:r=>money(r.supply_amt)},{t:'사유',k:'reason',w:200}];
+function crRows(){const q=(document.getElementById('stockQ').value||'').trim().toLowerCase();return CARRY.filter(r=>!q||[r.item_code,r.description,r.maker_pn,r.partner_name].some(v=>String(v||'').toLowerCase().includes(q)));}
+function renderCarry(){const rows=sortRows('tCarry',CR_COLS,crRows());document.getElementById('crSum').textContent=`전표 ${fmt(new Set(rows.map(r=>r.slip_id)).size)}건 · 품목 ${fmt(rows.length)}줄 · 수량 ${fmt(rows.reduce((a,r)=>a+r.qty,0))} · 공급가 ${money(rows.reduce((a,r)=>a+r.supply_amt,0))}`;
+  document.getElementById('crTbl').innerHTML=tableHtml('tCarry',CR_COLS,rows,r=>`class="click" data-perm="v" onclick="openSlip(${r.slip_id})"`);bindTable('tCarry',CR_COLS,renderCarry);}
+function crExcel(){const rows=crRows();if(!rows.length){alert('내려받을 자료가 없습니다.');return;}xlsxSave([{name:'다음 달 전표분',cols:CR_COLS.map(c=>Math.round(c.w/7)),aoa:[CR_COLS.map(c=>c.t)].concat(rows.map(r=>CR_COLS.map(c=>r[c.k]==null?'':r[c.k])))}],'출하후_다음달전표_'+document.getElementById('crAsof').value+'.xlsx');}
 function flowQuick(mo){
   const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+mo);const y=d.getFullYear(),m=d.getMonth()+1,last=new Date(y,m,0).getDate();const p2=v=>String(v).padStart(2,'0');
   document.getElementById('flowFrom').value=`${y}-${p2(m)}-01`;document.getElementById('flowTo').value=`${y}-${p2(m)}-${p2(last)}`;loadFlow();
@@ -3158,11 +3192,12 @@ function flowExcel(){
 async function loadStockNow(){
   const box=document.getElementById('stockTbl');box.innerHTML='<div class="loading">불러오는 중…</div>';
   try{
-    const [al,bl,sp]=await Promise.all([getAll('stock_alloc_v?entity=eq.'+curEntity),getAll('stock_balance_v?entity=eq.'+curEntity),getAll('stock_sample_v?entity=eq.'+curEntity)]);
+    const [al,bl,sp,cr]=await Promise.all([getAll('stock_alloc_v?entity=eq.'+curEntity),getAll('stock_balance_v?entity=eq.'+curEntity),getAll('stock_sample_v?entity=eq.'+curEntity),carryMap(today())]);
     const m={};
     sp.forEach(r=>{if(!num(r.qty))return;const x=m[r.item_code]||(m[r.item_code]={item_code:r.item_code,total:0,alloc:[],locs:[]});x.sample=num(r.qty);}); // (V20261130) 샘플재고 — 총재고와 별도
     al.forEach(r=>{const x=m[r.item_code]||(m[r.item_code]={item_code:r.item_code,total:0,alloc:[],locs:[]});x.total+=num(r.qty);x.alloc.push({pid:r.partner_id,qty:num(r.qty)});});
     bl.forEach(r=>{const x=m[r.item_code]||(m[r.item_code]={item_code:r.item_code,total:0,alloc:[],locs:[]});x.locs.push({lid:r.location_id,qty:num(r.qty)});});
+    Object.keys(cr).forEach(c=>{const x=m[c]||(m[c]={item_code:c,total:0,alloc:[],locs:[]});x.carry=cr[c];});
     STOCK=Object.values(m).map(x=>{const it=IBYCODE[x.item_code]||{};x.description=it.description||'';x.brand=it.brand||'';
       x.unalloc=x.alloc.filter(a=>a.pid==null).reduce((s,a)=>s+a.qty,0);x.nalloc=x.alloc.filter(a=>a.pid!=null&&a.qty>0).length;return x;});
   }catch(e){box.innerHTML=`<div class="empty">${esc(e.message)}</div>`;return;}
@@ -3173,6 +3208,7 @@ async function loadStockNow(){
 const STOCK_COLS=[
   {t:'품목코드',k:'item_code',w:110},{t:'품목명',k:'description',w:220},{t:'메이커',k:'brand',w:80,f:r=>esc(trsStd(r.brand))},
   {t:'총재고',k:'total',w:100,cls:'r',f:r=>`<span style="${r.total<0?'color:#B42318;font-weight:700':''}">${fmt(r.total)}</span>`},
+  {t:'다음 달 전표분',k:'carry',w:105,cls:'r',f:r=>r.carry?`<span style="color:#B54708" title="이미 출하했지만 매출은 다음 달로 잡은 수량. 이번 달 말 재고에는 포함됩니다">${fmt(r.carry)}</span>`:'',sv:r=>r.carry||0},
   {t:'샘플재고',k:'sample',w:90,cls:'r',f:r=>r.sample?`<span style="color:#7a4b9c">${fmt(r.sample)}</span>`:'',sv:r=>r.sample||0},
   {t:'미배정',k:'unalloc',w:100,cls:'r',f:r=>fmt(r.unalloc)},
   {t:'배정 고객',k:'nalloc',w:70,cls:'r',f:r=>fmt(r.nalloc)},

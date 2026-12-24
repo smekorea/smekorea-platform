@@ -117,8 +117,9 @@
         fc_currency:g?g.fc_currency:null,fc_price:g?g.fc_price:null,fx_rate:g?g.fx_rate:null};
     });
     const sup=lines.reduce((a,b)=>a+b.supply_amt,0),vat=lines.reduce((a,b)=>a+b.vat_amt,0);
-    const e=emp(s.manager);const fx=partnerFx(p,s.ship_date);
-    const head={entity:ENTITY,slip_type:'매출',slip_date:s.ship_date,partner_id:p?p.id:null,partner_name:p?p.name:s.customer,
+    const e=emp(s.manager);const sd=kind==='직거래'&&s.slip_date?s.slip_date:s.ship_date; // 전표일 (V20261224-05): 직거래만 출하일과 다르게 고를 수 있음
+    const fx=partnerFx(p,sd);
+    const head={entity:ENTITY,slip_type:'매출',slip_date:sd,partner_id:p?p.id:null,partner_name:p?p.name:s.customer,
       dept:e.dept||s.recv_dept||null,manager:s.manager||null,emp_no:e.emp_no||null,ship_manager:s.lot_completed_by||s.recv_manager||null,
       location_id:p?partnerLocation(p.id):(M.locs[0]&&M.locs[0].id)||null,currency:fx.currency,fx_rate:fx.fx_rate,vat_type:lgD?null:'과세',
       status:'작성중',source_type:'출하',source_id:s.id,supply_kind:kind,supply_total:sup,vat_total:vat,total:sup+vat,note:est?LG_EST:null,created_by:by};
