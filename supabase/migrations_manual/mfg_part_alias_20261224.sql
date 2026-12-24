@@ -28,3 +28,4 @@ begin
 end $$;
 
 insert into mfg_part_alias(bom_pn,stock_pn,note,created_by) values('BCL-346AF-03','BCL-346AF-04','BOM 기준 -03, 업체 입고 -04 (같은 필름)','박정용');
+insert into mfg_part_alias(bom_pn,stock_pn,note,created_by) values('BCL-363N1F-03','BCL-363N1F-04','BOM 기준 -03, 재고 -04 (같은 필름)','박정용');      -- 상무님 OK 2026-12-24 23:17
