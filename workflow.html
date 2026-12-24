@@ -1759,10 +1759,10 @@ body.m-legend-on #cat-legend{display:flex;}
       <div class="lu-caps" id="luCap"></div>
     </div>
     <div id="lu-p-mon" style="display:none;">
-      <div class="lu-set" id="luSet"><span class="k">업체</span><input id="luSetVendor" class="lu-btn" style="width:110px;"><span class="k">단가(VAT 포함)</span><input id="luSetPrice" type="number" class="lu-btn" style="width:90px;"><button class="lu-btn" data-perm="v" onclick="lunchSaveSet()">설정 저장</button><span class="h">바꾼 단가는 이후 신청분부터 적용, 이미 신청한 건은 신청 당시 단가로 정산</span></div>
+      <div class="lu-set" id="luSet"><span class="k">업체</span><input id="luSetVendor" class="lu-btn" style="width:110px;"><span class="k">단가</span><input id="luSetPrice" type="number" class="lu-btn" style="width:90px;"><button class="lu-btn" data-perm="v" onclick="lunchSaveSet()">설정 저장</button><span class="h">바꾼 단가는 이후 신청분부터 적용, 이미 신청한 건은 신청 당시 단가로 정산</span><span class="h">회사 부담(손님·석식)은 단가에 VAT 10%를 더해 계산</span></div>
       <div class="lu-tblwrap"><table id="luMonTable" data-mobile="scroll"><thead id="luMonHead"></thead><tbody id="luMonBody"></tbody><tfoot id="luMonFoot"></tfoot></table></div>
       <div class="lu-gsec" id="luMonGuestSec"><div class="lu-gtit">손님 도시락 <span>(회사 부담)</span> <b id="luMonGuestSum"></b></div>
-        <div class="lu-tblwrap"><table id="luMonGuest" data-mobile="scroll"><thead><tr><th style="width:110px">배달일</th><th style="width:70px">구분</th><th style="width:220px">업체명</th><th style="width:70px">인원</th><th style="width:110px">금액</th><th style="width:120px">등록자</th></tr></thead><tbody id="luMonGuestBody"></tbody></table></div></div>
+        <div class="lu-tblwrap"><table id="luMonGuest" data-mobile="scroll"><thead><tr><th style="width:110px">배달일</th><th style="width:70px">구분</th><th style="width:220px">업체명</th><th style="width:70px">인원</th><th style="width:110px">금액(VAT포함)</th><th style="width:120px">등록자</th></tr></thead><tbody id="luMonGuestBody"></tbody></table></div></div>
       <div class="lu-gsec" id="luMonLateSec" style="display:none;"><div class="lu-gtit">마감 후 수정 내역 <b id="luMonLateSum"></b></div>
         <div class="lu-tblwrap" style="max-height:420px;"><table id="luMonLate" data-mobile="scroll"><thead><tr><th data-k="order_date" style="width:100px">배달일</th><th data-k="meal_type" style="width:64px">구분</th><th data-k="target_name" style="width:150px">이름/업체</th><th data-k="qty" style="width:60px">수량</th><th data-k="act" style="width:64px">처리</th><th data-k="reason" style="width:280px">사유</th><th data-k="by_name" style="width:90px">수정자</th><th data-k="created_at" style="width:110px">수정일시</th></tr></thead><tbody id="luMonLateBody"></tbody></table></div></div>
     </div>
@@ -7131,8 +7131,11 @@ async function confirmMoveCopy(){
 }
 
 /* ═══ 도시락 신청 (V20261125-02) ═══
-   본사(KOREA)만. 착한밥집 6,500원(VAT 포함). 배달일 전날 14:00(한국시간)까지 신청·취소, 이후 누구도 수정 불가(DB 트리거 lunch_orders_cutoff 로도 막음).
+   본사(KOREA)만. 착한밥집 6,500원 — 개인 중식은 VAT 없음, 회사 부담(손님·석식)은 VAT 10% 별도 가산(V20261224-06). 배달일 전날 14:00(한국시간)까지 신청·취소, 이후 누구도 수정 불가(DB 트리거 lunch_orders_cutoff 로도 막음).
    주말·공휴일·본사 휴무(통합일정표)는 신청 불가. 월집계 = 직원×일자 집계(정산 처리는 이후) */
+// V20261224-06: 저장 단가는 VAT 전 금액. 회사 부담분(손님 중식·석식·석식 손님)만 VAT 10%를 더해 계산
+function luVat(pr){ return Math.round((pr||LUNCH_PRICE)*0.1); }
+function luCoAmt(pr){ return (pr||LUNCH_PRICE)+luVat(pr); }
 let LUNCH_PRICE=6500, LUNCH_VENDOR='착한밥집';   // V20261125-06: lunch_settings(관리자 설정)에서 불러옴 — 주문 건마다 당시 단가 저장
 const LUNCH_HOL={'2026-01-01':'신정','2026-02-16':'설날','2026-02-17':'설날','2026-02-18':'설날','2026-03-02':'대체공휴일','2026-05-05':'어린이날','2026-05-25':'대체공휴일','2026-06-03':'지방선거','2026-08-17':'대체공휴일','2026-09-24':'추석','2026-09-25':'추석','2026-10-05':'대체공휴일','2026-10-09':'한글날','2026-12-25':'성탄절',
   '2027-01-01':'신정','2027-02-08':'설날','2027-02-09':'대체공휴일','2027-03-01':'삼일절','2027-05-05':'어린이날','2027-05-13':'부처님오신날','2027-08-16':'대체공휴일','2027-09-14':'추석','2027-09-15':'추석','2027-09-16':'추석','2027-10-04':'대체공휴일','2027-10-11':'대체공휴일','2027-12-27':'대체공휴일'};
@@ -7445,7 +7448,7 @@ function lunchMyDraw(){
   const onAll=rows.filter(r=>r.status==='주문'), on=onAll.filter(r=>r.meal_type!=='석식'), din=onAll.filter(r=>r.meal_type==='석식'), amt=on.reduce((s2,r)=>s2+(r.price||LUNCH_PRICE),0), td=luKstNow().ymd;
   const done=on.filter(r=>String(r.order_date).slice(0,10)<=td).length;
   document.getElementById('luMyCards').innerHTML=`<div class="lu-card hl"><div class="k">이 달 중식</div><div class="v">${on.length}개</div></div>`
-    +`<div class="lu-card hl"><div class="k">정산 금액 (중식, VAT 포함)</div><div class="v">${amt.toLocaleString()}원</div></div>`
+    +`<div class="lu-card hl"><div class="k">정산 금액 (중식)</div><div class="v">${amt.toLocaleString()}원</div></div>`
     +`<div class="lu-card"><div class="k">석식 (회사 부담)</div><div class="v">${din.length}개</div></div>`
     +`<div class="lu-card"><div class="k">오늘까지 중식</div><div class="v">${done}개</div></div>`;   // V20261130-05: 취소 이력은 표시 안 함
   document.getElementById('luMyBody').innerHTML=rows.length?rows.map(r=>{ const ds=String(r.order_date).slice(0,10), cx=r.status!=='주문', dn=r.meal_type==='석식';
@@ -7499,9 +7502,9 @@ function lunchMyGuestDraw(){
 }
 function lunchMonGuestDraw(){
   const sec=document.getElementById('luMonGuestSec'); sec.style.display=luMonGuest.length?'':'none';
-  const n=luMonGuest.reduce((a2,r)=>a2+r.qty,0), amt=luMonGuest.reduce((a2,r)=>a2+r.qty*(r.price||LUNCH_PRICE),0);
+  const n=luMonGuest.reduce((a2,r)=>a2+r.qty,0), amt=luMonGuest.reduce((a2,r)=>a2+r.qty*luCoAmt(r.price),0);
   document.getElementById('luMonGuestSum').textContent=luMonGuest.length?`${n}명 · ${amt.toLocaleString()}원`:'';
-  document.getElementById('luMonGuestBody').innerHTML=luMonGuest.map(g=>`<tr><td>${luMd(String(g.order_date).slice(0,10))}</td><td>${g.meal_type==='석식'?'석식':'중식'}</td><td class="l">${esc2(g.company)}</td><td>${g.qty}명</td><td style="text-align:right">${(g.qty*(g.price||LUNCH_PRICE)).toLocaleString()}</td><td>${esc2(g.emp_name||'')}</td></tr>`).join('');
+  document.getElementById('luMonGuestBody').innerHTML=luMonGuest.map(g=>`<tr><td>${luMd(String(g.order_date).slice(0,10))}</td><td>${g.meal_type==='석식'?'석식':'중식'}</td><td class="l">${esc2(g.company)}</td><td>${g.qty}명</td><td style="text-align:right">${(g.qty*luCoAmt(g.price)).toLocaleString()}</td><td>${esc2(g.emp_name||'')}</td></tr>`).join('');
 }
 // 주문현황(관리자) — 국내CFO이 14시 이후 캡처해 착한밥집에 전달
 function lunchDayMove(n){ lunchDayRender(); }
@@ -7525,7 +7528,7 @@ async function lunchDayRender(silent){
       const stx=closed?`<span class="st order">마감 — 지금 주문하세요</span>`:`<span class="st wait">마감 전 — 변동 가능 (${dn?'당일 11:00':luMd(luDeadline(ds))+' 14:00'} 마감)</span>`;
       return `<div class="lu-cap${closed?' due':''}"><div class="t1">${LUNCH_VENDOR} 도시락 주문 · ㈜에스엠이코리아 <span class="lu-tg ${dn?'co':'me'}">${dn?'석식 · 17시 배달 · 회사 부담':'중식 · 12시 배달'}</span></div>`
         +`<div class="t2">${ds.slice(0,4)}년 ${+ds.slice(5,7)}월 ${+ds.slice(8,10)}일 (${LU_DOW[luDow(ds)]}) ${mt}</div>`
-        +`<div class="t3">총<b>${tot}</b>개 · ${(tot*LUNCH_PRICE).toLocaleString()}원${gn?` <span style="font-size:13px;color:#6b7280;">(직원 ${st.length} + 손님 ${gn})</span>`:''}</div>`
+        +`<div class="t3">총<b>${tot}</b>개 · ${(dn?tot*luCoAmt():st.length*LUNCH_PRICE+gn*luCoAmt()).toLocaleString()}원${dn||gn?' <span style="font-size:13px;color:#6b7280;">(회사 부담분 VAT 포함)</span>':''}${gn?` <span style="font-size:13px;color:#6b7280;">(직원 ${st.length} + 손님 ${gn})</span>`:''}</div>`
         +(ln?`<div class="lu-late-n">마감 후 추가 ${ln}개 (별도 주문) · 카톡 복사 수량 ${tot-ln}개</div>`:'')
         +`<div class="lu-caprow">${stx}<button class="lu-btn pri" data-perm="v" onclick="lunchCopyText('${mt}')">카톡용 복사</button></div>`
         +((st.length||gn)?`<table>${Object.keys(by).sort(luDeptCmp).map(dp=>`<tr><td class="d">${esc2(dp)} (${by[dp].length})</td><td>${by[dp].map(esc2).join(', ')}</td></tr>`).join('')}${gs.map(g=>`<tr><td class="d" style="color:#B4530F;">손님 (${g.qty})</td><td>${esc2(g.company)} ${g.qty}명${g.late_at?' (추가)':''} <span style="color:#9ca3af;font-size:12px;">— 등록 ${esc2(g.emp_name||'')}</span></td></tr>`).join('')}</table>`:'<div style="color:#9ca3af;">주문 없음</div>')+`</div>`;
@@ -7777,10 +7780,10 @@ async function lunchMonRender(){
     }
     const by={};
     all.forEach(r=>{ const grp=r.meal_type==='석식'?'석식':'개인중식', key=grp+'|'+r.employee_id, d=+String(r.order_date).slice(8,10);
-      const o=by[key]=by[key]||{grp:grp,name:r.emp_name,eid:r.employee_id,dept:luEmpDept(r.employee_id,r.dept),days:{},cnt:0,amt:0}; o.days[d]=(o.days[d]||0)+1; o.cnt++; o.amt+=(r.price||LUNCH_PRICE); });
+      const o=by[key]=by[key]||{grp:grp,name:r.emp_name,eid:r.employee_id,dept:luEmpDept(r.employee_id,r.dept),days:{},cnt:0,amt:0,vat:0}; o.days[d]=(o.days[d]||0)+1; o.cnt++; const vt=grp==='석식'?luVat(r.price):0; o.vat+=vt; o.amt+=(r.price||LUNCH_PRICE)+vt; });
     const g=await SB.from('lunch_guest_orders').select('order_date,company,qty,price,emp_name,meal_type').eq('status','주문').gte('order_date',lunchMonth2+'-01').lte('order_date',lunchMonth2+'-'+p2(last)).order('order_date').limit(1000); luMonGuest=g.data||[];
     luMonGuest.forEach(r=>{ const grp=r.meal_type==='석식'?'석식손님':'손님중식', key=grp+'|'+r.company, d=+String(r.order_date).slice(8,10);
-      const o=by[key]=by[key]||{grp:grp,name:r.company,dept:'손님',days:{},cnt:0,amt:0,guest:true}; o.days[d]=(o.days[d]||0)+r.qty; o.cnt+=r.qty; o.amt+=r.qty*(r.price||LUNCH_PRICE); });
+      const o=by[key]=by[key]||{grp:grp,name:r.company,dept:'손님',days:{},cnt:0,amt:0,vat:0,guest:true}; o.days[d]=(o.days[d]||0)+r.qty; o.cnt+=r.qty; o.vat+=r.qty*luVat(r.price); o.amt+=r.qty*luCoAmt(r.price); });
     luMonRows=Object.values(by);
     const lg=await SB.from('lunch_late_log').select('*').gte('order_date',lunchMonth2+'-01').lte('order_date',lunchMonth2+'-'+p2(last)).order('id').limit(1000); if(lg.error) throw lg.error; luMonLate=lg.data||[];
   }catch(e){ luMonRows=[]; luMonGuest=[]; luMonLate=[]; alert('불러오기 오류: '+(e.message||e)); }
@@ -7796,33 +7799,33 @@ function lunchMonDraw(){
   // V20261130: NO 앞에 「구분」 — 개인 중식(개인 부담) / 손님 중식·석식·석식 손님(회사 부담)
   let hh=`<tr><th style="width:74px">구분</th><th style="width:36px">No</th><th class="sortable" style="width:90px" onclick="luSort('dept')">부서${ic('dept')}</th><th class="sortable" style="width:90px" onclick="luSort('name')">이름/업체${ic('name')}</th>`;
   for(let d=1;d<=last;d++){ const ds=y+'-'+p2(m)+'-'+p2(d); hh+=`<th class="dd${luOffName(ds)?' we':''}" style="width:${dayW}px" title="${LU_DOW[luDow(ds)]}">${d===1?`<span class="yy">'${String(y).slice(2)}</span>`:''}${m}/${d}</th>`; }
-  hh+=`<th class="sortable" style="width:52px" onclick="luSort('cnt')">개수${ic('cnt')}</th><th class="sortable" style="width:96px" onclick="luSort('amt')">금액(VAT포함)${ic('amt')}</th><th style="width:80px">공급가</th><th style="width:70px">VAT</th></tr>`;
+  hh+=`<th class="sortable" style="width:52px" onclick="luSort('cnt')">개수${ic('cnt')}</th><th class="sortable" style="width:96px" onclick="luSort('amt')">합계금액${ic('amt')}</th><th style="width:80px">공급가</th><th style="width:70px">VAT</th></tr>`;
   document.getElementById('luMonHead').innerHTML=hh;
-  const money=(c,amt)=>{ const sup=Math.round(amt/1.1); return `<td>${c}</td><td class="r">${amt.toLocaleString()}</td><td class="r">${sup.toLocaleString()}</td><td class="r">${(amt-sup).toLocaleString()}</td>`; };
-  const tot={me:{c:0,a:0,d:new Array(last+1).fill(0)},co:{c:0,a:0,d:new Array(last+1).fill(0)}};
+  const money=(c,amt,vat)=>`<td>${c}</td><td class="r">${amt.toLocaleString()}</td><td class="r">${(amt-vat).toLocaleString()}</td><td class="r">${vat?vat.toLocaleString():'–'}</td>`;
+  const tot={me:{c:0,a:0,v:0,d:new Array(last+1).fill(0)},co:{c:0,a:0,v:0,d:new Array(last+1).fill(0)}};
   const canL=lunchCanLate()&&!luCloseRow; document.getElementById('luLateBtn').style.display=canL?'':'none';
   let body='';
   LU_GRP.forEach(gp=>{
     const rows=srt(luMonRows.filter(r=>r.grp===gp)); if(!rows.length) return;
-    const sd=new Array(last+1).fill(0); let sc=0, sa=0; const T=gp==='개인중식'?tot.me:tot.co;
+    const sd=new Array(last+1).fill(0); let sc=0, sa=0, sv=0; const T=gp==='개인중식'?tot.me:tot.co;
     rows.forEach((r,i)=>{
       let tds=''; for(let d=1;d<=last;d++){ const v=r.days[d]||0; sd[d]+=v; const ds=y+'-'+p2(m)+'-'+p2(d), lt=luLateOf(r,ds), at=lt?` title="${wrE(lt)}"`:'', xc=lt?' lat':'';
         tds+=v?(r.guest||v>1?`<td class="q${xc}"${at}>${v}</td>`:`<td class="dot${luMealPast(ds,gp)?' past':''}${xc}"${at}>●</td>`):`<td class="${xc.trim()}"${at}></td>`; }
-      sc+=r.cnt; sa+=r.amt;
+      sc+=r.cnt; sa+=r.amt; sv+=r.vat;
       // V20261130-13: 구분은 묶음 전체, 부서는 연달아 같은 값끼리 세로 병합
       let dSpan=0; if(i===0||rows[i-1].dept!==r.dept){ dSpan=1; while(i+dSpan<rows.length&&rows[i+dSpan].dept===r.dept) dSpan++; }
       const inRun=i<rows.length-1&&rows[i+1].dept===r.dept;   // V20261201-01: 같은 부서 묶음 안쪽 가로선은 연하게
-      body+=`<tr${inRun?' class="in"':''}>${i===0?`<td class="grp mg" rowspan="${rows.length}">${LU_GRP_LB[gp]}</td>`:''}<td>${i+1}</td>${dSpan?`<td class="l mg" rowspan="${dSpan}">${esc2(r.dept)}</td>`:''}<td class="l">${esc2(r.name)}</td>${tds}${money(r.cnt,r.amt)}</tr>`;
+      body+=`<tr${inRun?' class="in"':''}>${i===0?`<td class="grp mg" rowspan="${rows.length}">${LU_GRP_LB[gp]}</td>`:''}<td>${i+1}</td>${dSpan?`<td class="l mg" rowspan="${dSpan}">${esc2(r.dept)}</td>`:''}<td class="l">${esc2(r.name)}</td>${tds}${money(r.cnt,r.amt,r.vat)}</tr>`;
     });
     let sub=`<tr class="sub"><td></td><td colspan="3">${LU_GRP_LB[gp]} 소계 (${gp==='개인중식'?'개인 부담':'회사 부담'})</td>`; for(let d=1;d<=last;d++){ sub+=`<td>${sd[d]||''}</td>`; T.d[d]+=sd[d]; }
-    body+=sub+money(sc,sa)+'</tr>'; T.c+=sc; T.a+=sa;
+    body+=sub+money(sc,sa,sv)+'</tr>'; T.c+=sc; T.a+=sa; T.v+=sv;
   });
   document.getElementById('luMonBody').innerHTML=body||`<tr><td colspan="${last+8}" style="padding:30px;color:#9ca3af;">이 달 주문 없음</td></tr>`;
-  const frow=(lb,o)=>{ let f=`<tr><td colspan="4">${lb}</td>`; for(let d=1;d<=last;d++) f+=`<td>${o.d[d]||''}</td>`; const sup=Math.round(o.a/1.1); return f+`<td>${o.c}</td><td style="text-align:right">${o.a.toLocaleString()}</td><td style="text-align:right">${sup.toLocaleString()}</td><td style="text-align:right">${(o.a-sup).toLocaleString()}</td></tr>`; };
-  const all={c:tot.me.c+tot.co.c,a:tot.me.a+tot.co.a,d:tot.me.d.map((v,i)=>v+tot.co.d[i])};
+  const frow=(lb,o)=>{ let f=`<tr><td colspan="4">${lb}</td>`; for(let d=1;d<=last;d++) f+=`<td>${o.d[d]||''}</td>`; return f+`<td>${o.c}</td><td style="text-align:right">${o.a.toLocaleString()}</td><td style="text-align:right">${(o.a-o.v).toLocaleString()}</td><td style="text-align:right">${o.v?o.v.toLocaleString():'–'}</td></tr>`; };
+  const all={c:tot.me.c+tot.co.c,a:tot.me.a+tot.co.a,v:tot.me.v+tot.co.v,d:tot.me.d.map((v,i)=>v+tot.co.d[i])};
   document.getElementById('luMonFoot').innerHTML=body?frow('회사 부담 합계 (손님·석식)',tot.co)+frow('총계',all):'';   // V20261201-03: 개인 부담 합계는 개인 중식 소계와 같아 제외
   const np=luMonRows.filter(r=>r.grp==='개인중식').length;
-  document.getElementById('luMonSum').innerHTML=`개인 부담 <b>${np}</b>명 · <b>${tot.me.c}</b>개 ${tot.me.a.toLocaleString()}원 <span style="color:#6b7280;">| 회사 부담 <b>${tot.co.c}</b>개 ${tot.co.a.toLocaleString()}원</span>`;
+  document.getElementById('luMonSum').innerHTML=`개인 부담 <b>${np}</b>명 · <b>${tot.me.c}</b>개 ${tot.me.a.toLocaleString()}원 <span style="color:#6b7280;">| 회사 부담 <b>${tot.co.c}</b>개 ${tot.co.a.toLocaleString()}원 (VAT 포함)</span>`;
   luResize(last);
 }
 // ═══ 마감 후 수정 (V20261223-13) — 월집계에서 사유를 적고 추가·취소. 권한 관리 「도시락 마감 후 수정(lunch_late)」 승인자만, DB 트리거에서도 확인 ═══
@@ -7932,19 +7935,19 @@ async function lunchMonExcel(){
   // 제목·부제
   ws.mergeCells(1,1,1,NC); const t1=ws.getCell(1,1); t1.value=`SMEKOREA ${y}년 ${m}월 도시락 월집계 및 정산`; t1.font=fnt({size:16,bold:true}); t1.alignment={vertical:'middle'}; ws.getRow(1).height=30;
   const cr=luCloseRow;
-  ws.mergeCells(2,1,2,NC); const t2=ws.getCell(2,1); t2.value=`${LUNCH_VENDOR} · 단가 ${LUNCH_PRICE.toLocaleString()}원(VAT 포함) · 출력일 ${luKstNow().ymd} · ${cr?'월 확정됨 ('+(cr.closed_name||'')+' '+String(cr.closed_at||'').slice(0,10)+')':'미확정'}`; t2.font=fnt({size:10,color:{argb:C.gray}});
+  ws.mergeCells(2,1,2,NC); const t2=ws.getCell(2,1); t2.value=`${LUNCH_VENDOR} · 단가 ${LUNCH_PRICE.toLocaleString()}원 (개인 중식 VAT 없음, 회사 부담분 VAT 10% 별도) · 출력일 ${luKstNow().ymd} · ${cr?'월 확정됨 ('+(cr.closed_name||'')+' '+String(cr.closed_at||'').slice(0,10)+')':'미확정'}`; t2.font=fnt({size:10,color:{argb:C.gray}});
   // 머리글 (4행)
-  const H=['구분','No','부서','이름/업체']; for(let d=1;d<=last;d++) H.push(m+'/'+d); H.push('개수','금액(VAT포함)','공급가','VAT');
+  const H=['구분','No','부서','이름/업체']; for(let d=1;d<=last;d++) H.push(m+'/'+d); H.push('개수','합계금액','공급가','VAT');
   const hr=ws.getRow(4); hr.height=22;
   H.forEach((v,i)=>{ const c=hr.getCell(i+1), isD=i>=4&&i<4+last, d=i-3, off=isD&&luOffName(ymd(d));
     c.value=(isD&&d===1)?{richText:[{text:"'"+String(y).slice(2)+' ',font:fnt({size:7,bold:true,color:{argb:C.hdTx}})},{text:v,font:fnt({bold:true,color:{argb:off?C.red:C.hdTx}})}]}:v;
     c.fill=fill(isD?C.dd:C.hd); c.font=fnt({bold:true,color:{argb:off?C.red:C.hdTx}}); c.alignment={horizontal:'center',vertical:'middle'}; c.border=box(C.hdBd); });
   // 본문
-  let r=5; const T={me:{c:0,a:0,d:new Array(last+1).fill(0)},co:{c:0,a:0,d:new Array(last+1).fill(0)}};
-  const money=(row,c0,cnt,amt,o)=>{ const sup=Math.round(amt/1.1); [cnt,amt,sup,amt-sup].forEach((v,k)=>{ const c=row.getCell(c0+k); c.value=v; c.numFmt='#,##0'; c.alignment={horizontal:k===0?'center':'right',vertical:'middle'}; c.font=fnt(o); }); };
+  let r=5; const T={me:{c:0,a:0,v:0,d:new Array(last+1).fill(0)},co:{c:0,a:0,v:0,d:new Array(last+1).fill(0)}};
+  const money=(row,c0,cnt,amt,vat,o)=>{ [cnt,amt,amt-vat,vat].forEach((v,k)=>{ const c=row.getCell(c0+k); c.value=v; c.numFmt=k===3?'#,##0;-#,##0;"–"':'#,##0'; c.alignment={horizontal:k===0?'center':'right',vertical:'middle'}; c.font=fnt(o); }); };
   LU_GRP.forEach(gp=>{
     const rows=luMonRows.filter(x=>x.grp===gp).sort((p,q)=>luDeptCmp(p.dept,q.dept)||luMemCmp(p.eid,q.eid)||String(p.name).localeCompare(String(q.name))); if(!rows.length) return;
-    const r0=r, TT=gp==='개인중식'?T.me:T.co, sd=new Array(last+1).fill(0); let sc=0, sa=0;
+    const r0=r, TT=gp==='개인중식'?T.me:T.co, sd=new Array(last+1).fill(0); let sc=0, sa=0, sv=0;
     rows.forEach((x,i)=>{
       const row=ws.getRow(r), inRun=i<rows.length-1&&rows[i+1].dept===x.dept;
       const vals=[i===0?LU_GRP_LB[gp]:'',i+1,(i===0||rows[i-1].dept!==x.dept)?x.dept:'',x.name];
@@ -7953,9 +7956,9 @@ async function lunchMonExcel(){
         if(j===0) c.font=fnt({bold:true,color:{argb:C.grp}});
         if(v==='●') c.font=fnt({color:{argb:luMealPast(ymd(j-3),gp)?C.tx:C.dot}}); else if(j>=4&&typeof v==='number') c.font=fnt({bold:true,color:{argb:C.q}});
         if(j>=4&&luOffName(ymd(j-3))) c.fill=fill('FFF7F7F5'); });
-      money(row,5+last,x.cnt,x.amt);
+      money(row,5+last,x.cnt,x.amt,x.vat);
       for(let j=1;j<=NC;j++) row.getCell(j).border={top:ln(C.bd),left:ln(C.bd),right:ln(C.bd),bottom:ln((inRun&&j!==1&&j!==3)?C.light:C.bd)};   // 같은 부서 안쪽 가로선은 연하게
-      sc+=x.cnt; sa+=x.amt; r++;
+      sc+=x.cnt; sa+=x.amt; sv+=x.vat; r++;
     });
     if(r-r0>1) ws.mergeCells(r0,1,r-1,1);
     for(let i=0;i<rows.length;){ let n=1; while(i+n<rows.length&&rows[i+n].dept===rows[i].dept) n++; if(n>1) ws.mergeCells(r0+i,3,r0+i+n-1,3); i+=n; }
@@ -7963,17 +7966,17 @@ async function lunchMonExcel(){
     const row=ws.getRow(r); ws.mergeCells(r,1,r,4);
     const lc=row.getCell(1); lc.value=`${LU_GRP_LB[gp]} 소계 (${gp==='개인중식'?'개인 부담':'회사 부담'})`; lc.alignment={horizontal:'center',vertical:'middle'};
     for(let d=1;d<=last;d++){ row.getCell(4+d).value=sd[d]||''; row.getCell(4+d).alignment={horizontal:'center'}; TT.d[d]+=sd[d]; }
-    money(row,5+last,sc,sa,{bold:true});
+    money(row,5+last,sc,sa,sv,{bold:true});
     for(let j=1;j<=NC;j++){ const c=row.getCell(j); c.fill=fill(C.sub); c.border=box(C.bd); if(j<5+last) c.font=fnt({bold:true}); }
-    TT.c+=sc; TT.a+=sa; r++;
+    TT.c+=sc; TT.a+=sa; TT.v+=sv; r++;
   });
   if(r===5){ ws.mergeCells(5,1,5,NC); ws.getCell(5,1).value='이 달 주문 없음'; ws.getCell(5,1).alignment={horizontal:'center'}; r++; }
   // 합계 3줄
-  const ALL={c:T.me.c+T.co.c,a:T.me.a+T.co.a,d:T.me.d.map((v,i)=>v+T.co.d[i])};
+  const ALL={c:T.me.c+T.co.c,a:T.me.a+T.co.a,v:T.me.v+T.co.v,d:T.me.d.map((v,i)=>v+T.co.d[i])};
   [['회사 부담 합계 (손님·석식)',T.co,C.foot],['총계',ALL,C.tot]].forEach(([lb,o,bg])=>{
     const row=ws.getRow(r); ws.mergeCells(r,1,r,4); row.getCell(1).value=lb; row.getCell(1).alignment={horizontal:'center',vertical:'middle'};
     for(let d=1;d<=last;d++){ row.getCell(4+d).value=o.d[d]||''; row.getCell(4+d).alignment={horizontal:'center'}; }
-    money(row,5+last,o.c,o.a,{bold:true});
+    money(row,5+last,o.c,o.a,o.v,{bold:true});
     for(let j=1;j<=NC;j++){ const c=row.getCell(j); c.fill=fill(bg); c.border=box(C.hdBd); if(j<5+last) c.font=fnt({bold:true}); }
     r++;
   });
@@ -7982,10 +7985,10 @@ async function lunchMonExcel(){
   if(luMonGuest.length){
     const gs=wb.addWorksheet('손님(회사부담)',{views:[{state:'frozen',ySplit:4}],pageSetup:{paperSize:9,orientation:'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0}});
     gs.mergeCells(1,1,1,6); gs.getCell(1,1).value=`SMEKOREA ${y}년 ${m}월 손님 도시락 내역 (회사 부담)`; gs.getCell(1,1).font=fnt({size:14,bold:true}); gs.getRow(1).height=26;
-    gs.mergeCells(2,1,2,6); gs.getCell(2,1).value=`${LUNCH_VENDOR} · 단가 ${LUNCH_PRICE.toLocaleString()}원(VAT 포함) · 출력일 ${luKstNow().ymd}`; gs.getCell(2,1).font=fnt({color:{argb:C.gray}});
+    gs.mergeCells(2,1,2,6); gs.getCell(2,1).value=`${LUNCH_VENDOR} · 단가 ${LUNCH_PRICE.toLocaleString()}원 (VAT 10% 별도) · 출력일 ${luKstNow().ymd}`; gs.getCell(2,1).font=fnt({color:{argb:C.gray}});
     const gh=gs.getRow(4); ['배달일','구분','업체명','인원','금액(VAT포함)','등록자'].forEach((v,i)=>{ const c=gh.getCell(i+1); c.value=v; c.fill=fill(C.hd); c.font=fnt({bold:true,color:{argb:C.hdTx}}); c.alignment={horizontal:'center',vertical:'middle'}; c.border=box(C.hdBd); }); gh.height=22;
     let gr=5, gq=0, ga=0;
-    luMonGuest.slice().sort((p,q)=>String(p.order_date).localeCompare(String(q.order_date))).forEach(g=>{ const amt=g.qty*(g.price||LUNCH_PRICE); gq+=g.qty; ga+=amt;
+    luMonGuest.slice().sort((p,q)=>String(p.order_date).localeCompare(String(q.order_date))).forEach(g=>{ const amt=g.qty*luCoAmt(g.price); gq+=g.qty; ga+=amt;
       const row=gs.getRow(gr++); [luMd(String(g.order_date).slice(0,10)),g.meal_type==='석식'?'석식':'중식',g.company,g.qty,amt,g.emp_name||''].forEach((v,i)=>{ const c=row.getCell(i+1); c.value=v; c.font=fnt(); c.border=box(C.bd); c.alignment={horizontal:i===2?'left':(i===4?'right':'center'),vertical:'middle'}; if(i===3||i===4) c.numFmt='#,##0'; }); });
     const tr=gs.getRow(gr); gs.mergeCells(gr,1,gr,3); tr.getCell(1).value='합계'; tr.getCell(1).alignment={horizontal:'center'}; tr.getCell(4).value=gq; tr.getCell(5).value=ga;
     for(let j=1;j<=6;j++){ const c=tr.getCell(j); c.fill=fill(C.tot); c.font=fnt({bold:true}); c.border=box(C.hdBd); if(j===4||j===5){ c.numFmt='#,##0'; c.alignment={horizontal:j===5?'right':'center'}; } }
