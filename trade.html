@@ -548,12 +548,13 @@ function tkList(tp,cur){return TKINDS.filter(k=>k.slip_type===tp&&(k.is_active||
 function tkGeneral(tp,name){const k=tkOf(tp,name);return k.stock_dir==='정'&&!k.is_sample&&k.margin_mode==='포함';}
 // 단가 0 고정·반품(역) 수량 음수 처리 — 양수로 입력해도 자동 반대
 /* (V20261224) 제조 제품(제조 BOM 모델) — 매출 확정 때 제품 코드가 아니라 BOM 부품이 제조 재고에서 빠짐(DB mfg_ship_line).
-   LG전자 전표는 금액 마감이라 재고 변동 없음(기본). LG로 바로 나가면 거래구분 「제품 직접출하」, 다른 곳인데 금액만이면 「제품 마감」 */
+   납품 = 협력사 LG사급 전표(수량만) → LG 주문이 뜨면 「LG전자 주문처리」(재고 변동 없음). 출하지시로 LG전자에 바로 나간 것은 부품이 빠짐 (V20261224-09)
+   직접 입력한 LG전자 전표는 금액 마감(기본), 실제로 나갔으면 거래구분 「제품 직접출하」, 다른 곳인데 금액만이면 「제품 마감」 */
 let MPROD={prod:{},bom:new Set(),close:new Set(),base:null};
 const mNorm=v=>String(v||'').toUpperCase().replace(/[-_ ]*(TOP|BOT|단면)$/,'').replace(/[-_ ]/g,'');
 function mfgModel(l){if(!l||!l.item_code)return null;const m=MPROD.prod[l.item_code];if(m)return m;return [l.lg_pn,l.description].map(mNorm).find(x=>x&&MPROD.bom.has(x))||null;}
 function mfgMode(s,l){const m=s&&s.slip_type==='매출'&&s.entity==='KOREA'?mfgModel(l):null;if(!m||tkEtc('매출',l.trade_kind))return null;const k=l.trade_kind||'일반';
-  if(k==='제품 마감'||(['일반','반품'].includes(k)&&MPROD.close.has(s.partner_id)))return {t:'금액 마감',c:'var(--muted)',tip:'재고 변동 없음 — 실제로 나간 전표에서 부품이 빠집니다. LG로 바로 나갔으면 거래구분을 「제품 직접출하」로 바꾸세요'};
+  if(k==='제품 마감'||['LG주문','직거래마감'].includes(s.source_type)||(s.source_type!=='출하'&&['일반','반품'].includes(k)&&MPROD.close.has(s.partner_id)))return {t:'금액 마감',c:'var(--muted)',tip:'재고 변동 없음 — 실제로 나간 전표에서 부품이 빠집니다. LG로 바로 나갔으면 거래구분을 「제품 직접출하」로 바꾸세요'};
   if(MPROD.base&&s.slip_date<=MPROD.base)return {t:'조사 이전',c:'var(--muted)',tip:'제조팀 재고조사('+MPROD.base+') 이전 출하라 차감하지 않습니다'};
   if(!MPROD.bom.has(m))return {t:'BOM 없음',c:'#C8001E',bad:m,tip:'제조 BOM에 없는 모델입니다. 확정은 되지만 부품이 빠지지 않습니다'};
   return {t:num(l.qty)<0?'부품 되돌림':'BOM 차감',c:'#1B3A6B',tip:m+' 1대의 BOM × 수량만큼 제조 재고에서 빠집니다'};}
