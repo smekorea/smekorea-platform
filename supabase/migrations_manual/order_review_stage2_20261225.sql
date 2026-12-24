@@ -1,6 +1,6 @@
--- 발주검토 2단계: 발주서(국문·영문) · 4칸 결재 · 승인 · 명판/서명 · 발주완료
+-- 발주검토 2단계 (V20261225-01): 발주서(국문·영문) · 4칸 결재 · 승인 · 명판/서명 · 발주완료
 -- 1단계(order_review_stage1_20261224.sql) 다음에 적용. 되돌리기: order_review_stage2_20261225_ROLLBACK.sql
--- 명판·서명은 승인된 뒤, 「발주검토」 승인 권한이 있는 사람이 업체용 발주서를 열 때만 내려간다
+-- 명판·서명은 승인된 뒤, 「발주검토」 수정 권한이 있는 담당자가 업체용 발주서를 열 때만 내려간다 (2026-12-25 상무님: 담당자도 출력·발주완료)
 -- 영문 상호·영문 주소·팩스·이메일 값은 회사 자료라 이 파일에 적지 않는다 (DB에 따로 입력)
 
 -- 1. 칸 추가 -------------------------------------------------------------------
@@ -23,7 +23,7 @@ create function ord_doc(p_id bigint,p_vendor boolean) returns jsonb language plp
 declare o ord_po; begin perform _ord_need('ord','v');
   select * into o from ord_po where id=p_id; if not found then raise exception '발주를 찾을 수 없습니다'; end if;
   if o.status not in ('결재중','승인','발주완료') then raise exception '검토 완료된 발주만 발주서를 만들 수 있습니다'; end if;
-  if p_vendor then perform _ord_need('ord','f'); if o.status='결재중' then raise exception '업체용 발주서는 승인 후에 만들 수 있습니다'; end if; end if;
+  if p_vendor then perform _ord_need('ord','u'); if o.status='결재중' then raise exception '업체용 발주서는 승인 후에 만들 수 있습니다'; end if; end if;
   return jsonb_build_object('po',ord_get(p_id)-case when p_vendor then 'fx_rate' else '' end,
    'co',(select jsonb_build_object('name',company_name,'name_en',name_en,'addr',address,'addr_en',address_en,'tel',tel,'fax',fax,'email',email) from trade_setting where entity='KOREA'),
    'by',(select jsonb_build_object('name',name,'rank',rank,'phone',phone) from employees where emp_no=o.created_emp),
@@ -58,7 +58,7 @@ begin
     delete from ord_prev where qty_ordered=0 and qty_received=0 and maker_pn in (select upper(trim(maker_pn)) from ord_po_item where po_id=p_id);
   end if; end $$;
 create function ord_issue(p_id bigint,p_ver int) returns jsonb language plpgsql security definer set search_path=public as $$   -- 업체에 보낸 뒤
-declare o ord_po; begin perform _ord_need('ord','f');
+declare o ord_po; begin perform _ord_need('ord','u');
   select * into o from ord_po where id=p_id for update;
   if not found or o.status<>'승인' then raise exception '승인된 발주가 아닙니다'; end if;
   if o.ver<>p_ver then raise exception '다른 사람이 먼저 고쳤습니다. 다시 열어 주세요'; end if;
