@@ -6,7 +6,7 @@ ROOT=os.path.abspath(os.path.join(os.path.dirname(__file__),'../../..'));random.
 d0=date(2026,10,1);today=date(2026,12,25);base=date(2026,12,31);hol=['2026-10-05','2026-10-09','2026-12-25','2027-01-01','2027-02-08','2027-03-01']
 ix=lambda d:(d-d0).days;off=lambda d:d.weekday()>4 or d.isoformat() in hol
 C=['(주)가나전자','다라테크','GSMEIN ELECTRONICS','SME GLOBAL CO.,LTD.','SME(TIANJIN) ELECTRONICS'];SP=['스마트상사','매입상사','포산상사'];MK=['SMART','AAA','BBB']
-bd=[d0+td(i) for i in range(85) if not off(d0+td(i))];rows=[]
+bd=[d0+td(i) for i in range(85) if not off(d0+td(i)) or i%5==0];rows=[]
 for i in range(140):
     a=random.choice([0,2000,8000,30000,90000]);r=dict(k=f'm{i}',m=MK[i%3],pn=f'RC-{i:03}TRJ',lg=f'EBC{60000+i}',c=f'3000-{i}',t='LG사급' if i%3==1 else '직거래',u=round(random.uniform(.5,9),2),mq=5000,bx=300000,lt=70)
     r['q']={'2026-10':a*3,'2026-11':a*2,'2026-12':int(a*random.choice([0,.4,1,2.5,6]))}
@@ -69,17 +69,22 @@ with sync_playwright() as p:
     eq('줄 순서',lab(),['P 입고','S 출고','I 재고'])
     def grid(): return g.evaluate("()=>[...document.querySelectorAll('.psi tbody tr')].map(r=>[...r.children].map(c=>c.innerText))")
     def same(un):
-        q=g.evaluate("()=>__p.view.slice(0,50).map(r=>r.k)");G=grid();H=g.evaluate("()=>[...document.querySelectorAll('.psi thead tr:nth-child(2) th')].map(t=>t.title)");e=0
+        q=g.evaluate("()=>__p.view.slice(0,50).map(r=>r.k)");G=grid();H=g.evaluate("()=>[...document.querySelectorAll('.psi thead tr:nth-child(2) th')].map(t=>t.dataset.r.split('-').map(Number))");e=0
         for i,k in enumerate(q):
             cum,P,I,_,_=calc(next(r for r in rows if r['k']==k));A=G[i*3:i*3+3]
             if un=='m': rg=[(date(2026,12,1),base),(date(2027,1,1),date(2027,1,31)),(date(2027,2,1),date(2027,2,28))]
-            elif un=='d': rg=[(date.fromisoformat(h),)*2 for h in H]
-            else: rg=[tuple(date(2026 if t.split('/')[0]=='12' else 2027,*map(int,t.split('/'))) for t in h.split('~')) for h in H]
+            else: rg=[(d0+td(h[0]),d0+td(h[1])) for h in H]
             for j,(a,z) in enumerate(rg):
                 s=lambda D:sum(v for d,v in D.items() if a<=d<=z)
                 if abs(num(A[1][4+j])-s(P))>1 or abs(num(A[0][4+j])-s(I))>1 or abs(num(A[2][4+j])-cum[z])>1: e+=1
         return e
-    eq('일 단위 화면 숫자',same('d'),0);g.click('[data-s=un][data-v=w]');eq('주 단위 화면 숫자',same('w'),0);g.screenshot(path='/tmp/ps_w.png');g.click('[data-s=un][data-v=m]');eq('월 단위 화면 숫자',same('m'),0);g.screenshot(path='/tmp/ps_m.png')
+    eq('일 단위 화면 숫자',same('d'),0)
+    hd=lambda:g.locator('.psi thead tr:nth-child(2) th').all_inner_texts();rr=lambda:g.evaluate("()=>[...document.querySelectorAll('.psi thead tr:nth-child(2) th')].map(t=>t.dataset.r.split('-').map(Number))")
+    wk=lambda:sum(1 for x in hd() if x.strip().rstrip('+')[-1] in '토일');s0=[x[3] for x in grid()];eq('토·일 숨김(처음)',wk(),0);R0=rr();eq('빠지거나 겹친 날 없음',[z for a,z in zip(R0,R0[1:]) if z[0]!=a[1]+1]+([] if (R0[0][0],R0[-1][1])==(ix(date(2026,12,1)),ix(date(2027,2,28))) else ['끝']),[])
+    eq('달을 넘겨 합치지 않음',all((d0+td(a)).month==(d0+td(z)).month for a,z in R0),True)
+    g.uncheck('[data-b=we]');eq('토·일 보이기',wk()>=24,True);eq('보일 때도 숫자 맞음',same('d'),0);eq('기간 합계 그대로',[x[3] for x in grid()],s0);g.uncheck('[data-b=ho]');eq('전부 보이면 90일',len(hd()),90);eq('공휴일도 숫자 맞음',same('d'),0);g.check('[data-b=ho]');g.check('[data-b=we]')
+    eq('숫자 크기',g.evaluate("()=>getComputedStyle(document.querySelector('.psi td.n')).fontSize"),'11px')
+    eq('억 단위도 안 잘림',g.evaluate("()=>{const c=[...document.querySelectorAll('.psi .li td.n')].pop();const o=c.textContent;c.textContent='-123,456,789';const r=c.scrollWidth<=c.clientWidth;c.textContent=o;return r}"),True);g.click('[data-s=un][data-v=w]');eq('주 단위 화면 숫자',same('w'),0);g.screenshot(path='/tmp/ps_w.png');g.click('[data-s=un][data-v=m]');eq('월 단위 화면 숫자',same('m'),0);g.screenshot(path='/tmp/ps_m.png')
     n=lambda:num(g.inner_text('#cnt').replace('품번','').replace('곳',''));n0=n()
     g.select_option('[data-k=team]','1');eq('구분',g.evaluate("()=>[...new Set(__p.view.map(r=>r.x.t))]"),['LG사급']);g.select_option('[data-k=team]','')
     g.select_option('[data-k=mk]','AAA');eq('메이커',g.evaluate("()=>[...new Set(__p.view.map(r=>r.mk))]"),['AAA']);g.select_option('[data-k=mk]','')
