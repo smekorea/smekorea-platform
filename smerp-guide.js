@@ -1,5 +1,5 @@
 /* ══════════════════════════════════════════════════════════════
-   smerp-guide.js v1.1 (2026-12-24) — 사용 가이드 창 (전 화면 공통)
+   smerp-guide.js v1.2 (2026-12-25) — 사용 가이드 창 (전 화면 공통)
    사용: <script src="smerp-guide.js?v=1" data-screen="trade" defer></script>  (mfg 폴더는 ../smerp-guide.js)
          배지 자리: <span data-guide-slot></span>          → 그 화면에 가이드가 있을 때만 GUIDE 배지가 나옴
          특정 가이드 열기: SMERP_GUIDE.open('trade','sale-lot')
@@ -20,8 +20,8 @@ const canEdit=()=>!!(window.SMERP_AUTH&&SMERP_AUTH.personal&&SMERP_AUTH.can('u',
 let W=null,G=[],cur=0,scr='',scrName='',ed=null,ro=null;
 
 function css(){if(document.getElementById('sgCss'))return;const s=document.createElement('style');s.id='sgCss';s.textContent=`
-.sg-bd{display:inline-flex;align-items:center;justify-content:center;height:24px;min-height:24px!important;padding:0 10px;border:0;border-radius:12px;background:#6B7280;color:#fff;font:700 11px/1 'Noto Sans KR',sans-serif;letter-spacing:.4px;cursor:pointer;flex:none}
-.sg-bd:hover{background:#374151}.sg-bd:focus-visible{outline:2px solid #1a56db;outline-offset:2px}.m-name .sg-bd{margin-left:8px;vertical-align:middle}
+.sg-bd{position:relative;display:inline-flex;align-items:center;justify-content:center;height:17px;min-height:17px!important;padding:0 5px;border:0;border-radius:9px;background:#E5E7EB;color:#4B5563;font:700 9px/1 'Noto Sans KR',sans-serif;letter-spacing:.2px;cursor:pointer;flex:none}.sg-bd::after{content:'';position:absolute;inset:-6px -4px}
+.sg-bd:hover{background:#D1D5DB;color:#1F2937}.sg-bd:focus-visible{outline:2px solid #1a56db;outline-offset:2px}.m-name .sg-bd{margin-left:8px;vertical-align:middle}
 .sg{border:0;padding:0;width:min(1060px,calc(100vw - 20px));max-height:calc(100vh - 24px);margin:auto;color:#111827;background:#fff;border-radius:4px;overflow:hidden;font:15px/1.55 'Noto Sans KR',sans-serif}
 .sg[open]{display:flex;flex-direction:column}.sg::backdrop{background:#0f1b30a6}.sg *{box-sizing:border-box;min-width:0}.sg p,.sg-c,.sg-d{margin:0;text-align:left}
 .sg button{font:inherit;color:inherit;border:1px solid #c7cfdc;background:#fff;border-radius:3px;cursor:pointer;min-height:36px;padding:0 12px}.sg button:hover{border-color:#1B3A6B}.sg button.sg-on,.sg button.sg-p{background:#1B3A6B;border-color:#1B3A6B;color:#fff;font-weight:700}

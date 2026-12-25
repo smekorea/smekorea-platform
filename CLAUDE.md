@@ -109,7 +109,7 @@ table { border-collapse: separate; border-spacing: 0; }   /* collapse면 sticky 
 
 - **내용이 복잡한 앱에는 가이드를 둔다.** 회색 `GUIDE` 배지 = 상단바 마지막 선택칸(법인·부서) 바로 오른쪽 + 메인 메뉴 이름 옆(자동)
   ```html
-  <script src="smerp-guide.js?v=2" data-screen="화면키" defer></script>   <!-- smerp-keys.js 다음 줄 -->
+  <script src="smerp-guide.js?v=3" data-screen="화면키" defer></script>   <!-- smerp-keys.js 다음 줄 -->
   <span data-guide-slot></span>                                          <!-- 배지 자리. 가이드가 없으면 안 보임 -->
   ```
 - 형식: 기본 흐름 | 이럴 때는(예외 갈림길) | 설명 한 줄 + 화면 위치. **짧게** — 단계 6개 안팎, 설명은 한 줄
