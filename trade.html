@@ -394,17 +394,21 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
 
 <!-- ⑥ 설정 -->
 <div class="wrap" id="tab-set" style="display:none">
-  <div class="grid2">
+  <div class="toolbar" id="setTabs"></div>
+  <div data-setv="base">
     <div class="box">
       <div class="box-h">법인 기본 설정 <span id="setEntLbl" class="note"></span><span class="grow" style="flex:1"></span><button class="btn btn-p" onclick="saveSetting()">저장</button></div>
       <div class="box-b"><div class="frm" id="setFrm" style="grid-template-columns:120px 1fr 120px 1fr"></div>
         <div class="note">세율·통화는 전표를 새로 만들 때 기본값으로 들어가며, 전표마다 바꿀 수 있습니다. 출고이상 기준은 품목별 설정이 없을 때 적용됩니다.</div></div>
     </div>
+  </div>
+  <div data-setv="loc">
     <div class="box">
       <div class="box-h">보관위치 · 연결 고객 <span class="grow" style="flex:1"></span><input class="inp" id="newLoc" placeholder="새 보관위치명" style="width:130px"><button class="btn" onclick="addLocation()">＋ 추가</button></div>
       <div class="box-b" id="locBox"></div>
     </div>
   </div>
+  <div data-setv="fx">
   <div class="box"><div class="box-h">LG전자 적용환율 <span class="note">(하나은행 전 영업일 최초고시 매매기준율 · 구매영업1팀이 하루 한 번 입력)</span></div><div class="box-b"><div class="tbl-wrap" id="lgFxHist" style="max-height:220px"></div></div></div>
   <div class="grid2">
     <div class="box">
@@ -420,7 +424,8 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
         <div class="note">거래처 정보(기준정보)의 거래 통화·환율 기준을 여기서 바로 고칩니다. 전표에서 이 거래처를 고르면 통화와 환율이 자동으로 들어갑니다. 「거래일」·「결제일」 기준은 전표에서 환율을 직접 입력합니다.</div></div>
     </div>
   </div>
-  <div class="box">
+  </div>
+  <div class="box" data-setv="tk">
     <div class="box-h">거래구분 <span class="note">(품목 줄마다 선택 · 공통)</span><span class="grow" style="flex:1"></span>
       <select class="inp" id="tkNewType" style="width:70px"><option>매출</option><option>매입</option></select>
       <select class="inp" id="tkNewGrp" style="width:70px" title="부품 = 단가표·재고 연동 / 기타 = 재고 변동 없음" onchange="if(this.value==='기타'){document.getElementById('tkNewDir').value='없음';document.getElementById('tkNewMg').value='기타';}"><option>부품</option><option>기타</option></select>
@@ -431,7 +436,7 @@ textarea.inp{height:70px;width:100%;padding:6px 8px;}
       <button class="btn" onclick="addTk()">＋ 추가</button></div>
     <div class="tbl-wrap" id="tkTbl"></div>
   </div>
-  <div class="box">
+  <div class="box" data-setv="rule">
     <div class="box-h">품목별 출고이상 기준 <span class="grow" style="flex:1"></span>
       <input class="inp" id="ruleItem" placeholder="품목코드" style="width:140px"><input class="inp" id="rulePct" type="number" placeholder="기준 %" style="width:90px">
       <button class="btn" onclick="addRule()">＋ 추가/수정</button>
@@ -3288,7 +3293,7 @@ function moveAlloc(){
 /* ══ ⑥ 설정 ══ */
 const SET_FIELDS=[
   ['default_currency','기본 통화','sel',['KRW','USD','CNY','THB','INR']],['default_vat_pct','기본 세율(%)','num'],
-  ['default_dev_pct','출고이상 기본 기준(±%)','num'],['min_cover_weeks','총재고 부족 기준(주)','num'],
+  ['default_dev_pct','출고이상 기본 기준(±%)','num'],
   ['slip_prefix','전표번호 접두어','txt'],['auto_start_date','출하 자동생성 시작일','date'],
   ['company_info','회사정보·직인','link']];
 function renderSetting(){
@@ -3300,8 +3305,16 @@ function renderSetting(){
       <span class="note">저장을 눌러야 반영 · 확정 전표 명세서에만 찍힘</span>`
     :tp==='sel'?`<select class="inp" id="set_${k}">${opt.map(o=>`<option ${SETTING[k]===o?'selected':''}>${o}</option>`).join('')}</select>`
     :`<input class="inp" id="set_${k}" type="${tp==='num'?'number':tp==='date'?'date':'text'}" value="${esc(SETTING[k]==null?'':SETTING[k])}">`}</div>`).join('');
-  renderLocs();renderRules();renderFx();renderFxPartners();renderTk();
+  SETDONE.clear();setView(SETV);
 }
+/* (V20261225) 설정 안의 탭 — 처음 열 때 한 번만 그려 다른 탭에 다녀와도 저장 전 입력이 남음 */
+const SET_VIEWS=[['base','기본 설정'],['loc','보관위치'],['fx','환율'],['tk','거래구분'],['rule','출고이상 기준']],SETDONE=new Set();
+let SETV='base';
+function setView(v){SETV=v;
+  document.getElementById('setTabs').innerHTML=SET_VIEWS.map(([k,l])=>`<button class="btn ${k===v?'btn-p':''}" data-perm="v" aria-pressed="${k===v}" onclick="setView('${k}')">${l}</button>`).join('');
+  document.querySelectorAll('#tab-set [data-setv]').forEach(e=>e.style.display=e.dataset.setv===v?'':'none');
+  if(SETDONE.has(v))return;SETDONE.add(v);
+  ({base(){},loc:renderLocs,fx(){renderLgFx();renderFx();renderFxPartners();},tk:renderTk,rule:renderRules})[v]();}
 /* ── (V20261130) 거래구분 관리 — 추가·사용중지/재사용 (삭제 없음: 지난 전표가 이름을 참조) ── */
 const TK_DIR={'정':'재고 반영','없음':'재고 변동 없음','역':'반품(반대)'},TK_MG={'포함':'마진 포함','기타':'기타매출','샘플':'샘플원가','제외':'마진 제외'};
 function renderTk(){
