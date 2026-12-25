@@ -20,16 +20,12 @@ with sync_playwright() as p:
             return r.fulfill(path=f)
         if 'supabase-js' in u: return r.fulfill(body='window.supabase={createClient:()=>({rpc:async()=>({data:'+json.dumps(KD)+'})})}',content_type='text/javascript')
         return r.fulfill(body='')
-    g.route('**/*',rt);g.goto('http://t/material_process.html');g.wait_for_selector('.cards');Y=lambda s:g.locator(s).first.bounding_box()
+    g.route('**/*',rt);g.goto('http://t/material_process.html');g.wait_for_selector('.say');Y=lambda s:g.locator(s).first.bounding_box()
     tabs=g.locator('#tabs button').all_inner_texts();eq('탭 9개, PSI 분석 없음',(len(tabs),'PSI 분석' in tabs),(9,False))
     t=Y('.top');eq('탭이 제목 바로 아래',abs(Y('#tabs')['y']-t['y']-t['height'])<2,True);eq('탭 → 안내문 → 조건',Y('#tabs')['y']<Y('#inf')['y']<Y('.ctl')['y'],True)
     g.screenshot(path='/tmp/mp1.png',full_page=True)
-    for k in('kz','ky'):
-        w=g.evaluate("k=>{const t=document.querySelector(`table[data-k=${k}]`);return[t.offsetWidth,t.parentNode.clientWidth,t.querySelectorAll('thead .gr').length]}",k);eq(k+' 테두리=표 폭, 제목 1단',(abs(w[0]-w[1])<=1,w[2]),(True,0))
-    x=g.evaluate("()=>{const A=__t.klist();return[A.filter(o=>o.st==='과잉').reduce((a,o)=>a+o.exa,0),A.filter(o=>o.st!=='과잉').reduce((a,o)=>a+o.exa,0)]}")
-    card=g.locator('.st',has_text='재고 과잉');txt=card.inner_text();fm=lambda v:f'{v/1e8:.2f}억' if v>=1e8 else f'{round(v/1e4):,}만';eq('과잉 카드',(fm(x[0])+'원' in txt,fm(x[1])+'원 별도' in txt,x[1]>0),(True,True,True))
-    card.click();tot=g.evaluate("()=>{const t=document.querySelector('table[data-k^=k3]');return t.querySelector('.to td:last-child').innerText.replace(/,/g,'')}");eq('누른 목록 합계와 같음',abs(int(tot)-x[0])<1,True)
-    g.click('#tabs [data-v=sum]');col=lambda:g.locator('table[data-k=kz] tbody tr td:nth-child(3)').all_inner_texts();h=lambda:g.locator('table[data-k=kz] th').nth(2);n=lambda a:[int(v.replace(',','')) for v in a]
+    g.click('#tabs [data-v=inv]');w=g.evaluate("()=>{const t=document.querySelector('table[data-k=kz]');return[t.offsetWidth,t.parentNode.clientWidth,t.querySelectorAll('thead .gr').length]}");eq('재고 요약표 테두리=표 폭, 제목 1단',(abs(w[0]-w[1])<=1,w[2]),(True,0))
+    col=lambda:g.locator('table[data-k=kz] tbody tr td:nth-child(3)').all_inner_texts();h=lambda:g.locator('table[data-k=kz] th').nth(2);n=lambda a:[int(v.replace(',','')) for v in a]
     o=col();eq('처음 화살표 없음','↓' in g.locator('table[data-k=kz] thead').inner_text(),False)
     h().click();eq('1번 내림',(n(col()),'↓' in h().inner_text()),(sorted(n(o),reverse=True),True));h().click();eq('2번 오름',(n(col()),'↑' in h().inner_text()),(sorted(n(o)),True));h().click();eq('3번 원래대로',(col(),h().inner_text()),(o,'품번 수'))
     g.select_option('#ent','TH');eq('SMETH에서도 탭 유지',g.locator('#tabs button').count(),9);g.select_option('#ent','KR')

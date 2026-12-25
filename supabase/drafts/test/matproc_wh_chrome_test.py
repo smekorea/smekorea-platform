@@ -46,7 +46,7 @@ with sync_playwright() as p:
             return r.fulfill(path=f)
         if 'supabase-js' in u: return r.fulfill(body='window.supabase={createClient:()=>({rpc:async()=>({data:'+json.dumps(KD)+'})})}',content_type='text/javascript')
         return r.fulfill(body='')
-    g.route('**/*',rt);g.goto('http://t/material_process.html');g.wait_for_selector('.cards');g.click('#tabs [data-v=sma]');E={r[0]:calc(r) for r in K}
+    g.route('**/*',rt);g.goto('http://t/material_process.html');g.wait_for_selector('.say');g.click('#tabs [data-v=sma]');E={r[0]:calc(r) for r in K}
     J=g.evaluate("()=>{const L=__t.klist();return null}")
     # 요약표
     T=g.locator('table[data-k=kh] tbody tr').evaluate_all("r=>r.map(x=>[...x.children].map(c=>c.innerText))");T={r[0]:r for r in T};bad=[]
