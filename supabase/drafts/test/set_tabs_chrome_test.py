@@ -40,6 +40,8 @@ with sync_playwright() as p:
     errs=[];pg.on('pageerror',lambda e:errs.append(str(e)));pg.on('dialog',lambda d:(errs.append('dlg '+d.message),(d.accept() if ACC[0] else d.dismiss())))
     pg.add_init_script("localStorage.setItem('sme_user','홍길동');localStorage.setItem('sme_auth','1');localStorage.setItem('sme_entity','KOREA');localStorage.setItem('sme_emp_no','10');window.SmerpPager={render(){},size(){return 50}}")
     pg.route('**/*',h);pg.goto('file://'+R+'trade.html');pg.wait_for_timeout(1200)
+    tb=[z.strip() for z in pg.locator('.tab-btn').evaluate_all("a=>a.map(b=>b.firstChild.textContent)")];ok(tb[4:]==['⑤ 재고·수불','⑥ LG 마감','⑦ 설정','⑧ 이카운트 비교'],'큰 탭 순서',tb)
+    pg.locator('#tabbtn-lg').click();pg.wait_for_timeout(200);ok(pg.locator('#tab-lg').is_visible(),'LG 마감 열림');errs.clear()
     pg.evaluate("switchTab('set')");pg.wait_for_timeout(400)
     vis=lambda:pg.locator('#tab-set .box-h:visible').evaluate_all("a=>a.map(x=>x.firstChild.textContent.trim())");tab=lambda x:(pg.locator('#setTabs button',has_text=x).click(),pg.wait_for_timeout(250))
     ok(pg.locator('#setTabs button').all_inner_texts()==['기본 설정','보관위치','환율','거래구분','출고이상 기준'],'탭 5개');ok(vis()==['법인 기본 설정'],'처음은 기본 설정만',vis());ok('총재고' not in pg.inner_text('#tab-set'),'총재고 부족 기준 없음');pg.screenshot(path='/tmp/st1.png')
