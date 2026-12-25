@@ -7,7 +7,7 @@ for i in range(160):
     if i%5==0: a={str(j):(q if j<20 else q//4) for j in range(26)} if q else {}
     hq=random.choice([0,300,2000,9000,20000]);cs=[[i%3,q*12000,a]] if q else [];ss=[[i%2,{str(j):int(q*random.choice([.5,1,2])) for j in range(26)}]] if q else []
     K.append([('m' if i%9 else 'i')+str(i),['SMART','AAA','BBB'][i%3],f'PN-{i:03}',f'E{i}',f'LG{i}',100,1000,56,60 if i%4 else None,'부품',hq,hq*12,q*12000,cs,ss,10,None,None,[['1','2026-11',500],['1','2027-01',900]] if i%3==0 else None,None,0,0])
-KD=dict(allowed=True,L=L,SL='2026-12',CL='2026-10',TP=1,TD='2026-12-20',rules=[],C=['가상처A','가상처B','가상처C'],S=['매입A','매입B'],wh=[[1,'국내']],K=K)
+KD=dict(allowed=True,L=L,SL='2026-12',CL='2026-12',TP=1,TD='2026-12-20',rules=[],C=['가상처A','가상처B','가상처C'],S=['매입A','매입B'],wh=[[8,'본사'],[1,'국내']],OW=8,SH=[],CW=[1,1,1],K=K)
 R=[]
 def eq(n,a,b): R.append(a==b);print('OK  ' if a==b else 'FAIL',n,'' if a==b else (a,b))
 with sync_playwright() as p:

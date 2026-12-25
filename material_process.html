@@ -16,14 +16,15 @@
 <link rel="stylesheet" href="smerp-ui.css?v=20261213">
 <script src="smerp-keys.js?v=1"></script>
 <style>
-/* V20261225-09: 화면 전체 정리 — 보기 조건을 한 줄로(월·표시·이동은 선택칸), 표 색은 회색+연한 파랑, 합계 회색, 묶음 제목 왼쪽 고정, 제목 잘림 없음
+/* V20261225-13: ⑧ 스마트전자 → ⑧ 창고별(창고별 요약·재고 개월 수·판정·옮길 수 있는 수량), 기준정보 재고 창고 칸
+   V20261225-09: 화면 전체 정리 — 보기 조건을 한 줄로(월·표시·이동은 선택칸), 표 색은 회색+연한 파랑, 합계 회색, 묶음 제목 왼쪽 고정, 제목 잘림 없음
    V20261225-08: 탭을 제목 바로 아래로, PSI 분석 탭 삭제(PSI 관리 psi.html 로 분리), 종합 표 1단 제목, 과잉 금액에서 장기 미출고 분리, 정렬 3단계
    V20261221-12: 화면 폭 제한(1800px) 없앰 — PO 관리 화면처럼 좌우 꽉 채움
    V20261221-09: 선택한 탭 남색 바탕, 줄수 선택(30·50·100·200·전체)을 표 위 오른쪽에 항상 표시
    material_process.html v1.1 (V20261221-02) — 통합 자재관리 프로세스 1단계(조회 전용)
    수요예측 → 발주 → 미입고 잔량 → 입고 → 출고 → 재고 → 다시 수요예측
    자료: DB 함수 mat_process_data() 한 번 호출(권한 matproc 확인). 파일에는 수량·금액을 넣지 않음(공개 저장소)
-   입력 칸은 계산해 보기용 — 저장은 2단계. 스마트전자 창고별 관리는 창고 확정 후 3단계 */
+   입력 칸은 계산해 보기용 — 저장은 2단계. ⑧ 창고별은 V20261225-13 부터 창고·발주 구분 기준으로 계산 */
 :root{color-scheme:light;--pt:#1B3A6B;--ptd:#142C52;--pb:#EDF1F7;--sub:#EEF0F3;--ln:#C7CCD4;--ll:#DFE3E8;--tx:#1E2225;--ts:#565C64;--rd:#B3261E;--am:#8A6116;--gr:#2E6B4F;--br:#C8001E}
 *{box-sizing:border-box;margin:0;min-width:0}
 body{background:#fff;color:var(--tx);font:13px/1.5 'Noto Sans KR',sans-serif;overflow-x:clip}
@@ -126,7 +127,7 @@ const sel=(id,t,A,v)=>`<label class="sl">${t} <select data-sel="${id}">${A.map(a
 const seg=(id,A,v)=>A.map(a=>`<button data-set="${id}" data-v="${a[0]}" class="${String(a[0])===String(v)?'p':''}">${a[1]}</button>`).join('');
 const fixb=()=>`<label class="ck"><input type="checkbox" id="fx" ${S.fix?'checked':''}>품번 칸 고정</label>`;
 const ds=v=>{const d=new Date(v);return`${String(d.getFullYear()).slice(2)}.${d.getMonth()+1}.${d.getDate()}`};
-const KT=[['sum','① 종합'],['det','② 상세'],['dem','③ 수요예측'],['ord','④ 발주'],['opn','⑤ 미입고 잔량'],['io','⑥ 입고·출고'],['inv','⑦ 재고'],['sma','⑧ 스마트전자'],['map','품번 매칭']];
+const KT=[['sum','① 종합'],['det','② 상세'],['dem','③ 수요예측'],['ord','④ 발주'],['opn','⑤ 미입고 잔량'],['io','⑥ 입고·출고'],['inv','⑦ 재고'],['sma','⑧ 창고별'],['map','품번 매칭']];
 // a: 판매 24개월, b: 매입 12개월 — 둘 다 마지막 달 = L(판매 자료의 마지막 달). 예측 f: L 다음 달부터 13개월
 const L0=KD.L,Y0=Math.floor(L0/12),mo=x=>(x%12+12)%12+1+'월',ym=x=>String(Math.floor(x/12)).slice(2)+'/'+String((x%12+12)%12+1).padStart(2,'0'),nOf=v=>+v.slice(0,4)*12+ +v.slice(5,7)-1,SLn=KD.SL?nOf(KD.SL):L0;
 const KM=Array.from({length:13},(_,m)=>mo(L0+1+m));
@@ -170,7 +171,7 @@ const klist=()=>{const q=S.q.trim().toUpperCase();return KR.filter(i=>(!S.mk||i.
 const fcup=()=>`<h2>고객 FORECAST 올리기</h2><div class="drop"><input type="file" id="fup" accept=".xlsx,.xls,.csv" aria-label="FORECAST 파일"><span class="s">${S.fu||`첫 줄에 「품번」 칸과 월 칸(예: ${ym(CM)}, ${ym(CM+1)} 또는 2027-01)이 있으면 그 달의 예측 수량에 들어갑니다. 지금은 저장되지 않습니다.`}</span></div>`;
 const fup=A=>{const r=A.findIndex(y=>y.some(c=>/품번|P\/?N|PART/i.test(c)));if(r<0){S.fu='「품번」 칸을 찾지 못했습니다. 첫 시트의 제목 줄을 확인해 주세요.';return}const H=A[r],pc=H.findIndex(c=>/품번|P\/?N|PART/i.test(c)),M=[];H.forEach((c,j)=>{let x=null;if(typeof c==='number'&&c>30000){const d=new Date(Math.round((c-25569)*864e5));x=d.getUTCFullYear()*12+d.getUTCMonth()}else{const m=String(c??'').match(/(\d{2,4})\s*[\/.\-년]\s*(\d{1,2})/);if(m){const y=+m[1]<100?2000+ +m[1]:+m[1];x=y*12+ +m[2]-1}}if(x!=null&&x-CM>=0&&x-CM<13)M.push([j,x-CM])});if(!M.length){S.fu='월 칸을 찾지 못했습니다. 제목 줄에 '+ym(CM)+' 같은 월을 적어 주세요.';return}let n=0,u=0;for(const y of A.slice(r+1)){const p=String(y[pc]??'').trim();if(!p)continue;const i=KR.find(i=>i.pn===p||(i.lg||'').split(', ').includes(p));if(!i){u++;continue}n++;let t=0;for(const[j,m]of M){const q=Number(String(y[j]??'').replace(/,/g,''));if(!isNaN(q)&&String(y[j]??'')!==''){S.kf[kk(i,'f'+m)]=q;t+=q}}S.kf[kk(i,'fc')]=t}S.fu=`${n}품번의 ${M.length}개월 예측을 넣었습니다.`+(u?` 품번을 찾지 못한 줄 ${u}건.`:'')};
 const kup=U=>{let n=0;for(const[p,q]of U){const i=KR.find(i=>i.pn===p||(i.lg||'').split(', ').includes(p));if(i){S.kf[kk(i,'o')]=q;n++}}S.ku=`${U.length}줄 중 ${n}줄을 발주 수량에 넣었습니다.`+(n<U.length?` 품번을 찾지 못한 줄 ${U.length-n}건.`:'')};
-const W8='<span class="wt">입력</span>',RD=['부족','발주 검토','입고 과다','출하 중단','MOQ 안 맞음','MOQ 없음','발주 정보 없음'],AM=['과잉','증가','감소','출고 초과','간헐 출하','BOX 올림 권장','참고량보다 많음','참고량보다 적음','기준정보 부족'],GR=['적정','안정','균형','정상','추가 발주 없음'];
+const W8='<span class="wt">입력</span>',RD=['부족','재고 없음','부족 창고 있음','발주 필요','발주 검토','입고 과다','출하 중단','MOQ 안 맞음','MOQ 없음','발주 정보 없음'],AM=['과잉','창고이동 검토','입고 대기 확인','증가','감소','출고 초과','간헐 출하','BOX 올림 권장','참고량보다 많음','참고량보다 적음','기준정보 부족'],GR=['적정','안정','균형','정상','추가 발주 없음'];
 const kt=v=>`<span class="${RD.includes(v)?'r':AM.includes(v)?'a':GR.includes(v)?'g':'s'}">${v}</span>`;
 const KB=[{g:['품번',GY],t:'메이커',v:o=>o.i.mk,w:96},{g:['품번',GY],t:'메이커품번',v:o=>o.i.pn,w:150},{g:['품번',GY],t:'LG품번',v:o=>o.i.lg||'',w:118}];
 const inp=(o,k,v,w)=>{const K=kk(o.i,k),e=S.kf[K]!=null;return`<input data-kf="${E(K)}" value="${v==null?'':f(v)}" placeholder="입력" inputmode="numeric" aria-label="${E(o.i.pn)} ${w}" ${e?'style="background:#fff3c4;font-weight:700"':''}>`};
@@ -182,7 +183,7 @@ function KC(){const Y=S.ym==='y',YY=String(Y0).slice(2),PY=String(Y0-1).slice(2)
  const reg=m=>L0+1+m<=PM?nz(g3,yl(m)+' 발주',o=>P(o)?poAt(o.i,L0+1+m):null):n(g3,yl(m)+' 발주',o=>null,88,{h:()=>'-'});
  const qa=(g,t,v,w)=>[n(g,t+' 수량',v,w||104,{h:dash}),n(g,t+' 금액(원)',o=>{const x=v(o);return x==null?null:x*o.i.up},w||112,{h:dash,am:1})];
  const om=[];for(let x=CM;x<=PM;x++)om.push(x);
- return{기준정보:[{g:g0,t:'구분',v:o=>o.i.t,w:70,k:'c'},{g:g0,t:'주 매출처',v:o=>o.i.c,w:210},{g:g0,t:'주 매입처',v:o=>o.i.sp,w:170},{...n(g0,'MOQ',o=>o.i.moq||null,66),s:0,h:v=>v?f(v):W8},{...n(g0,'BOX',o=>o.i.box||null,78),s:0,h:v=>v?f(v):W8},{...n(g0,'리드타임(일)',o=>o.i.lt||null,88),s:0,h:v=>v?f(v):W8},{g:g0,t:'담당자 창고',v:()=>'',w:92,k:'c',h:()=>'<span class="wt">준비 중</span>'}],
+ return{기준정보:[{g:g0,t:'구분',v:o=>o.i.t,w:70,k:'c'},{g:g0,t:'주 매출처',v:o=>o.i.c,w:210},{g:g0,t:'주 매입처',v:o=>o.i.sp,w:170},{...n(g0,'MOQ',o=>o.i.moq||null,66),s:0,h:v=>v?f(v):W8},{...n(g0,'BOX',o=>o.i.box||null,78),s:0,h:v=>v?f(v):W8},{...n(g0,'리드타임(일)',o=>o.i.lt||null,88),s:0,h:v=>v?f(v):W8},{g:g0,t:'재고 창고',v:o=>wIn(o.i),w:150}],
  '출하 실적':[...(Y?yr().map(m=>n(g1,ym((Y0-1)*12+m),o=>aAt(o,(Y0-1)*12+m))):[0,1,2,3,4].map(m=>n(g1,ym(L0-11+m),o=>A(o)[12+m],92))),n(g1,'최근 3개월 평균',o=>av(A(o),21,24),112),n(g1,'최근 6개월 평균',o=>av(A(o),18,24),112),n(g1,'12개월 평균',o=>av(A(o),12,24),100),cc(g1,'출하 추세',o=>o.dj,88)],
  수요예측:[n(g2,'고객 PO 합계',o=>o.i.cp?sum(o.i.cp,c=>c[2]):null,104,{h:v=>v==null?W8:f(v)}),{...n(g2,'고객 FORECAST',o=>S.kf[kk(o.i,'fc')]??null,112),h:(v,o)=>inp(o,'fc',v,'고객 FORECAST'),ip:1},...fm.map(fc)],
  현재고:qa(gc,'현재고',o=>o.i.cur),
@@ -201,11 +202,29 @@ const ksum=L=>{const g={};for(const o of L){const k=o.st==='과잉'||o.st==='부
 const kcause=L=>tbl([{g:['문제',GY],t:'판정',v:r=>r.k[0],w:100,k:'c',h:kt},{g:['문제',GY],t:'점검할 곳',v:r=>r.k[1],w:150},n(['규모',TL],'품번 수',r=>r.n,90),n(['규모',TL],'재고 금액(원)',r=>r.a,140),n(['규모',TL],'적정 초과 금액(원)',r=>r.x,150),{g:['뜻',SA],t:'보는 방법',v:r=>({'출고 감소':'최근 3개월 출하가 12개월 평균보다 30% 넘게 줄었습니다','입고 과다':'최근 3개월 매입이 출하보다 30% 넘게 많습니다','기존 재고 누적':'최근 입출고는 비슷하고 전부터 쌓인 재고입니다','장기 미출고':'12개월 동안 출하가 없거나 앞으로 예측이 없습니다','입고 대기 확인':'발주는 되어 있으니 입고 일정을 확인합니다','발주 필요':'남은 발주가 없습니다','발주 정보 없음':'발주 정보가 등록되지 않아 판단할 수 없습니다'}[r.k[1]]||''),w:390}],ksum(L),'kz',{flat:'어디서 문제가 되는가',nofix:1,lab:1,sort:'적정 초과 금액'});
 const fb=(L,k,N,extra='')=>`<span class="chs">${seg('fl',[['','전체 '+f(L.length)],...N.map(s=>[s,s+' '+f(L.filter(o=>o[k]===s).length)])],S.fl)}</span>${extra}${fixb()}`,fx=(L,k)=>S.fl?L.filter(o=>o[k]===S.fl):L;
 const how=t=>`<p class="note" style="margin:10px 0 4px"><b>이 단계에서 할 일:</b> ${t}</p>`,ymb=()=>sel('ym','월',[['s','최근·앞으로 몇 달'],['y','1~12월 모두']],S.ym);
-const WH=(KD.wh||[]).map(x=>[String(x[0]),x[1]]).filter(w=>KR.some(i=>i.mk==='SMART'&&(i.ls?.[w[0]]||(i.lo||[]).some(x=>String(x[0])===w[0])))),WP=WH.filter(w=>KR.some(i=>(i.lo||[]).some(x=>String(x[0])===w[0])));
+// ---- 창고별: 매출처 → 창고(KD.CW, 기준정보 창고·발주 구분). 공용 창고(KD.SH)에 등록된 품목의 출하는 공용 창고에서, 스마트전자 외 메이커는 모두 본사(KD.OW)
+const WALL=(KD.wh||[]).map(x=>[String(x[0]),x[1]]),OW=String(KD.OW??''),SHW=(KD.SH||[]).map(String),CW=(KD.CW||[]).map(String);
+const shOf=i=>SHW.find(w=>i.ls&&i.ls[w]!=null)||'',wOf=(i,c)=>i.mk!=='SMART'?OW:shOf(i)||CW[c]||'';
+const wq=(i,w)=>i.mk!=='SMART'?(w===OW?i.hq||0:0):i.ls?.[w]||0,wo=(i,w,y)=>sum((i.lo||[]).filter(x=>String(x[0])===w&&(y==null?nOf(x[1])>L0:nOf(x[1])===y)),x=>x[2]);
+const WH=WALL.filter(w=>w[0]===OW||KR.some(i=>i.mk==='SMART'&&(wq(i,w[0])||(i.lo||[]).some(x=>String(x[0])===w[0])))),WP=WH.filter(w=>KR.some(i=>(i.lo||[]).some(x=>String(x[0])===w[0]&&nOf(x[1])>L0))),WNM=Object.fromEntries(WALL);
+const wIn=i=>WH.filter(w=>wq(i,w[0])>0).map(w=>w[1]).join(', ');
+function wcalc(o){if(o.w)return o.w;const i=o.i,W={},sh=shOf(i),mk=w=>W[w]??={s:Array(24).fill(0),r:KM.map(()=>0),q:wq(i,w),o:wo(i,w)},P=(i.cp||[]);
+ for(const w of WH)if(wq(i,w[0])||(i.lo||[]).some(x=>String(x[0])===w[0]))mk(w[0]);
+ for(const c of i.cs){const w=wOf(i,c[0]);if(w)mk(w).s=mk(w).s.map((v,j)=>v+c[2+j])}
+ for(const w in W){const x=W[w];x.r=x.r.map((_,m)=>Math.max(0,g0f(x.s.slice(12),m)))}
+ for(const e in i.ex){const c=i.ex[e],w=c?wOf(i,c[0]):i.mk!=='SMART'?OW:sh||CW[KD.C.findIndex(n=>(e==='GSMEIN'?isS:isC).test(n))]||(WH.find(w=>w[1]==='국내')||[])[0];
+  for(const[a,y,q]of P){const m=nOf(y)-L0-1;if(a===e&&m>=0&&m<13&&w)mk(w).r[m]+=q-(c?g0f(c.slice(14),m):0)}}
+ for(const w in W){const x=W[w];x.f=x.r.map((v,m)=>{v=Math.max(0,v);const a=o.r[m],b=o.f[m];return a>0&&Math.abs(b-a)>.5?v*b/a:v});x.a=av(x.f,0,5);x.mon=x.a>0?x.q/x.a:null;
+  const own=sh&&w!==sh;x.st=own&&!x.a?(x.q>0?'공용 품목':''):x.q<=0?(x.a>0?'재고 없음':''):!x.a?'사용 없음':i.tg==null?'기준 없음':x.mon<i.tg*.7?'부족':x.mon>i.tg*1.3?'과잉':'적정';
+  x.ov=i.tg==null?null:x.q-x.a*i.tg;x.sp=x.q>0?(x.a>0?(x.ov==null?0:Math.max(0,x.ov)):x.q):0;x.sh=(x.st==='부족'||x.st==='재고 없음')&&x.ov!=null?Math.max(0,-x.ov):0}
+ for(const w in W){const x=W[w];x.os=sum(Object.keys(W),k=>k===w?0:W[k].sp);x.on=Object.keys(W).filter(k=>k!==w&&W[k].sp>=1).sort((a,b)=>W[b].sp-W[a].sp).map(k=>WNM[k]).join(', ');x.mv=Math.min(x.sh,x.os);
+  x.ck=!x.sh?'':x.mv>=1?'창고이동 검토':x.o>0?'입고 대기 확인':i.lo||POM.has(i.mk)?'발주 필요':'발주 정보 없음'}
+ o.wS=Object.keys(W).filter(k=>W[k].sh>=1).map(k=>WNM[k]).join(', ');o.wM=Math.min(sum(Object.values(W),x=>x.sh),sum(Object.values(W),x=>x.sp));o.wC=Object.values(W).some(x=>x.ck==='창고이동 검토')?'창고이동 검토':o.wS?'부족 창고 있음':'';
+ return o.w=W}
 const KV={
 sum(L){const N=L.length,c=g=>L.filter(g).length,T0=sum(L,o=>o.i.amt),am=g=>T0?sum(L.filter(g),o=>o.i.amt)/T0*100:0,n0=x=>f(x)+'품번';
  const D=[['dem','수요예측',n0(c(o=>['증가','감소','출하 중단'].includes(o.dj))),'출하 추세가 달라진 품번',''],['ord','발주',n0(c(o=>o.os==='발주 검토')),'추가 발주를 검토할 품번','발주 검토'],['opn','미입고 잔량',n0(c(o=>o.late>0)),'지난 발주 중 덜 들어온 품번',''],['io','입고·출고',n0(c(o=>o.ij==='입고 과다')),'출하보다 매입이 많은 품번','입고 과다'],['inv','재고 과잉',man(sum(L,o=>o.st==='과잉'?o.exa:0))+'원',`적정 기준을 넘는 금액<br>장기 미출고 ${man(sum(L,o=>o.st==='과잉'?0:o.exa))}원 별도`,'과잉'],['inv','재고 부족',n0(c(o=>o.st==='부족')),'적정 기준보다 적은 품번','부족']];
- const R=[['기준정보','메이커품번 연결','자동',o=>!o.i.u,'연결 안 된 품번을 품번마스터에 추가'],['기준정보','MOQ·리드타임','담당자 입력',o=>o.i.lt&&o.i.moq,'스마트전자 외 메이커 등록'],['기준정보','적정재고 개월 수','담당자 입력',o=>o.i.tg!=null,'비어 있는 메이커 기준 정하기'],['수요예측','출하 실적','자동',o=>o.s12>0,'이카운트 판매 자료 연결'],['수요예측','고객 PO','담당자 입력',o=>o.i.cp,'국내 고객 PO 등록 방법 정하기 (법인 PO는 자동)'],['수요예측','고객 포캐스트','담당자 입력',()=>0,'받는 고객부터 입력'],['발주','발주 정보','담당자 입력',o=>o.i.po,'스마트전자 외 메이커 발주서 업로드'],['입고·출고','매입·판매','자동',o=>o.s12>0||sum(o.i.b,x=>x)>0,'월 마감 자료에서 매일 자료로'],['재고','월말 재고','자동',o=>o.i.hq!=null,'재고 기록 없는 품번이 직송인지 확인'],['재고','담당자별 창고','준비 중',()=>0,'창고가 정해지면 스마트전자 탭부터 적용']].map(r=>({r,n:c(r[3]),p:am(r[3])}));
+ const R=[['기준정보','메이커품번 연결','자동',o=>!o.i.u,'연결 안 된 품번을 품번마스터에 추가'],['기준정보','MOQ·리드타임','담당자 입력',o=>o.i.lt&&o.i.moq,'스마트전자 외 메이커 등록'],['기준정보','적정재고 개월 수','담당자 입력',o=>o.i.tg!=null,'비어 있는 메이커 기준 정하기'],['수요예측','출하 실적','자동',o=>o.s12>0,'이카운트 판매 자료 연결'],['수요예측','고객 PO','담당자 입력',o=>o.i.cp,'국내 고객 PO 등록 방법 정하기 (법인 PO는 자동)'],['수요예측','고객 포캐스트','담당자 입력',()=>0,'받는 고객부터 입력'],['발주','발주 정보','담당자 입력',o=>o.i.po,'스마트전자 외 메이커 발주서 업로드'],['입고·출고','매입·판매','자동',o=>o.s12>0||sum(o.i.b,x=>x)>0,'월 마감 자료에서 매일 자료로'],['재고','월말 재고','자동',o=>o.i.hq!=null,'재고 기록 없는 품번이 직송인지 확인'],['재고','창고별 재고','자동',o=>o.i.hq!=null&&(o.i.mk!=='SMART'||!!o.i.ls),'재고조사를 창고별로 등록 (⑧ 창고별에서 확인)']].map(r=>({r,n:c(r[3]),p:am(r[3])}));
  return`<div class="cards">${D.map(a=>`<button class="st" data-set="tab" data-v="${a[0]}" ${a[4]?`data-f="${a[4]}"`:''}><b>${a[1]}</b><strong>${a[2]}</strong><small>${a[3]}</small></button>`).join('')}</div><div class="loop"><span>재고 결과가 다음 달 수요예측과 발주로 돌아갑니다</span></div>
  ${kcause(L)}${tbl([{g:['항목',GY],t:'단계',v:x=>x.r[0],w:100},{g:['항목',GY],t:'자료',v:x=>x.r[1],w:150},{g:['항목',GY],t:'방법',v:x=>x.r[2],w:110,k:'c',h:v=>v==='자동'?'<span class="g">자동</span>':`<span class="wt">${v}</span>`},{...n(['준비 정도',TL],'준비된 품번',x=>x.n,100),s:0},{g:['준비 정도',TL],t:'판매금액 기준',v:x=>x.p,w:110,k:'n',h:v=>v.toFixed(0)+'%'},{g:['다음에 할 일',SA],t:'다음에 할 일',v:x=>x.r[4],w:380}],R,'ky',{flat:'단계별 자료 준비 현황',nofix:1,nosum:1})}<p class="note">${f(N)}품번, 최근 12개월 판매 ${f(T0/1e8)}억원 기준입니다.</p>`},
 det(L){const c=KC();
@@ -224,10 +243,17 @@ opn(L){const Q=L.filter(o=>o.open>0),a=['미입고 잔량',PU],M={};for(const o 
  ${tbl([{g:['메이커',GY],t:'메이커',v:r=>r.mk,w:170},n(['메이커',GY],'품번 수',r=>r.n,90),cc(['발주 정보',SA],'발주 정보',r=>r.y?'있음':'없음',90,{h:v=>v==='있음'?'<span class="g">있음</span>':'<span class="wt">입력</span>'}),n(a,mo(L0)+' 이월',r=>r.l,120),n(a,'미입고 합계',r=>r.o,130),n(a,'미입고 금액(원)',r=>r.a,130)],Object.values(M),'k8',{flat:'메이커별',nofix:1,lab:0,sort:'품번 수'})}`},
 io(L){const g=['최근 3개월 평균',GN];return how('입고와 출고가 맞물리는지 보고, 한쪽으로 치우친 품번의 원인을 확인합니다.')+`${tbl([...KB,cc(g,'상태',o=>o.ij,94),n(g,'입고',o=>o.p3,104),n(g,'출고',o=>o.s3,104),n(g,'차이',o=>o.p3-o.s3,104),n(g,'차이 금액(원)',o=>(o.p3-o.s3)*(o.i.bp||0),112),...flat('입고','출고').slice(3)],fx(L,'ij'),'k9'+S.ym,{sort:'차이 금액',bar:fb(L,'ij',['입고 과다','출고 초과','균형','움직임 없음'],ymb())})}<p class="note">입고 과다는 최근 3개월 매입이 출하보다 30% 넘게 많은 품번, 출고 초과는 30% 넘게 적은 품번입니다. 금액은 최근 매입단가로 계산했습니다.</p>`},
 inv(L){return how('적정재고와 비교해 과잉·부족의 원인을 찾고, 그 결과를 다음 수요예측과 발주에 반영합니다.')+`${kcause(L)}<h2>품번별</h2>${tbl([...flat('재고'),n(['금액',SA],'적정 초과 금액(원)',o=>o.exa,130)],fx(L,'st'),'k3'+S.ym,{sort:'적정 초과 금액',bar:fb(L,'st',['부족','적정','과잉','사용 없음','기준 없음','재고 기록 없음'],ymb())})}<p class="note">재고 개월 수가 적정 개월 수의 ±30% 안이면 적정입니다. 1~12월 모두를 고르면 올해 월말 재고와, 발주 정보가 있는 품번의 앞으로 7개월 예상 재고가 나옵니다.</p>`},
-sma(L){const Z=L.filter(o=>o.i.mk==='SMART'),w=S.wh,ls=(o,k)=>o.i.ls?.[k]||0,lo=(o,k,y)=>sum((o.i.lo||[]).filter(x=>String(x[0])===k&&(!y||nOf(x[1])===y)),x=>x[2]),W9='<span class="wt">창고 확정 후</span>',wt=(g,t)=>({g,t,v:()=>'',w:104,k:'c',h:()=>W9}),h=[`창고별 재고 (${mo(nOf(KD.CL))} 재고조사)`,TL],p=[`창고별 발주 (${ym(PF)}~${ym(PM)})`,GN],t=['합산',SA];
- const R=w?Z.filter(o=>ls(o,w)||lo(o,w)):Z;const C=w?[...KB,wt(['수요예측',SA],'이 창고 출하 실적'),wt(['수요예측',SA],'예측 수량'),...Array.from({length:Math.min(6,PM-PF+1)},(_,j)=>PM-Math.min(6,PM-PF+1)+1+j).map(x=>n(['발주',GN],ym(x)+' 등록',o=>lo(o,w,x),104)),wt(['발주',GN],'이번 발주'),wt(['입고·출고',BL],'입고'),wt(['입고·출고',BL],'출고'),n(['재고',TL],mo(nOf(KD.CL))+' 말 재고',o=>ls(o,w),112),n(['재고',TL],'다른 창고 재고',o=>sum(WH,x=>x[0]===w?0:ls(o,x[0])),116),wt(['재고',TL],'판정')]
- :[...KB,...WH.map(x=>n(h,x[1],o=>ls(o,x[0]),108)),n(h,'합계',o=>sum(WH,x=>ls(o,x[0])),116),...WP.map(x=>n(p,x[1],o=>lo(o,x[0]),108)),n(t,'미입고 잔량',o=>o.open,116),n(t,mo(SLn)+' 말 재고',o=>o.i.hq,116,{h:dash}),n(t,'월평균 예측',o=>o.a,108),cc(t,'판정',o=>o.st,104),cc(t,'발주 검토',o=>o.os,112)];
- return how('담당자는 자기 창고의 수요예측과 발주를 관리하고, 합산에서 창고 간 여유분과 MOQ·BOX를 확인한 뒤 발주를 확정합니다.')+`<div class="hold">창고와 매출처 연결이 아직 정해지지 않아 <b>틀만 만든 상태</b>입니다. 창고 이름은 재고조사의 것을 그대로 썼고, 정해지면 출하·예측·판정 칸이 채워집니다.</div>${tbl(C,R,'ks'+(w?'w':''),{bar:`<span class="chs">${seg('wh',[['','합산'],...WH],w)}</span>${fixb()}`,sort:w?mo(nOf(KD.CL))+' 말 재고':'합계'})}`},
+sma(L){L.forEach(wcalc);const w=WH.some(x=>x[0]===S.wh)?S.wh:'',H=mo(nOf(KD.CL||KD.SL))+' 말',X=(o,k)=>o.w[k]||{},t1=v=>v==null?'-':v.toFixed(1),mc=(g,t,v,x)=>({g,t,v,w:88,k:'n',h:t1,...x}),fu=[],nd=(g,t,v,w,x)=>n(g,t,v,w,{h:v=>Math.round(v)?f(v):'<span class="s">-</span>',...x});for(let x=Math.max(PF,L0+1);x<=PM;x++)fu.push(x);
+ const Z=WH.map(x=>{const A=L.map(o=>[o,o.w[x[0]]]).filter(a=>a[1]&&(a[1].q||a[1].a||a[1].o)),c=(...k)=>A.filter(a=>k.includes(a[1].st)).length;return{n:x[1],k:A.length,q:sum(A,a=>a[1].q),m:sum(A,a=>a[1].q*a[0].i.up),a:sum(A,a=>a[1].a),am:sum(A,a=>a[1].a*a[0].i.up),lo:c('부족','재고 없음'),hi:c('과잉'),no:c('사용 없음'),x:sum(A,a=>(a[1].st==='과잉'||a[1].st==='사용 없음')?a[1].sp*a[0].i.up:0),o:sum(A,a=>a[1].o),mv:A.filter(a=>a[1].ck==='창고이동 검토').length}});
+ const z=['창고',GY],top=tbl([{g:z,t:'창고',v:r=>r.n,w:120},n(z,'품번 수',r=>r.k,80),n(z,H+' 재고 수량',r=>r.q,130),n(z,H+' 재고 금액(원)',r=>r.m,140),n(z,'월평균 예측 수량',r=>r.a,130),mc(z,'재고 개월 수(금액)',r=>r.am>0?r.m/r.am:null,{w:130}),n(z,'부족 품번',r=>r.lo,88),n(z,'과잉 품번',r=>r.hi,88),n(z,'사용 없는 품번',r=>r.no,112),n(z,'적정 초과 금액(원)',r=>r.x,140),n(z,'앞으로 입고될 발주',r=>r.o,140),n(z,'창고이동 검토 품번',r=>r.mv,136)],Z,'kh',{flat:'창고별 요약',nofix:1,lab:0});
+ let R,C,bar,so;if(!w){const g1=[`창고별 재고 (${H})`,BL],g2=['창고별 재고 개월 수',BL],g3=['창고별 앞으로 입고될 발주',BL],g4=['창고 비교',BL];R=L.filter(o=>WH.some(x=>X(o,x[0]).q||X(o,x[0]).o||X(o,x[0]).a));
+  bar=fb(R,'wC',['창고이동 검토','부족 창고 있음']);R=fx(R,'wC');so='옮길 수 있는 수량';
+  C=[...KB,cc(g4,'검토',o=>o.wC,116),{g:g4,t:'부족한 창고',v:o=>o.wS,w:150},nd(g4,'옮길 수 있는 수량',o=>o.wM,128),cc(g4,'전체 판정',o=>o.st,100),nd(g4,'월평균 예측',o=>o.a,104),...WH.map(x=>nd(g1,x[1],o=>X(o,x[0]).q||0,104)),n(g1,'합계',o=>sum(WH,x=>X(o,x[0]).q||0),112),...WH.map(x=>mc(g2,x[1],o=>X(o,x[0]).mon??null,{r:o=>['부족','재고 없음'].includes(X(o,x[0]).st)})),...WP.map(x=>nd(g3,x[1],o=>X(o,x[0]).o||0,104))]}
+ else{const g1=['이 창고의 출하 실적',BL],g2=['수요예측',BL],g3=['앞으로 입고될 발주',BL],g4=['재고',BL],g5=['다른 창고',BL],x=o=>X(o,w);R=L.filter(o=>x(o).q||x(o).a||x(o).o);R.forEach(o=>o.wT=x(o).st);bar=fb(R,'wT',['부족','재고 없음','적정','과잉','사용 없음','기준 없음',...(R.some(o=>o.wT==='공용 품목')?['공용 품목']:[])]);R=fx(R,'wT');so='옮길 수 있는 수량';
+  C=[...KB,nd(g4,H+' 재고 수량',o=>x(o).q||0,120),nd(g4,H+' 재고 금액(원)',o=>(x(o).q||0)*o.i.up,136),mc(g4,'재고 개월 수',o=>x(o).mon??null),{...mc(g4,'적정 개월 수',o=>o.i.tg??null),h:v=>v==null?W8:v.toFixed(2).replace(/0$/,'')},n(g4,'적정재고 대비',o=>x(o).a?x(o).ov:null,112,{s:0,r:o=>x(o).ov<0,h:v=>v==null?'-':(v>0?'+':'')+f(v)}),cc(g4,'판정',o=>x(o).st,96),
+   nd(g5,'남는 수량',o=>x(o).os||0,112),{g:g5,t:'남는 창고',v:o=>x(o).on||'',w:160},nd(g5,'옮길 수 있는 수량',o=>x(o).mv||0,128),cc(g5,'검토',o=>x(o).ck||'',116),
+   ...fu.map(y=>nd(g3,ym(y),o=>wo(o.i,w,y),104)),...[0,1,2,3,4].map(m=>nd(g2,ym(L0+1+m)+' 예측',o=>x(o).f?.[m]||0,104)),...[2,1,0].map(m=>nd(g1,ym(L0-m),o=>x(o).s?.[23-m]||0,98)),nd(g1,'최근 3개월 평균',o=>x(o).s?av(x(o).s,21,24):0,112),nd(g1,'12개월 평균',o=>x(o).s?av(x(o).s,12,24):0,104)]}
+ return how('창고마다 모자라거나 남는 품번을 찾고, 새로 발주하기 전에 다른 창고의 남는 재고를 먼저 확인합니다.')+top+`<div class="rowbar" style="margin-top:18px"><h2 style="margin:0">품번별</h2><span class="chs">${seg('wh',[['','전체 창고'],...WH],w)}</span></div>`+tbl(C,R,'kw'+(w?'w':''),{bar,sort:so})+`<p class="note">출하 실적과 예측은 매출처가 연결된 창고로 나눕니다(기준정보 「창고·발주 구분」. 연결이 없는 매출처는 국내). <b>${SHW.map(x=>WNM[x]).join(', ')||'공용'}</b> 창고에 있는 품목은 모두 그 창고에서 나간 것으로 봅니다. 스마트전자 외 메이커는 본사입니다. 재고 개월 수 = ${H} 재고 ÷ 앞으로 5개월 평균 예측. <b>남는 수량</b> = 적정재고를 넘는 수량(사용 없는 품번은 전부). 창고별 입고는 이카운트 매입 자료에 창고가 없어 아직 표시하지 않습니다. 창고이동은 매입매출관리 재고 화면에서 합니다.</p>`},
 map(L){const Q=L.filter(o=>o.i.u);return`<p class="sum">메이커품번에 연결된 품번 <b>${f(L.length-Q.length)}</b> · 연결 안 된 품번 <b class="r">${f(Q.length)}</b></p>${tbl([{g:['연결 안 된 품목',GY],t:'메이커',v:o=>o.i.mk,w:130},{g:['연결 안 된 품목',GY],t:'ERP코드',v:o=>o.i.ic,w:110},{g:['연결 안 된 품목',GY],t:'품명',v:o=>o.i.pn,w:300},{g:['연결 안 된 품목',GY],t:'주 매출처',v:o=>o.i.c,w:240},n(['규모',TL],'12개월 판매(원)',o=>o.i.amt,130),n(['규모',TL],'재고 금액(원)',o=>o.i.ha,120)],Q,'k4',{flat:'연결 안 된 품목',nofix:1,sort:'12개월 판매'})}`}};
 
 $('#inf').innerHTML=`판매 자료 <b>${ym(L0)}</b>까지, 재고 <b>${ym(SLn)}</b> 말, 발주 ${PM?`<b>${ym(PF)}~${ym(PM)}</b> 등록분`:'없음'} 기준입니다. <b>「입력」</b>은 담당자가 채울 자리입니다. <b style="color:var(--rd)">지금은 조회 단계라 입력한 값이 저장되지 않습니다.</b>`+(SLn<L0?' <b>재고 자료가 판매 자료보다 이전 달입니다.</b>':'');
@@ -237,8 +263,8 @@ function draw(){if(!KV[S.tab])S.tab='sum';for(const k of['ent','mk','cu','su'])$
  const th=S.ent==='TH';$('#tabs').innerHTML=KT.map(x=>`<button role="tab" aria-selected="${x[0]===S.tab}" data-set="tab" data-v="${x[0]}" class="${x[0]===S.tab?'on':''}">${x[1]}</button>`).join('');
  if(th){$('#m').innerHTML='<p class="note" style="font-size:14px;margin-top:20px">SMETH는 문성 PSI와 1월 선적 요청이 있어야 계산됩니다. 이 자료는 아직 SMERP에 없어, 2단계에서 파일 올리기와 저장을 만든 뒤 여기에 나옵니다.</p>';return}
  const old={};document.querySelectorAll('.tw table[data-k]').forEach(x=>old[x.dataset.k]=x.parentNode.scrollLeft);PQ=[];$('#m').innerHTML=KV[S.tab](klist());document.querySelectorAll('.tw table[data-k]').forEach(x=>{if(old[x.dataset.k])x.parentNode.scrollLeft=old[x.dataset.k]});
- for(const x of PQ)SmerpPager.render({key:'matproc_'+x.key,total:x.total,page:x.pg,go:p=>{S.pgs[x.key]=p;draw()},box:'pb_'+x.key,slot:/^k[z6y8]$/.test(x.key)&&x.total<=30?'-':'ps_'+x.key})}
-const set=(k,v)=>{if(k==='tab'&&v!==S.tab||k==='ent'){S.fl='';S.sk=null}S[k]=v;S.pgs={};draw()};
+ for(const x of PQ)SmerpPager.render({key:'matproc_'+x.key,total:x.total,page:x.pg,go:p=>{S.pgs[x.key]=p;draw()},box:'pb_'+x.key,slot:/^k[zh6y8]$/.test(x.key)&&x.total<=30?'-':'ps_'+x.key})}
+const set=(k,v)=>{if(k==='tab'&&v!==S.tab||k==='ent'||k==='wh'){S.fl='';S.sk=null}S[k]=v;S.pgs={};draw()};
 for(const k of['ent','mk','cu','su'])$('#'+k).onchange=e=>set(k,e.target.value);$('#q').oninput=e=>set('q',e.target.value);
 let dr=0;
 document.addEventListener('click',e=>{const b=e.target.closest('[data-set]'),h=e.target.closest('th[data-s]');
