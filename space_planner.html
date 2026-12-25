@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>   <!-- 2026-12-13 고화질 보기 주변광 -->
-<script src="space_shapes.js?v=20261225a"></script>   <!-- 2026-12-25 사진 기준 상세 설비 모양 -->
+<script src="space_shapes.js?v=20261225b"></script>   <!-- 2026-12-25 사진 기준 상세 설비 모양 -->
 <link rel="stylesheet" href="smerp-ui.css?v=20261213">
 <script src="smerp-keys.js?v=1"></script>
 <style>
@@ -1904,7 +1904,11 @@ function rbPrism(q){
 //       {p:[[a,z],...], ax:'y'|'x', o, d, c, op}  옆 단면 모양을 ax 방향으로 d만큼 밀어낸 것(ax='y'면 a=x, ax='x'면 a=y)
 //       {cy:[x,y,z], r, h, ax:'z'|'y'|'x', c}  원기둥
 // ex: {cin, cout} 투입·배출 콘베어(본체 밖으로 더한 길이, 품목 가로에 포함)
-function eqBuilt(e, L, W, H){ const f = window.EQ_BUILD && window.EQ_BUILD[e.shape]; return f ? f(e, L, W, H) : null; }   // 2026-12-25
+function eqBuilt(e, L, W, H, ex){ const f = window.EQ_BUILD && window.EQ_BUILD[e.shape]; return f ? f(e, L, W, H, ex) : null; }   // 2026-12-25
+// 부품 목록을 다른 외형 치수에 비례로 맞춘 복사본
+function eqScale(list, a, b){ const same = a.L===b.L && a.W===b.W && a.H===b.H; return list.map(q0 => { const q = JSON.parse(JSON.stringify(q0)); if (!same){ const c = shpBox(q); shpSetBox(q, [c[0]*b.L/a.L, c[1]*b.W/a.W, c[2]*b.H/a.H, c[3]*b.L/a.L, c[4]*b.W/a.W, c[5]*b.H/a.H]); } return q; }); }
+// 직접 편집한 마운터라도 2호기(rearTray)는 뒤쪽 일반 대차(rz 1)를 트레이 피더(rz 2)로 바꿔 그림
+function eqRearTray(cp, e, ex){ if (!(ex && ex.rearTray)) return cp; const bt = eqBuilt(e, cp.L, cp.W, cp.H, ex), tr = bt ? bt.list.filter(q => q.rz===2) : []; return tr.length ? {...cp, list:cp.list.filter(q => q.rz!==1 && q.rz!==2).concat(eqScale(tr, bt, cp))} : cp; }
 function equipParts(e, L, W, H, ex){
   const c1 = hx(e.color), c2 = hx(e.color2 || '#E8E6DF'), DK = 0x2A2E34, BL = 0x2F6FD0, P = [], o = e.opt || {};
   const cin = Math.max(0, Number(ex && ex.cin) || 0), cout = Math.max(0, Number(ex && ex.cout) || 0);
@@ -1924,13 +1928,18 @@ function equipParts(e, L, W, H, ex){
     add(x0, W*0.3, 930, len, W*0.42, 40, 0x1E2225); const lx = outEnd ? x0 + len - 120 : x0 + 80;
     for (const y of [W*0.3, W*0.72 - 40]) add(lx, y, 0, 40, 40, 930, 0xC9CED4); add(lx, W*0.3, 300, 40, W*0.42, 40, 0xC9CED4); };
   const xin = lr ? L - cin : 0, xout = lr ? 0 : L - cout;
-  if (o.convStyle==='belt'){ if (cin > 0) belt(xin, cin, lr); if (cout > 0) belt(xout, cout, !lr); }
+  const cvf = !ghost && o.convStyle !== 'belt' && window.EQ_CONV && window.EQ_CONV[e.shape];   // 2026-12-25: 연장 콘베어 상세 모양(마운터 흰 덮개형)
+  if (cvf){ const put = (x0, len, out) => { const cv = cvf(x0, len, out), ky = W/cv.W, kz = H/cv.H; cv.list.forEach(q => {
+      if (q.b) add(q.b[0], q.b[1]*ky, q.b[2]*kz, q.b[3], q.b[4]*ky, q.b[5]*kz, hx(q.c), q.op || 1); else if (q.cy) P.push({cy:[q.cy[0], q.cy[1]*ky, q.cy[2]*kz], r:q.r*Math.min(ky, kz), h:q.h*(q.ax==='y' ? ky : q.ax==='z' ? kz : 1), ax:q.ax, c:hx(q.c), op:q.op || 1});
+      else P.push({p:q.p.map(([a, z]) => [a*ky, z*kz]), ax:'x', o:q.o, d:q.d, c:hx(q.c), op:q.op || 1}); }); };
+    if (cin > 0) put(xin, cin, lr ? 1 : -1); if (cout > 0) put(xout, cout, lr ? -1 : 1); }
+  else if (o.convStyle==='belt'){ if (cin > 0) belt(xin, cin, lr); if (cout > 0) belt(xout, cout, !lr); }
   else {
     const cz = Number(o.convZ) || 850;   // 콘베어 바닥 높이(윗면 = +70) — 조립대처럼 낮은 설비는 opt.convZ (2026-12-25)
     if (cin > 0) add(xin, W*0.3, cz, cin, W*0.4, 70, c1, ghost ? 0.45 : 1);          // 콘베어 = 설비 커버 색
     if (cout > 0) add(xout, W*0.3, cz, cout, W*0.4, 70, c1, ghost ? 0.45 : 1);
   }
-  const cp = o.parts && Array.isArray(o.parts.list) && o.parts.list.length ? o.parts : eqBuilt(e, LB, W, H);   // 직접 편집한 모양 → 없으면 사진 기준 상세 모양(space_shapes.js)
+  const cp = o.parts && Array.isArray(o.parts.list) && o.parts.list.length ? eqRearTray(o.parts, e, ex) : eqBuilt(e, LB, W, H, ex);   // 직접 편집한 모양 → 없으면 사진 기준 상세 모양(space_shapes.js)
   const bt = cp && (cp.towerAt ? cp : eqBuilt(e, LB, W, H)); if (bt && bt.towerAt) towerAt = [bt.towerAt[0]*LB/bt.L, bt.towerAt[1]*W/bt.W, bt.towerAt[2]*H/bt.H];   // 경광등 자리는 편집한 뒤에도 유지
   if (cp){   // 모양 편집기로 직접 그린 부품(본체 기준) — 치수가 바뀌면 비례
     const kx = LB / (cp.L || LB), ky = W / (cp.W || W), kz = H / (cp.H || H), cc = c => typeof c==='string' ? hx(c) : Number(c) || 0;
@@ -2236,7 +2245,7 @@ function equipParts(e, L, W, H, ex){
   // 경광등(공통): 정면 기준 뒤쪽 오른쪽(x 작은 쪽), 설비 위 400 — 기둥 220 + 함체 40 + 녹·황·적 각 40 + 덮개 20
   if (e.tower !== false){
     const [tx, ty, tz] = towerAt || [40, Math.max(0, W - 130), H], WHt = 0xE6E8EA;
-    if (o.towerStyle==='white'){ cyl(tx + 30, ty + 30, tz, 32, 200, 0xF4F5F6); }
+    if (o.towerStyle==='white'){ [[34, 30, 0xF4F5F6, 1], [27, 40, 0xF4F5F6, 1], [30, 45, 0x2E9E4F, 0.9], [30, 45, 0xE8EBF2, 0.8], [30, 45, 0xD0021B, 0.9], [31, 14, 0xF4F5F6, 1]].reduce((z, [r, h, c, op]) => { P.push({cy:[X0 + tx + 30, ty + 30, z], r, h, c, ax:'z', op}); return z + h; }, tz); }   // 3단: 녹색·투명·적색(2026-12-25 상무님)
     else if (o.towerStyle==='single'){ A(tx + 15, ty + 15, tz, 30, 30, 260, WHt); cyl(tx + 30, ty + 30, tz + 260, 32, 120, 0xF2B705); }
     else {
       const pole = Math.max(220, H + 220 - tz);
@@ -2261,7 +2270,7 @@ const equipConv = (e, r) => { const o = (e && e.opt) || {}; return {cin:r && r.c
 // 부품 → THREE.Group (m 단위, 설비 왼쪽 앞 바닥이 원점). 글자 재질·일반 재질 캐시
 const EQ_MAT = {};
 function eqMat(c, op, t){
-  const k = c + '|' + op + '|' + (t ? t.t + t.fg + (t.sz || 100) : '');
+  const k = c + '|' + op + '|' + (t ? t.t + t.fg + (t.sz || 100) + (t.back ? 'b' : '') : '');
   if (EQ_MAT[k]) return EQ_MAT[k];
   const base = new THREE.MeshLambertMaterial({color:c, transparent:op < 1, opacity:op, depthWrite:!(op < 1)});
   if (!t) return EQ_MAT[k] = base;
@@ -2271,14 +2280,27 @@ function eqMat(c, op, t){
   const fnt = n => `italic bold ${n}px 'Noto Sans KR', sans-serif`; let fs = Math.round(84 * Math.max(0.3, Math.min(2, (t.sz || 100)/100))); g.font = fnt(fs); while (g.measureText(t.t).width > 480 && fs > 12){ fs -= 4; g.font = fnt(fs); }   // 글자 크기 % (2026-12-05)
   g.fillText(t.t, 256, 68);
   const face = new THREE.MeshLambertMaterial({map:new THREE.CanvasTexture(cv)});
-  return EQ_MAT[k] = [base, base, base, base, base, face];   // 정면(y=0) = three -z 면
+  return EQ_MAT[k] = t.back ? [base, base, base, base, face, base] : [base, base, base, base, base, face];   // t.back = 뒷면에 글자   // 정면(y=0) = three -z 면
 }
 // 같은 설비 모양은 한 번 만들고 복사해서 씀 (2026-12-07 속도) — 도형·재질 공유, 화면 비울 때 지우지 않음(keep)
 const EG_CACHE = new Map();
+// 같은 재질 부품을 한 덩어리로 합침 — 부품이 수백 개인 설비도 그리기 횟수는 재질 수만큼 (2026-12-25 속도). 배치·건물 전체용(편집기는 부품별로 그림)
+function eqMerge(g){
+  const by = new Map(), out = new THREE.Group();
+  g.children.slice().forEach(m => { if (!m.isMesh || Array.isArray(m.material)){ out.add(m); return; } if (!by.has(m.material)) by.set(m.material, []); by.get(m.material).push(m); });
+  by.forEach((ms, mt) => {
+    const gs = ms.map(m => { m.updateMatrix(); const q = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); q.applyMatrix4(m.matrix); m.geometry.dispose(); return q; });
+    const n = gs.reduce((a, q) => a + q.attributes.position.count, 0), ps = new Float32Array(n*3), nr = new Float32Array(n*3), uv = new Float32Array(n*2); let i = 0;
+    gs.forEach(q => { ps.set(q.attributes.position.array, i*3); nr.set(q.attributes.normal.array, i*3); if (q.attributes.uv) uv.set(q.attributes.uv.array, i*2); i += q.attributes.position.count; q.dispose(); });
+    const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(ps, 3)); bg.setAttribute('normal', new THREE.BufferAttribute(nr, 3)); bg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    out.add(new THREE.Mesh(bg, mt));
+  });
+  return out;
+}
 function equipGroupC(e, L, W, H, ex, opts){
   const pl = e.opt && e.opt.parts && e.opt.parts.list, k = [EQV, e.id || e.name, e.updated_at || '', e.color, e.color2, e.shape, e.tower, Math.round(L), Math.round(W), Math.round(H), JSON.stringify(ex || {}), opts && opts.fade || 0, opts && opts.edges ? 1 : 0, pl ? pl.length : 0].join('|');
   let g0 = EG_CACHE.get(k);
-  if (!g0){ if (EG_CACHE.size > 400) EG_CACHE.clear(); g0 = equipGroup(e, L, W, H, ex, opts); g0.traverse(o => { if (o.geometry) o.geometry.userData.keep = true; }); EG_CACHE.set(k, g0); }
+  if (!g0){ if (EG_CACHE.size > 400) EG_CACHE.clear(); g0 = opts && opts.edges ? equipGroup(e, L, W, H, ex, opts) : eqMerge(equipGroup(e, L, W, H, ex, opts)); g0.traverse(o => { if (o.geometry) o.geometry.userData.keep = true; }); EG_CACHE.set(k, g0); }
   return g0.clone();
 }
 function equipGroup(e, L, W, H, ex, opts){
@@ -6635,7 +6657,7 @@ function shpSetBox(q, n){
 function shpFromShape(e){
   const L = Math.max(100, Number(e.L) || 1000), W = Math.max(100, Number(e.W) || 1000), H = Math.max(100, Number(e.H) || 1000), o = {...(e.opt || {})}; delete o.parts;
   const bt = eqBuilt({...e, opt:o}, L, W, H);   // 2026-12-25: 상세 모양은 부품 이름·둥근 모서리 그대로 불러옴
-  if (bt) return bt.list.map(q0 => { const r = JSON.parse(JSON.stringify(q0)), b = shpBox(r); if (bt.L !== L || bt.W !== W || bt.H !== H) shpSetBox(r, [b[0]*L/bt.L, b[1]*W/bt.W, b[2]*H/bt.H, b[3]*L/bt.L, b[4]*W/bt.W, b[5]*H/bt.H]); return r; });
+  if (bt) return eqScale(bt.list, bt, {L, W, H});
   const P = equipParts({...e, tower:false, opt:o}, L, W, H, {cin:0, cout:0, flip:!!o.drawnLR});
   return P.map((q, i) => { const r = JSON.parse(JSON.stringify(q)); r.c = shpHex(q.c); r.nm = (q.b ? '상자' : q.cy ? '원기둥' : '비스듬 면') + ' ' + (i + 1); return r; });
 }
