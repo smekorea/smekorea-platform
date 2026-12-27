@@ -91,7 +91,7 @@
       X.forEach(q=>{const P=person({fem:true,tail:true,h:.96});P.position.set(q.x,0,-q.w/2-.3);g.add(P);P.pose({lean:.13,hx:.34,dy:-.01,hand:{'-1':V(-.13,.94,.35),1:V(.13,.94,.35)},foot:STAND});});
     }else if(/SMT/.test(a.ln)){
       // 라인마다 다른 설비 앞에 서게 함. 그 공정을 껐으면 다음 설비로
-      const S=[['칩 마운터',-.55,.45,1.28,false],['스크린 프린터',-.25,.48,1.12,true],['3D AOI 검사',-.35,.5,1.1,true]].map(c=>{const q=by(c[0])[0];return q&&[q.x+c[1],-q.w/2-c[2],c[3],c[4]];}),k=/2/.test(a.ln)?1:0,c=S[k]||S.find(Boolean);
+      const S=[['칩 마운터',-.55,.45,1.28,false],['스크린 프린터',-.25,.48,1.12,true],['3D AOI 검사',-.35,.5,1.1,true]].map(c=>{const q=by(c[0]).sort((m,n)=>m.no-n.no)[0];return q&&[q.x+(a.lr?-c[1]:c[1]),-q.w/2-c[2],c[3],c[4]];}),k=/2/.test(a.ln)?1:0,c=S[k]||S.find(Boolean);
       if(c)operator(g,c[0],c[1],c[2],c[3]);
     }
     else if(/코팅/.test(a.ln)){const q=by('코팅기')[0]||by('경화 오븐')[0];if(q)operator(g,q.x+.15,-q.w/2-.48,1.15,true);}

@@ -17,7 +17,6 @@
   const LINE_T = {en:s => s.replace(/조립\s*라인\s*(\d*)/, 'Assembly line $1').replace(/코팅\s*라인/, 'Coating line').replace(/^SMT-(\d+)\s*라인/, 'SMT line $1').replace(/라인/, ' line').trim(),
     zh:s => s.replace(/조립\s*라인\s*(\d*)/, '组装线$1').replace(/코팅\s*라인/, '涂覆线').replace(/^SMT-(\d+)\s*라인/, 'SMT $1线').replace(/라인/, '线').trim(), ko:s => s};
   const TITLE = {ko:'SMEKOREA 생산라인', en:'SMEKOREA Production Lines', zh:'SMEKOREA 生产线'};
-  const UNIT = {ko:n => `설비 ${n}대`, en:n => `${n} machines`, zh:n => `${n}台设备`};
   const LI = {ko:1, en:2, zh:3};
   const nameOf = e => e.shape==='경화 오븐' ? OVEN : (NAME[e.name] || ['기타', e.name, e.name, e.name]);
   const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, lname:true, front:'smt', size:2560};
@@ -46,8 +45,8 @@
   const selLines = () => { const all = lineNames(); return O.lines ? all.filter(n => O.lines.includes(n)) : all; };
 
   // 라인 하나 → 그룹 (x: 정면에서 볼 때 오른쪽이 0, 정면 = -z)
-  function buildLine(ln){
-    const rows = rowsOf(ln), lr = !!rows.length && rows[0].flow==='LR', G = new THREE.Group(), tags = []; let x = 0;
+  function buildLine(ln, toRight){   // toRight = 실제 방향과 관계없이 1번부터 왼쪽 → 오른쪽 (공정 이름 모양, 상무님 2026-12-27)
+    const rows = rowsOf(ln), lr = !!toRight || !!rows.length && rows[0].flow==='LR', G = new THREE.Group(), tags = []; let x = 0;
     const n = rows.length, seq = rows.map((r, i) => ({r, no:i + 1})); if (lr) seq.reverse();
     for (const {r, no} of seq){
       const e = EQUIP.find(q => q.id===r.equip_id), o = e.opt || {}, c0 = equipConv(e, r), nm = nameOf(e), off = O.off.includes(nm[0]);
@@ -112,29 +111,36 @@
   function paintName(cv, w, ss){
     const A = SC.name, maxL = Math.max(...A.map(a => a.L)), gap = 1.1, rows = [];
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.len + gap + a.L <= maxL){ r.a.push(a); r.len += gap + a.L; } else rows.push({a:[a], len:a.L}); });
-    const pad = w*.022, u = (w - pad*2)/(maxL*1.012), fs = w*.0098, img = u*3.05, lab = fs*6.6, hd = fs*2.4, rh = hd + img + lab, th = O.title ? w*.021*1.6 + pad*1.3 : pad*.6, h = Math.round(th + rh*rows.length + pad*.4);
+    // 한 장(A4 가로 비율 이내)에 모든 라인이 들어오게: 줄 높이를 필요한 만큼만 쓰고, 넘치면 그림을 줄여 가운데로 (상무님 2026-12-27)
+    const pad = w*.022, fs = w*.0084, hd = fs*1.5, gp = fs*.75, th = O.title ? w*.021*1.6 + pad*.95 : pad*.5, u0 = (w - pad*2)/(maxL*1.012), m = cv.getContext('2d'), nr = v => rows.map(r => Math.max(...r.a.map(a => tagRows(m, a, a.L*1.012*v, fs)))), HM = SH;
+    const tall = v => th + pad*.3 + nr(v).reduce((q, n) => q + hd + HM*v + fs*(.75 + n*1.7) + gp, 0); let u = u0; const cap = w*210/297; for (let k = 0; k < 40 && tall(u) > cap; k++) u *= .985;
+    const NR = nr(u), h = Math.round(tall(u)), img = u*HM, sx0 = (w - maxL*1.012*u)/2;
     cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; backdrop(x, w, h); drawTitle(x, w, w*.021, pad);
-    rows.forEach((r, ri) => { let ox = pad; const y = th + rh*ri;
-      if (ri){ x.strokeStyle = '#d5dce7'; x.lineWidth = Math.max(1, w/2600); x.beginPath(); x.moveTo(pad, y - fs*.4); x.lineTo(w - pad, y - fs*.4); x.stroke(); }
+    let y = th; rows.forEach((r, ri) => { let ox = sx0;
+      if (ri){ x.strokeStyle = '#d5dce7'; x.lineWidth = Math.max(1, w/2600); x.beginPath(); x.moveTo(sx0, y - gp*.5); x.lineTo(w - sx0, y - gp*.5); x.stroke(); }
       r.a.forEach(a => { const iw = Math.round(a.L*1.012*u), ih = Math.round(img), k = ssOf(iw, ih, ss);
         const cam = strip(a, iw*k, ih*k); x.drawImage(R.domElement, ox, y + hd, iw, ih);
-        x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = `700 ${fs*1.45}px ${FONT}`; x.fillStyle = '#1B3A6B'; const lt = LINE_T[O.lang](a.ln); x.fillText(lt, ox, y + hd*.5); const lw = x.measureText(lt).width; x.font = `400 ${fs*1.05}px ${FONT}`; x.fillStyle = '#565C64'; x.fillText(UNIT[O.lang](a.n), ox + lw + fs*.8, y + hd*.53);
-        labels(x, a, cam, ox, y + hd, iw, ih, fs); ox += (a.L + gap)*u; }); });
+        x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = `700 ${fs*1.45}px ${FONT}`; x.fillStyle = '#1B3A6B'; const lt = LINE_T[O.lang](a.ln); x.fillText(lt, ox, y + hd*.62);
+        labels(x, a, cam, ox, y + hd, iw, ih, fs); ox += (a.L + gap)*u; }); y += hd + img + fs*(.75 + NR[ri]*1.7) + gp; });
   }
+  const SH = 2.5, SY = .8;   // 라인 그림의 세로 범위(m)와 가운데 높이
+  function tagRows(x, a, iw, fs){   // 공정 이름이 겹치지 않게 놓는 데 필요한 줄 수
+    x.font = `700 ${fs}px ${FONT}`; const end = [-1e9, -1e9, -1e9]; let n = 1;
+    a.tags.filter(g => !g.off).map(g => ({s:g.n[LI[O.lang]], x:(a.L*1.006 - g.x)/(a.L*1.012)*iw})).sort((p, q) => p.x - q.x).forEach(g => { const half = x.measureText(g.s).width/2 + fs*1.25, cx = Math.max(half, Math.min(iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; n = Math.max(n, r + 1); }); return n; }
   function strip(a, W, H){ W = Math.round(W); H = Math.round(H); const S = a.S, cam = new THREE.PerspectiveCamera(1, W/H, 1, 2000), d = 60, q = 12*Math.PI/180;   // 멀리서 좁게 봐서 라인끼리 축척이 같음
-    const wm = a.L*1.012; cam.fov = 2*Math.atan(wm/2/(W/H)/d)*180/Math.PI; cam.position.set(a.L/2, .93 + Math.sin(q)*d, -Math.cos(q)*d); cam.lookAt(a.L/2, .93, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); R.setSize(W, H, false); R.setClearColor(0, 0); R.render(S.s, cam); return cam; }
+    const wm = a.L*1.012; cam.fov = 2*Math.atan(wm/2/(W/H)/d)*180/Math.PI; cam.position.set(a.L/2, SY + Math.sin(q)*d, -Math.cos(q)*d); cam.lookAt(a.L/2, SY, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); R.setSize(W, H, false); R.setClearColor(0, 0); R.render(S.s, cam); return cam; }
   function labels(x, a, cam, ox, oy, iw, ih, fs){
-    const T = a.tags.filter(g => !g.off).map(g => { const v = new THREE.Vector3(g.x, 0, -g.w/2 - .1).project(cam); return {no:g.no, s:g.n[LI[O.lang]], x:ox + (v.x + 1)/2*iw, y:oy + (1 - v.y)/2*ih}; }).sort((p, q) => p.x - q.x), end = [-1e9, -1e9, -1e9], base = oy + ih + fs*.9;
-    T.forEach(g => { x.font = `700 ${fs}px ${FONT}`; const tw = x.measureText(g.s).width, half = tw/2 + fs*1.25, cx = Math.max(ox + half, Math.min(ox + iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; g.cx = cx; g.tw = tw; g.ly = base + r*fs*1.95; });
+    const T = a.tags.filter(g => !g.off).map(g => { const v = new THREE.Vector3(g.x, 0, -g.w/2 - .1).project(cam); return {no:g.no, s:g.n[LI[O.lang]], x:ox + (v.x + 1)/2*iw, y:oy + (1 - v.y)/2*ih}; }).sort((p, q) => p.x - q.x), end = [-1e9, -1e9, -1e9], base = oy + ih + fs*.75;
+    T.forEach(g => { x.font = `700 ${fs}px ${FONT}`; const tw = x.measureText(g.s).width, half = tw/2 + fs*1.25, cx = Math.max(ox + half, Math.min(ox + iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; g.cx = cx; g.tw = tw; g.ly = base + r*fs*1.7; });
     T.forEach(g => { x.strokeStyle = '#9AA7BA'; x.lineWidth = Math.max(1, fs*.06); x.beginPath(); x.moveTo(g.x, g.y + fs*.2); x.lineTo(g.x, g.ly - fs*.8); x.stroke(); });
     T.forEach(g => { x.textAlign = 'center'; x.textBaseline = 'middle'; const bx = g.cx - g.tw/2 - fs*.35; if (O.bg !== 'none'){ x.lineJoin = 'round'; x.strokeStyle = O.bg==='soft' ? '#eef2f7' : '#fff'; x.lineWidth = fs*.45; x.strokeText(g.s, g.cx + fs*.65, g.ly); x.beginPath(); x.arc(bx, g.ly, fs*.78, 0, 7); x.stroke(); }
       x.fillStyle = '#1B3A6B'; x.beginPath(); x.arc(bx, g.ly, fs*.72, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = `700 ${fs*.74}px ${FONT}`; x.fillText(g.no, bx, g.ly + fs*.05); x.font = `700 ${fs}px ${FONT}`; x.fillStyle = '#111827'; x.fillText(g.s, g.cx + fs*.65, g.ly); });
   }
   function prepare(){   // 라인·공정·상표 선택이 바뀔 때만 다시 만듦
     const lns = selLines(); SC = null; if (!lns.length) return;
-    if (O.mode==='name'){ SC = {name:lns.map(ln => { const a = buildLine(ln); a.S = scene(a.G); return a; })}; return; }
+    if (O.mode==='name'){ SC = {name:lns.map(ln => { const a = buildLine(ln, true); a.S = scene(a.G); return a; })}; return; }
     // 실제 현장(상무님 2026-12-26): 좌→우 라인(조립 라인2 → ICT → 코팅라인)은 통로를 두고 우→좌 라인과 마주 봄 → 함께 그릴 때 180° 돌려 흐름 방향을 맞춤. 좌→우 라인만 고르면 정면으로
-    const A = lns.map(buildLine), G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [], names = [];
+    const A = lns.map(n => buildLine(n)), G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [], names = [];
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.lr===a.lr && r.len + 1.4 + a.L <= maxL + .5){ r.a.push(a); r.len += 1.4 + a.L; } else rows.push({a:[a], len:a.L, lr:a.lr}); });
     // 앞쪽(카메라 쪽)에 둘 라인: smt = SMT-1이 맨 앞 / asm = 조립라인이 앞. 어느 쪽이든 조립 라인1과 2는 통로를 두고 마주 봄
     const isS = r => r.a.some(a => /SMT/i.test(a.ln)), ord = O.front==='smt' ? rows.filter(r => !isS(r)).concat(rows.filter(isS).reverse()) : rows; let z = 0;
@@ -167,7 +173,6 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
 .rd-note{font-size:12px;color:var(--text-sub);margin-top:8px;line-height:1.5}
 .rd-view{flex:1;overflow:auto;display:flex;padding:14px;background:#E9ECF1}
 .rd-view canvas{margin:auto;max-width:100%;max-height:100%;box-shadow:0 0 0 1px var(--line);background:#fff;touch-action:none}
-.rd-view.name canvas{max-height:none;width:100%}
 .rd-view.none canvas{background:repeating-conic-gradient(#dfe3ea 0 25%,#fff 0 50%) 0 0/24px 24px}
 .rd-view.diag canvas{cursor:grab}
 #rdNone{margin:auto;color:var(--text-sub)}
