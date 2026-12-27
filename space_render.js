@@ -3,7 +3,8 @@
    모양 2가지: diag = 고른 라인을 한 장에 모은 3D / name = 라인마다 번호·공정 이름(같은 축척)
    space_planner.html 의 EQUIP·LINES·equipConv·equipGroupC·hqMat·download·tr 를 사용 */
 (function(){
-  const M = 0.001, GAPZ = 3.6, FONT = '"Noto Sans KR","Noto Sans SC",sans-serif';
+  const M = 0.001, GAPZ = 4.6, GAPX = 2,   // 라인 앞뒤·좌우 간격 m (2026-12-27 상무님: 조금 더 넓게, 이전 3.6·1.4)
+    FONT = '"Noto Sans KR","Noto Sans SC",sans-serif';
   // 설비 → 공정 묶음 g, 그림에 넣는 이름 ko·en·zh. 여기 없는 설비는 설비명 그대로, 묶음은 「기타」
   const NAME = {
     'INLOADER':['로더·이송','인로더','Loader','上板机'], 'UNLOADER':['로더·이송','언로더','Unloader','下板机'], 'VACUUM LOADER':['로더·이송','진공 로더','Vacuum loader','真空上板机'],
@@ -19,7 +20,7 @@
   const UNIT = {ko:n => `설비 ${n}대`, en:n => `${n} machines`, zh:n => `${n}台设备`};
   const LI = {ko:1, en:2, zh:3};
   const nameOf = e => e.shape==='경화 오븐' ? OVEN : (NAME[e.name] || ['기타', e.name, e.name, e.name]);
-  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, size:2560};
+  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, size:2560};
   const O = (() => { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem('spaceplan_render') || '{}')); } catch(e){ return Object.assign({}, DEF); } })();
   const keep = () => { try { localStorage.setItem('spaceplan_render', JSON.stringify(O)); } catch(e) {} };
   let R = null, ENV = null, MAXB = 4096, box = null, cvs = null, raf = 0, drag = null, SC = null, busy = false;
@@ -59,9 +60,9 @@
           q.material = off ? ((Array.isArray(m) ? m[0] : m).transparent ? DIMG : DIM) : Array.isArray(m) ? m.map(mat) : mat(m);
           const b = Array.isArray(m) ? m[0] : m; q.castShadow = !(b.transparent && b.opacity < .5); q.receiveShadow = !off; }
         else if (q.isLine || q.isLineSegments) q.visible = false; });
-      G.add(g); tags.push({no, n:nm, off, x:(x + L/2)*M, w:e.W*M}); x += L + 2 + (lr ? gapIn : gapOut);
+      G.add(g); tags.push({no, n:nm, off, x:(x + L/2)*M, w:e.W*M, l:L*M, top:e.shape && /벨트형/.test(e.shape) ? .747 : .758, belt:e.shape && /벨트형/.test(e.shape) ? 0 : .037}); x += L + 2 + (lr ? gapIn : gapOut);
     }
-    return {ln, G, L:Math.max(.1, x*M), tags, n, lr};
+    const a = {ln, G, L:Math.max(.1, x*M), tags, n, lr}; return O.people ? RDPPL.attach(a) : a;
   }
   function corners(G){   // 화면 맞춤용 모서리 점
     G.updateMatrixWorld(true); const P = [], b = new THREE.Box3();
@@ -127,7 +128,7 @@
     const A = lns.map(buildLine), G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [];
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.lr===a.lr && r.len + 1.4 + a.L <= maxL + .5){ r.a.push(a); r.len += 1.4 + a.L; } else rows.push({a:[a], len:a.L, lr:a.lr}); });
     rows.forEach((r, i) => { let x = 0; const turn = r.lr && face, z = (rows.length - 1 - i)*GAPZ - (turn ? .6 : 0);   // x = 0 이 정면 오른쪽(먼저 시작하는 쪽)
-      (r.lr && !turn ? r.a.slice().reverse() : r.a).forEach(a => { if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L + 1.4; }); });
+      (r.lr && !turn ? r.a.slice().reverse() : r.a).forEach(a => { if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L + GAPX; }); });
     SC = {diag:scene(G)};
   }
   function paint(){ raf = 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
@@ -172,6 +173,7 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
       <h4>이미지 글자</h4>${seg('lang', [['ko', '한국어', 'no-i18n'], ['en', 'English', 'no-i18n'], ['zh', '中文', 'no-i18n']])}
       <label class="rd-ck" style="margin-top:8px"><input type="checkbox" data-opt="title"${O.title ? ' checked' : ''}><span>제목 넣기</span></label>${O.title ? `<input class="rd-in no-i18n" id="rdTitle" maxlength="60" value="${esc1(titleTx())}" aria-label="이미지 제목">` : ''}
       <label class="rd-ck"><input type="checkbox" data-opt="brand"${O.brand ? '' : ' checked'}><span>설비 상표·글자 숨기기</span></label>
+      <label class="rd-ck"><input type="checkbox" data-opt="people"${O.people ? ' checked' : ''}><span>작업자 넣기</span></label>
       <h4>저장 크기</h4>${seg('size', [['2560', '보통'], ['3840', '크게 (인쇄용)']])}
       <button type="button" class="rd-save" id="rdSave" data-perm="v">이미지 저장 (PNG)</button>
       <div class="rd-note">라인 구성과 설비 모양은 스페이스 플래너의 기준정보를 따릅니다. 라인 사이 간격은 보기 좋게 모은 것으로 실제 배치와 다릅니다.</div>`;
@@ -205,7 +207,8 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
       if (i.dataset.line){ const s = selLines(), n = i.dataset.line; O.lines = i.checked ? lineNames().filter(q => q===n || s.includes(q)) : s.filter(q => q !== n); if (O.lines.length===lineNames().length) O.lines = null; keep(); side(); redo(); }
       else if (i.dataset.proc){ const n = i.dataset.proc; O.off = i.checked ? O.off.filter(q => q !== n) : O.off.concat(n); keep(); side(); redo(); }
       else if (i.dataset.opt==='title'){ O.title = i.checked; keep(); side(); later(); }
-      else if (i.dataset.opt==='brand'){ O.brand = !i.checked; keep(); redo(); } });
+      else if (i.dataset.opt==='brand'){ O.brand = !i.checked; keep(); redo(); }
+      else if (i.dataset.opt==='people'){ O.people = i.checked; keep(); redo(); } });
     sd.addEventListener('input', e => { if (e.target.id==='rdTitle'){ const s = e.target.value.trim(); O.titleTx = s===TITLE[O.lang] ? '' : s; keep(); later(); } });
     cvs.addEventListener('pointerdown', e => { if (O.mode !== 'diag') return; drag = {x:e.clientX, y:e.clientY, az:O.az, el:O.el}; cvs.setPointerCapture(e.pointerId); });
     cvs.addEventListener('pointermove', e => { if (!drag) return; O.az = drag.az + (e.clientX - drag.x)*.3; O.az = ((O.az + 180) % 360 + 360) % 360 - 180; O.el = Math.max(3, Math.min(80, drag.el + (e.clientY - drag.y)*.25)); later(); });
