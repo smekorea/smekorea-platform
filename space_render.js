@@ -3,7 +3,7 @@
    모양 2가지: diag = 고른 라인을 한 장에 모은 3D / name = 라인마다 번호·공정 이름(같은 축척)
    space_planner.html 의 EQUIP·LINES·equipConv·equipGroupC·hqMat·download·tr 를 사용 */
 (function(){
-  const M = 0.001, GAPZ = 4.6, GAPX = 2,   // 라인 앞뒤·좌우 간격 m (2026-12-27 상무님: 조금 더 넓게, 이전 3.6·1.4)
+  const M = 0.001, GAPZ = 4.6, GAPF = 3.8, GAPX = 2,   // 라인 앞뒤·좌우 간격 m (2026-12-27 상무님: 조금 더 넓게, 이전 3.6·1.4). GAPF = 마주 보는 조립라인 사이(상무님: 좁게, 이전 5.2)
     FONT = '"Noto Sans KR","Noto Sans SC",sans-serif';
   // 설비 → 공정 묶음 g, 그림에 넣는 이름 ko·en·zh. 여기 없는 설비는 설비명 그대로, 묶음은 「기타」
   const NAME = {
@@ -20,7 +20,7 @@
   const UNIT = {ko:n => `설비 ${n}대`, en:n => `${n} machines`, zh:n => `${n}台设备`};
   const LI = {ko:1, en:2, zh:3};
   const nameOf = e => e.shape==='경화 오븐' ? OVEN : (NAME[e.name] || ['기타', e.name, e.name, e.name]);
-  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, size:2560};
+  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, lname:true, front:'smt', size:2560};
   const O = (() => { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem('spaceplan_render') || '{}')); } catch(e){ return Object.assign({}, DEF); } })();
   const keep = () => { try { localStorage.setItem('spaceplan_render', JSON.stringify(O)); } catch(e) {} };
   let R = null, ENV = null, MAXB = 4096, box = null, cvs = null, raf = 0, drag = null, SC = null, busy = false;
@@ -98,7 +98,16 @@
   function paintDiag(cv, w, ss){
     const [a, b] = O.ratio==='a4' ? [297, 210] : O.ratio==='wide' ? [3, 1] : [16, 9], h = Math.round(w*b/a); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high';
     backdrop(x, w, h); const top = O.title ? .13 : .06, k = ssOf(w, h, ss);
-    shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [.04, .04, top, .07], O.zoom); x.drawImage(R.domElement, 0, 0, w, h); drawTitle(x, w, w*.021, w*.03);
+    const cam = shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [O.lname ? .085 : .04, O.lname ? .085 : .04, top, .07], O.zoom); x.drawImage(R.domElement, 0, 0, w, h); if (O.lname) lineTags(x, cam, w, h); drawTitle(x, w, w*.021, w*.03);
+  }
+  // 라인명: 라인의 바깥쪽 끝(시작 쪽, 한 줄에 두 라인이면 뒤 라인은 반대쪽 끝) 옆에 남색 이름표
+  function lineTags(x, cam, w, h){
+    const fs = w*.0112, ph = fs*2; x.font = `700 ${fs}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    SC.names.forEach(q => { const v = new THREE.Vector3(q.x, .7, q.z).project(cam), u = new THREE.Vector3(q.x + q.o, .7, q.z).project(cam), s = LINE_T[O.lang](q.ln), pw = x.measureText(s).width + fs*1.7;
+      if (Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;   // 확대해서 화면 밖이면 그리지 않음
+      const cx = Math.max(pw/2 + fs*.4, Math.min(w - pw/2 - fs*.4, (v.x + 1)/2*w + (u.x < v.x ? -1 : 1)*pw/2)), cy = Math.max(ph/2 + fs*.4, Math.min(h - ph/2 - fs*.4, (1 - v.y)/2*h)), X = cx - pw/2, Y = cy - ph/2, c = fs*.35;
+      x.beginPath(); x.moveTo(X + c, Y); x.arcTo(X + pw, Y, X + pw, Y + ph, c); x.arcTo(X + pw, Y + ph, X, Y + ph, c); x.arcTo(X, Y + ph, X, Y, c); x.arcTo(X, Y, X + pw, Y, c); x.closePath();
+      x.fillStyle = '#1B3A6B'; x.fill(); x.strokeStyle = '#fff'; x.lineWidth = Math.max(1, fs*.12); x.stroke(); x.fillStyle = '#fff'; x.fillText(s, cx, cy + fs*.06); });
   }
   function paintName(cv, w, ss){
     const A = SC.name, maxL = Math.max(...A.map(a => a.L)), gap = 1.1, rows = [];
@@ -125,11 +134,14 @@
     const lns = selLines(); SC = null; if (!lns.length) return;
     if (O.mode==='name'){ SC = {name:lns.map(ln => { const a = buildLine(ln); a.S = scene(a.G); return a; })}; return; }
     // 실제 현장(상무님 2026-12-26): 좌→우 라인(조립 라인2 → ICT → 코팅라인)은 통로를 두고 우→좌 라인과 마주 봄 → 함께 그릴 때 180° 돌려 흐름 방향을 맞춤. 좌→우 라인만 고르면 정면으로
-    const A = lns.map(buildLine), G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [];
+    const A = lns.map(buildLine), G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [], names = [];
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.lr===a.lr && r.len + 1.4 + a.L <= maxL + .5){ r.a.push(a); r.len += 1.4 + a.L; } else rows.push({a:[a], len:a.L, lr:a.lr}); });
-    rows.forEach((r, i) => { let x = 0; const turn = r.lr && face, z = (rows.length - 1 - i)*GAPZ - (turn ? .6 : 0);   // x = 0 이 정면 오른쪽(먼저 시작하는 쪽)
-      (r.lr && !turn ? r.a.slice().reverse() : r.a).forEach(a => { if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L + GAPX; }); });
-    SC = {diag:scene(G)};
+    // 앞쪽(카메라 쪽)에 둘 라인: smt = SMT-1이 맨 앞 / asm = 조립라인이 앞. 어느 쪽이든 조립 라인1과 2는 통로를 두고 마주 봄
+    const isS = r => r.a.some(a => /SMT/i.test(a.ln)), ord = O.front==='smt' ? rows.filter(r => !isS(r)).concat(rows.filter(isS).reverse()) : rows; let z = 0;
+    for (let i = ord.length - 1; i >= 0; i--){ const r = ord[i], nx = ord[i + 1], turn = r.lr && face; let x = 0;   // x = 0 이 정면 오른쪽(먼저 시작하는 쪽)
+      if (nx) z += r.lr !== nx.lr && nx.lr && face && !isS(r) && !isS(nx) ? GAPF : GAPZ;
+      (r.lr && !turn ? r.a.slice().reverse() : r.a).forEach((a, ai) => { if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); names.push(ai ? {ln:a.ln, x:x + a.L + .25, z, o:1} : {ln:a.ln, x:x - .25, z, o:-1}); x += a.L + GAPX; }); }
+    SC = {diag:scene(G), names};
   }
   function paint(){ raf = 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
     try { if (O.mode==='name') paintName(cvs, 2200, 1); else paintDiag(cvs, drag ? 1200 : 1800, drag ? 1 : 1.5); } catch(e){ console.error('라인 렌더링', e); } }
@@ -167,13 +179,14 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
       <h4>라인 <button type="button" class="rd-all" data-all="line">${sl.length===all.length ? '모두 끄기' : '모두 켜기'}</button></h4>${all.map(n => `<label class="rd-ck"><input type="checkbox" data-line="${esc1(n)}"${sl.includes(n) ? ' checked' : ''}><span>${esc1(n)}</span></label>`).join('')}
       <h4>공정 <button type="button" class="rd-all" data-all="proc">${use.every(g => !O.off.includes(g)) ? '모두 끄기' : '모두 켜기'}</button></h4>${gs.filter(g => use.includes(g)).map(g => `<label class="rd-ck"><input type="checkbox" data-proc="${esc1(g)}"${O.off.includes(g) ? '' : ' checked'}><span>${esc1(g)}</span></label>`).join('')}
       <div class="rd-note">끈 공정은 흐리게 나와 고른 공정이 돋보입니다</div>
-      ${diag ? `<h4>각도</h4><div class="rd-seg"><button type="button" data-ang="32">왼쪽 대각선</button><button type="button" data-ang="0">정면</button><button type="button" data-ang="-32">오른쪽 대각선</button></div><div class="rd-seg" style="margin-top:4px"><button type="button" data-ang="back">반대편에서 보기</button></div><div class="rd-note">그림을 끌면 돌아가고, 휠로 확대·축소합니다</div>
+      ${diag ? `<h4>각도</h4><div class="rd-seg"><button type="button" data-ang="32">왼쪽 대각선</button><button type="button" data-ang="0">정면</button><button type="button" data-ang="-32">오른쪽 대각선</button></div><div class="rd-seg" style="margin-top:4px"><button type="button" data-ang="back">반대편에서 보기</button></div>${sl.some(n => /SMT/i.test(n)) && sl.some(n => !/SMT/i.test(n)) ? `<h4>앞쪽 라인</h4>${seg('front', [['smt', 'SMT 라인'], ['asm', '조립라인']])}` : ''}<div class="rd-note">그림을 끌면 돌아가고, 휠로 확대·축소합니다</div>
       <h4>비율</h4>${seg('ratio', [['16:9', '16:9'], ['a4', 'A4 가로'], ['wide', '긴 띠']])}` : ''}
       <h4>배경</h4>${seg('bg', [['white', '흰색'], ['soft', '연회색'], ['none', '투명']])}
       <h4>이미지 글자</h4>${seg('lang', [['ko', '한국어', 'no-i18n'], ['en', 'English', 'no-i18n'], ['zh', '中文', 'no-i18n']])}
       <label class="rd-ck" style="margin-top:8px"><input type="checkbox" data-opt="title"${O.title ? ' checked' : ''}><span>제목 넣기</span></label>${O.title ? `<input class="rd-in no-i18n" id="rdTitle" maxlength="60" value="${esc1(titleTx())}" aria-label="이미지 제목">` : ''}
       <label class="rd-ck"><input type="checkbox" data-opt="brand"${O.brand ? '' : ' checked'}><span>설비 상표·글자 숨기기</span></label>
-      <label class="rd-ck"><input type="checkbox" data-opt="people"${O.people ? ' checked' : ''}><span>작업자 넣기</span></label>
+      <label class="rd-ck"><input type="checkbox" data-opt="people"${O.people ? ' checked' : ''}><span>작업자 넣기</span></label>${diag ? `
+      <label class="rd-ck"><input type="checkbox" data-opt="lname"${O.lname ? ' checked' : ''}><span>라인명 넣기</span></label>` : ''}
       <h4>저장 크기</h4>${seg('size', [['2560', '보통'], ['3840', '크게 (인쇄용)']])}
       <button type="button" class="rd-save" id="rdSave" data-perm="v">이미지 저장 (PNG)</button>
       <div class="rd-note">라인 구성과 설비 모양은 스페이스 플래너의 기준정보를 따릅니다. 라인 사이 간격은 보기 좋게 모은 것으로 실제 배치와 다릅니다.</div>`;
@@ -196,7 +209,7 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
     const sd = el('rdSide');
     sd.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const s = b.closest('[data-seg]');
-      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='mode') redo(); else if (k !== 'size') later(); return; }
+      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='mode' || k==='front') redo(); else if (k !== 'size') later(); return; }
       if (b.dataset.ang==='back'){ O.az = O.az > 0 ? O.az - 180 : O.az + 180; keep(); later(); return; }
       if (b.dataset.ang != null){ O.az = Number(b.dataset.ang); O.el = O.az ? 27 : 16; O.zoom = 1; keep(); later(); return; }
       if (b.dataset.all==='line'){ O.lines = selLines().length===lineNames().length ? [] : null; keep(); side(); redo(); return; }
@@ -208,6 +221,7 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
       else if (i.dataset.proc){ const n = i.dataset.proc; O.off = i.checked ? O.off.filter(q => q !== n) : O.off.concat(n); keep(); side(); redo(); }
       else if (i.dataset.opt==='title'){ O.title = i.checked; keep(); side(); later(); }
       else if (i.dataset.opt==='brand'){ O.brand = !i.checked; keep(); redo(); }
+      else if (i.dataset.opt==='lname'){ O.lname = i.checked; keep(); later(); }
       else if (i.dataset.opt==='people'){ O.people = i.checked; keep(); redo(); } });
     sd.addEventListener('input', e => { if (e.target.id==='rdTitle'){ const s = e.target.value.trim(); O.titleTx = s===TITLE[O.lang] ? '' : s; keep(); later(); } });
     cvs.addEventListener('pointerdown', e => { if (O.mode !== 'diag') return; drag = {x:e.clientX, y:e.clientY, az:O.az, el:O.el}; cvs.setPointerCapture(e.pointerId); });
