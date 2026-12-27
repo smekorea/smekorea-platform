@@ -1,4 +1,4 @@
-/* order_doc.js v1 — 발주서 양식(국문·영문 / 결재용·업체용). order_review.html 에서 사용
+/* order_doc.js v2 — 발주서 양식(국문·영문 / 결재용·업체용). order_review.html 에서 사용
    자료는 DB 함수 ord_doc() 이 주는 것만 쓴다. 회사 정보·명판·서명은 이 파일에 넣지 않음(공개 저장소)
    결재용 = 4칸 결재란 + 발주 근거 + 원화 환산 / 업체용 = 발주내용 + 명판·서명 (승인 후에만 DB가 내려 줌) */
 window.ORD_DOC=(function(){
@@ -8,10 +8,12 @@ window.ORD_DOC=(function(){
   en:{t:'Purchase Order',d:'Date',nw:'New PO',ch:'Revised',to:'Messr',fr:'From',at:'Attn',ad:'Address',tm:'Terms',py:'Payment',sh:'Ship to',rm:'Remark',h:['LG P/N','Description','Maker P/N','Unit Price',"Q'ty",'Amount','Delivery','Remark']}};
  const AP=['작성','담당','검토','승인'];
  function model(D,o){const p=D.po,c=D.co||{},b=D.by||{},en=o.lang==='en',T=L[en?'en':'ko'],inn=o.use==='in',cur=p.currency,tel=v=>en&&v?String(v).replace(/^0/,'+82-').replace(/[)\s]+/,'-'):v||'';
+  // 등록 목록의 영문 표기·주소 (D.terms). 목록에 없는 값은 적은 그대로
+  const tv=k=>{const v=p[k]||'',x=(D.terms||{})[k]||{},a=en?x.addr_en||x.addr:x.addr;return!v?'':(en&&x.en||v)+(a?` (${a})`:'')};
   const rows=p.items.flatMap(i=>i.lines.map(l=>({lg:i.lg_pn||'',nm:i.name||'',pn:i.maker_pn,u:+i.unit_price,q:+l.q,a:l.q*i.unit_price,d:l.d})));
   return{p,T,inn,en,cur,rows,tq:sum(rows.map(r=>r.q)),ta:sum(rows.map(r=>r.a)),skip:!!p.skip_mid,fx:inn&&cur!=='KRW'?+D.fx||0:0,img:!inn&&D.img||null,cn:en?c.name_en||c.name||'':c.name||'',
    head:[['P/O No.',p.po_no,T.d,p.order_date+'   '+(p.change_no?`${T.ch} ${p.change_no}`:T.nw)],[T.to,p.vendor_name,T.fr,en?c.name_en||c.name||'':[c.name,b.name,b.rank].filter(Boolean).join(' ')],[T.at,p.contact_name||'',T.ad,(en?c.addr_en||c.addr:c.addr)||''],
-    ['TEL',p.contact_tel||'','TEL / FAX',[tel(c.tel),en?'':b.phone,c.fax&&'FAX '+tel(c.fax)].filter(Boolean).join(' / ')],['E-MAIL',p.contact_email||'','E-MAIL',c.email||''],[T.tm,p.trade_terms||'',T.py,p.pay_terms||'']],wide:[[T.sh,p.ship_to||''],[T.rm,p.remark||'']],
+    ['TEL',p.contact_tel||'','TEL / FAX',[tel(c.tel),en?'':b.phone,c.fax&&'FAX '+tel(c.fax)].filter(Boolean).join(' / ')],['E-MAIL',p.contact_email||'','E-MAIL',c.email||''],[T.tm,tv('trade_terms'),T.py,tv('pay_terms')]],wide:[[T.sh,tv('ship_to')],[T.rm,p.remark||'']],
    ev:inn?p.items.map(i=>{const r=i.review||{};return[i.maker_pn,r.v||'',r.ev||'',i.reason||'',r.v&&!/^(적정|정상|적합)$/.test(r.v)]}):[]}}
  const CSS=`*{box-sizing:border-box}html{color-scheme:light}body{margin:0;background:#fff;color:#111;font:11.5px/1.42 'Noto Sans KR','Malgun Gothic',sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}.pg{width:189mm;margin:0 auto}
  table{width:100%;border-collapse:collapse;table-layout:fixed}th,td{border:1px solid #222;padding:3.5px 6px;text-align:left;overflow-wrap:anywhere}th{background:#d9d9d9;text-align:center;font-weight:700}tr{break-inside:avoid}.n{text-align:right;font-variant-numeric:tabular-nums}.c{text-align:center}
