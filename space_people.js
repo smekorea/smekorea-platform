@@ -88,7 +88,9 @@
       if(W.length){const left=/2/.test(a.ln)?3:6-(a.tags.some(q=>q.n[1]==='열융착'||q.n[1]==='ICT 검사')?1:0),tot=W.reduce((s,q)=>s+q.l,0),ns=W.map(q=>Math.round(left*q.l/tot));ns[ns.length-1]+=left-ns.reduce((p,q)=>p+q,0);let i=0;
         W.forEach((q,wi)=>{const x0=q.x-q.l/2;for(let j=0;j<ns[wi];j++)assembler(g,x0+q.l*(j+.5)/ns[wi],-q.w/2,q.top,i++)(STILL[i%6]);
           const nb=Math.max(2,Math.round(q.l/1.15));for(let j=0;j<nb;j++)board(g,.2,.15).position.set(x0+q.l*(j+.5)/nb,q.top-.002,q.belt);});}
-      X.forEach(q=>{const P=person({fem:true,tail:true,h:.96});P.position.set(q.x,0,-q.w/2-.3);g.add(P);P.pose({lean:.13,hx:.34,dy:-.01,hand:{'-1':V(-.13,.94,.35),1:V(.13,.94,.35)},foot:STAND});});
+      X.forEach(q=>{const P=person({fem:true,tail:true,h:.96}),ex=a.toRight&&q.n[1]==='ICT 검사'?(a.lr?1:-1)*q.l*.42:0;P.position.set(q.x+ex,0,-q.w/2-.3);g.add(P);P.pose({lean:.13,hx:.34,dy:-.01,hand:{'-1':V(-.13,.94,.35),1:V(.13,.94,.35)},foot:STAND});});
+    }else if(a.toRight&&by('인로더').length){   // 공정 이름 모양: 조립라인 외에는 인로더 앞 (상무님 2026-12-29)
+      const q=by('인로더').sort((m,n)=>m.no-n.no)[0];operator(g,q.x,-q.w/2-.42,1.0,true);
     }else if(/SMT/.test(a.ln)){
       // 라인마다 다른 설비 앞에 서게 함. 그 공정을 껐으면 다음 설비로
       const S=[['칩 마운터',-.55,.45,1.28,false],['스크린 프린터',-.25,.48,1.12,true],['3D AOI 검사',-.35,.5,1.1,true]].map(c=>{const q=by(c[0]).sort((m,n)=>m.no-n.no)[0];return q&&[q.x+(a.lr?-c[1]:c[1]),-q.w/2-c[2],c[3],c[4]];}),k=/2/.test(a.ln)?1:0,c=S[k]||S.find(Boolean);
