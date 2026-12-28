@@ -99,17 +99,16 @@
   function paintDiag(cv, w, ss){
     const [a, b] = O.ratio==='a4' ? [297, 210] : O.ratio==='wide' ? [3, 1] : [16, 9], h = Math.round(w*b/a); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high';
     backdrop(x, w, h); const top = O.title ? .13 : .06, k = ssOf(w, h, ss);
-    shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [.04, .04, top, .07], O.zoom); x.drawImage(R.domElement, 0, 0, w, h); drawTitle(x, w, w*.021, w*.03);
+    const cam = shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [.04, .04, top, .07], O.zoom); x.drawImage(R.domElement, 0, 0, w, h); if (O.lname) lineTags(x, cam, w, h); drawTitle(x, w, w*.021, w*.03);
   }
-  // 라인 간판 (상무님 2026-12-29): 인로더 위에 주황색 간판을 라인과 나란히 띄움(기둥 없음). 3D 물건이라 각도를 돌려도 라인 방향 그대로. 앞뒤 어느 쪽에서 봐도 글자가 바로 보임
-  function sign(a){
-    const f = a.tags.filter(q => q.n[1]==='인로더').sort((p, q) => p.no - q.no)[0], t1 = a.tags.reduce((p, q) => q.no < p.no ? q : p), tx = LINE_T[O.lang](a.ln), px = 200, c = document.createElement('canvas'), x = c.getContext('2d');
-    x.font = `700 ${px*.62}px ${FONT}`; const cw = Math.ceil(x.measureText(tx).width + px*.8); c.width = cw; c.height = px; const h = .36, w = h*cw/px;
-    x.fillStyle = '#EE6C00'; x.fillRect(0, 0, cw, px); x.strokeStyle = '#fff'; x.lineWidth = 6; x.strokeRect(12, 12, cw - 24, px - 24); x.font = `700 ${px*.62}px ${FONT}`; x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(tx, cw/2, px*.53);
-    const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.anisotropy = 8;
-    const g = new THREE.Group(), face = new THREE.MeshBasicMaterial({map:tex}), side = new THREE.MeshStandardMaterial({color:new THREE.Color(0xB85200).convertSRGBToLinear(), roughness:.7}), y = f ? 1.62 : 2.02;   // 인로더 바로 위. 인로더 없는 조립라인2는 작업대 틀 바로 위
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, .06), [side, side, side, side, face, face]); b.position.y = y + h/2; g.add(b);
-    const st = a.lr ? 1 : -1; g.position.set(f ? f.x : t1.x + st*(t1.l/2 - w/2), 0, 0); a.G.add(g);   // 인로더가 없는 라인은 라인이 시작하는 끝
+  // 라인명 (상무님 2026-12-29): 인로더 바로 위에 두고, 그림을 돌려도 글자는 항상 화면 정면을 봄. 테두리 없음. 인로더가 없는 조립라인2는 라인이 시작하는 끝의 작업대 틀 위
+  const TAGC = '#1B3A6B';   // 상무님 2026-12-29: 주황색 → 처음 이름표의 남색
+  function tagPoint(a){ const f = a.tags.filter(q => q.n[1]==='인로더').sort((p, q) => p.no - q.no)[0], t1 = a.tags.reduce((p, q) => q.no < p.no ? q : p), o = new THREE.Object3D(); o.position.set(f ? f.x : t1.x + (a.lr ? 1 : -1)*(t1.l/2 - .7), f ? 1.7 : 2.08, 0); a.G.add(o); return {ln:a.ln, o}; }
+  function lineTags(x, cam, w, h){
+    const fs = w*.0074, ph = fs*1.9; x.font = `700 ${fs}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+    SC.names.forEach(q => { const v = q.o.getWorldPosition(new THREE.Vector3()).project(cam), s = LINE_T[O.lang](q.ln), pw = x.measureText(s).width + fs*1.4; if (Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;   // 확대해서 화면 밖이면 그리지 않음
+      const cx = Math.max(pw/2 + fs*.4, Math.min(w - pw/2 - fs*.4, (v.x + 1)/2*w)), cy = Math.max(ph/2 + fs*.4, Math.min(h - ph/2 - fs*.4, (1 - v.y)/2*h - ph/2)), X = cx - pw/2, Y = cy - ph/2, c = fs*.3;
+      x.beginPath(); x.moveTo(X + c, Y); x.arcTo(X + pw, Y, X + pw, Y + ph, c); x.arcTo(X + pw, Y + ph, X, Y + ph, c); x.arcTo(X, Y + ph, X, Y, c); x.arcTo(X, Y, X + pw, Y, c); x.closePath(); x.fillStyle = TAGC; x.fill(); x.fillStyle = '#fff'; x.fillText(s, cx, cy + fs*.06); });
   }
   function paintName(cv, w, ss){
     const A = SC.name, maxL = Math.max(...A.map(a => a.L)), gap = 1.1, rows = [];
@@ -143,14 +142,14 @@
     const lns = selLines(); SC = null; if (!lns.length) return;
     if (O.mode==='name'){ SC = {name:lns.map(ln => { const a = buildLine(ln, true); a.S = scene(a.G); return a; })}; return; }
     // 실제 현장(상무님 2026-12-26): 좌→우 라인(조립 라인2 → ICT → 코팅라인)은 통로를 두고 우→좌 라인과 마주 봄 → 함께 그릴 때 180° 돌려 흐름 방향을 맞춤. 좌→우 라인만 고르면 정면으로
-    const A = lns.map(n => buildLine(n)); if (O.lname) A.forEach(sign); const G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [];
+    const A = lns.map(n => buildLine(n)); const names = A.map(tagPoint), G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [];
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.lr===a.lr && r.len + 1.4 + a.L <= maxL + .5){ r.a.push(a); r.len += 1.4 + a.L; } else rows.push({a:[a], len:a.L, lr:a.lr}); });
     // 앞쪽(카메라 쪽)에 둘 라인: smt = SMT-1이 맨 앞 / asm = 조립라인이 앞. 어느 쪽이든 조립 라인1과 2는 통로를 두고 마주 봄
     const isS = r => r.a.some(a => /SMT/i.test(a.ln)), ord = O.front==='smt' ? rows.filter(r => !isS(r)).concat(rows.filter(isS).reverse()) : rows; let z = 0;
     for (let i = ord.length - 1; i >= 0; i--){ const r = ord[i], nx = ord[i + 1], turn = r.lr && face; let x = 0;   // x = 0 이 정면 오른쪽(먼저 시작하는 쪽)
       if (nx) z += r.lr !== nx.lr && nx.lr && face && !isS(r) && !isS(nx) ? GAPF : GAPZ;
       (r.lr && !turn ? r.a.slice().reverse() : r.a).forEach(a => { if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L + GAPX; }); }
-    SC = {diag:scene(G)};
+    SC = {diag:scene(G), names};
   }
   function paint(){ raf = 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
     try { const sg = O.mode + '|' + O.ratio; if (sg !== vSig){ vSig = sg; vReset(); }   // 모양·비율이 바뀌면 휴대폰 확대도 처음으로
@@ -269,7 +268,7 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
     const sd = el('rdSide');
     sd.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const s = b.closest('[data-seg]');
-      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='mode' || k==='front' || k==='lang') redo(); else if (k !== 'size') later(); return; }
+      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='mode' || k==='front') redo(); else if (k !== 'size') later(); return; }
       if (b.dataset.ang==='back'){ O.az = O.az > 0 ? O.az - 180 : O.az + 180; keep(); later(); return; }
       if (b.dataset.ang != null){ O.az = Number(b.dataset.ang); O.el = O.az ? 27 : 16; O.zoom = 1; keep(); later(); return; }
       if (b.dataset.all==='line'){ O.lines = selLines().length===lineNames().length ? [] : null; keep(); side(); redo(); return; }
@@ -281,7 +280,7 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
       else if (i.dataset.proc){ const n = i.dataset.proc; O.off = i.checked ? O.off.filter(q => q !== n) : O.off.concat(n); keep(); side(); redo(); }
       else if (i.dataset.opt==='title'){ O.title = i.checked; keep(); side(); later(); }
       else if (i.dataset.opt==='brand'){ O.brand = !i.checked; keep(); redo(); }
-      else if (i.dataset.opt==='lname'){ O.lname = i.checked; keep(); redo(); }
+      else if (i.dataset.opt==='lname'){ O.lname = i.checked; keep(); later(); }
       else if (i.dataset.opt==='people'){ O.people = i.checked; keep(); redo(); } });
     sd.addEventListener('input', e => { if (e.target.id==='rdTitle'){ const s = e.target.value.trim(); O.titleTx = s===TITLE[O.lang] ? '' : s; keep(); later(); } });
     const touchV = e => MOB.matches && e.pointerType !== 'mouse';   // 휴대폰 손가락은 vInit에서 처리
