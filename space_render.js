@@ -150,9 +150,50 @@
     SC = {diag:scene(G), names};
   }
   function paint(){ raf = 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
-    try { if (O.mode==='name') paintName(cvs, 2200, 1); else paintDiag(cvs, drag ? 1200 : 1800, drag ? 1 : 1.5); } catch(e){ console.error('라인 렌더링', e); } }
+    try { const sg = O.mode + '|' + O.ratio; if (sg !== vSig){ vSig = sg; vReset(); }   // 모양·비율이 바뀌면 휴대폰 확대도 처음으로
+      const zw = V.z > 1 && cvs.width ? Math.round(Math.min(4096, Math.sqrt(10e6*cvs.width/cvs.height), cvs.offsetWidth*V.z*(window.devicePixelRatio || 1))) : 0;   // 휴대폰 확대: 그 크기에 맞춰 더 선명하게
+      if (O.mode==='name') paintName(cvs, Math.max(2200, zw), 1); else if (zw > 1800) paintDiag(cvs, zw, 1); else paintDiag(cvs, drag ? 1200 : 1800, drag ? 1 : 1.5); vApply(); } catch(e){ console.error('라인 렌더링', e); } }
   const later = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const redo = () => { prepare(); later(); };
+
+  /* 휴대폰 전체화면·확대 (2026-12-28): 보기 전용 — O.zoom(저장되는 구도)과 따로 두어 PNG 저장에는 영향 없음. PC에서는 쓰지 않음 */
+  const MOB = window.matchMedia('(max-width:800px),(pointer:coarse) and (max-height:500px)'), VMAX = 6;
+  const V = {z:1, x:0, y:0}, pts = new Map(); let vSig = '', fs = false, pin = null, pan = null, tap = null, lastTap = null, sharpT = 0;
+  function vApply(){ if (!cvs) return; const v = el('rdView'), mx = Math.max(0, (cvs.offsetWidth*V.z - v.clientWidth)/2), my = Math.max(0, (cvs.offsetHeight*V.z - v.clientHeight)/2);
+    if (V.z <= 1.01){ V.z = 1; V.x = V.y = 0; } else { V.x = Math.max(-mx, Math.min(mx, V.x)); V.y = Math.max(-my, Math.min(my, V.y)); }
+    cvs.style.transform = V.z > 1 ? `translate(${V.x}px,${V.y}px) scale(${V.z})` : ''; const a = el('rdZin'), b = el('rdZout'); if (a) a.disabled = V.z >= VMAX; if (b) b.disabled = V.z <= 1; }
+  function vReset(){ V.z = 1; V.x = V.y = 0; pin = pan = null; vApply(); }
+  const vMid = () => { const q = cvs.getBoundingClientRect(); return {x:q.left + q.width/2 - V.x, y:q.top + q.height/2 - V.y}; };   // 확대 전 그림 가운데(화면 좌표)
+  function vZoom(z, px, py){ const c = vMid(), k = Math.max(1, Math.min(VMAX, z)); V.x = px - c.x - (px - c.x - V.x)*k/V.z; V.y = py - c.y - (py - c.y - V.y)*k/V.z; V.z = k; vApply(); }
+  function vSharp(){ clearTimeout(sharpT); sharpT = setTimeout(() => { if (!pts.size && V.z > 1 && cvs.offsetWidth*V.z*(window.devicePixelRatio || 1) > cvs.width*1.1 && cvs.width < 4000) later(); }, 220); }
+  function fsSet(on){ if (fs===on) return; fs = on; el('rdView').classList.toggle('fs', on); document.documentElement.classList.toggle('rd-lock', on); el('rdFs').textContent = tr(on ? '닫기' : '전체화면'); vReset(); }
+  function vInit(){
+    const v = el('rdView'), step = k => { const q = v.getBoundingClientRect(); vZoom(V.z*k, q.left + q.width/2, q.top + q.height/2); vSharp(); };
+    // 휴대폰 뒤로가기 = 전체화면만 닫기
+    el('rdFs').onclick = () => { if (fs){ if (history.state && history.state.rdfs) history.back(); else fsSet(false); } else { history.pushState({rdfs:1}, ''); fsSet(true); } };
+    window.addEventListener('popstate', () => { if (fs) fsSet(false); });
+    if (history.state && history.state.rdfs) history.replaceState(null, '');
+    el('rdZin').onclick = () => step(1.5); el('rdZout').onclick = () => step(1/1.5);
+    const two = () => { const [a, b] = [...pts.values()]; return {d:Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x:(a.x + b.x)/2, y:(a.y + b.y)/2}; };
+    v.addEventListener('pointerdown', e => { if (!MOB.matches || e.pointerType==='mouse' || e.target.closest('.rd-tools') || (!fs && e.target !== cvs) || pts.size > 1) return;
+      pts.set(e.pointerId, {x:e.clientX, y:e.clientY}); try { v.setPointerCapture(e.pointerId); } catch(_) {}
+      if (pts.size===2){ if (drag){ O.az = drag.az; O.el = drag.el; drag = null; later(); } pan = tap = null; const m = two(), c = vMid(); pin = {d:m.d, z:V.z, qx:(m.x - c.x - V.x)/V.z, qy:(m.y - c.y - V.y)/V.z}; return; }
+      tap = {x:e.clientX, y:e.clientY, at:Date.now()};
+      if (V.z > 1) pan = {x:e.clientX - V.x, y:e.clientY - V.y}; else if (O.mode==='diag') drag = {x:e.clientX, y:e.clientY, az:O.az, el:O.el}; });
+    v.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+      if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) > 10) tap = null;
+      if (pin && pts.size===2){ const m = two(), c = vMid(); V.z = Math.max(1, Math.min(VMAX, pin.z*m.d/pin.d)); V.x = m.x - c.x - pin.qx*V.z; V.y = m.y - c.y - pin.qy*V.z; vApply(); }
+      else if (pan){ V.x = e.clientX - pan.x; V.y = e.clientY - pan.y; vApply(); }
+      else if (drag) turn(e); });
+    const end = e => { if (!pts.delete(e.pointerId)) return;
+      if (pin){ pin = null; const q = [...pts.values()][0]; pan = q && V.z > 1 ? {x:q.x - V.x, y:q.y - V.y} : null; }
+      if (pts.size) return; pan = null; if (drag){ drag = null; keep(); later(); }
+      if (e.type==='pointerup' && tap && Date.now() - tap.at < 300){ if (lastTap && tap.at - lastTap.at < 400 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 40){ lastTap = null; vReset(); } else lastTap = tap; } else lastTap = null;
+      tap = null; vSharp(); };
+    v.addEventListener('pointerup', end); v.addEventListener('pointercancel', end);
+    const fit = () => { if (!MOB.matches){ if (fs) fsSet(false); else if (V.z > 1) vReset(); } else vApply(); }; new ResizeObserver(fit).observe(v); MOB.addEventListener('change', () => { fit(); side(); });
+  }
+  const turn = e => { O.az = drag.az + (e.clientX - drag.x)*.3; O.az = ((O.az + 180) % 360 + 360) % 360 - 180; O.el = Math.max(3, Math.min(80, drag.el + (e.clientY - drag.y)*.25)); later(); };
 
   const CSS = `
 body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
@@ -176,7 +217,18 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
 .rd-view.none canvas{background:repeating-conic-gradient(#dfe3ea 0 25%,#fff 0 50%) 0 0/24px 24px}
 .rd-view.diag canvas{cursor:grab}
 #rdNone{margin:auto;color:var(--text-sub)}
-@media(max-width:800px){#rdPane{flex-direction:column;height:auto}.rd-side{width:auto;border-right:0;border-bottom:1px solid var(--line)}.rd-view{min-height:320px}}`;
+@media(max-width:800px){#rdPane{flex-direction:column;height:auto}.rd-side{width:auto;border-right:0;border-bottom:1px solid var(--line)}.rd-view{min-height:320px}}
+.rd-tools{display:none}
+@media (max-width:800px),(pointer:coarse) and (max-height:500px){
+.rd-view{position:relative;overflow:hidden}
+.rd-tools{display:flex;gap:6px;position:absolute;z-index:2;top:8px;right:8px}
+.rd-tools button{min-width:40px;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:rgba(255,255,255,.94);color:var(--point);font:700 13px 'Noto Sans KR',sans-serif;cursor:pointer;text-align:center;touch-action:manipulation}
+.rd-tools .z{padding:0;font-size:20px;line-height:1}
+.rd-tools button:disabled{opacity:.4}
+.rd-view.fs{position:fixed;inset:0;z-index:9500;min-height:0;padding:0;touch-action:none;overscroll-behavior:none}
+.rd-view.fs .rd-tools{top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right))}
+html.rd-lock,html.rd-lock body{overflow:hidden}
+}`;
   const seg = (k, arr) => `<div class="rd-seg" data-seg="${k}">${arr.map(([v, s, c]) => `<button type="button" data-v="${v}" class="${String(O[k])===String(v) ? 'on ' : ''}${c || ''}">${s}</button>`).join('')}</div>`;
   function side(){
     const all = lineNames(), sl = selLines(), gs = groupsOf(all), use = groupsOf(sl), diag = O.mode==='diag';
@@ -184,7 +236,7 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
       <h4>라인 <button type="button" class="rd-all" data-all="line">${sl.length===all.length ? '모두 끄기' : '모두 켜기'}</button></h4>${all.map(n => `<label class="rd-ck"><input type="checkbox" data-line="${esc1(n)}"${sl.includes(n) ? ' checked' : ''}><span>${esc1(n)}</span></label>`).join('')}
       <h4>공정 <button type="button" class="rd-all" data-all="proc">${use.every(g => !O.off.includes(g)) ? '모두 끄기' : '모두 켜기'}</button></h4>${gs.filter(g => use.includes(g)).map(g => `<label class="rd-ck"><input type="checkbox" data-proc="${esc1(g)}"${O.off.includes(g) ? '' : ' checked'}><span>${esc1(g)}</span></label>`).join('')}
       <div class="rd-note">끈 공정은 흐리게 나와 고른 공정이 돋보입니다</div>
-      ${diag ? `<h4>각도</h4><div class="rd-seg"><button type="button" data-ang="32">왼쪽 대각선</button><button type="button" data-ang="0">정면</button><button type="button" data-ang="-32">오른쪽 대각선</button></div><div class="rd-seg" style="margin-top:4px"><button type="button" data-ang="back">반대편에서 보기</button></div>${sl.some(n => /SMT/i.test(n)) && sl.some(n => !/SMT/i.test(n)) ? `<h4>앞쪽 라인</h4>${seg('front', [['smt', 'SMT 라인'], ['asm', '조립라인']])}` : ''}<div class="rd-note">그림을 끌면 돌아가고, 휠로 확대·축소합니다</div>
+      ${diag ? `<h4>각도</h4><div class="rd-seg"><button type="button" data-ang="32">왼쪽 대각선</button><button type="button" data-ang="0">정면</button><button type="button" data-ang="-32">오른쪽 대각선</button></div><div class="rd-seg" style="margin-top:4px"><button type="button" data-ang="back">반대편에서 보기</button></div>${sl.some(n => /SMT/i.test(n)) && sl.some(n => !/SMT/i.test(n)) ? `<h4>앞쪽 라인</h4>${seg('front', [['smt', 'SMT 라인'], ['asm', '조립라인']])}` : ''}<div class="rd-note">${MOB.matches ? '그림을 끌면 돌아가고, 두 손가락으로 확대·축소합니다' : '그림을 끌면 돌아가고, 휠로 확대·축소합니다'}</div>
       <h4>비율</h4>${seg('ratio', [['16:9', '16:9'], ['a4', 'A4 가로'], ['wide', '긴 띠']])}` : ''}
       <h4>배경</h4>${seg('bg', [['white', '흰색'], ['soft', '연회색'], ['none', '투명']])}
       <h4>이미지 글자</h4>${seg('lang', [['ko', '한국어', 'no-i18n'], ['en', 'English', 'no-i18n'], ['zh', '中文', 'no-i18n']])}
@@ -207,10 +259,10 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
   }
   async function init(){
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    box = document.createElement('div'); box.id = 'rdPane'; box.innerHTML = '<div class="rd-side" id="rdSide"></div><div class="rd-view" id="rdView"><canvas id="rdCv" class="no-i18n"></canvas><div id="rdNone" style="display:none">왼쪽에서 라인을 하나 이상 고르세요</div></div>'; document.querySelector('.wrap').appendChild(box); cvs = el('rdCv');
+    box = document.createElement('div'); box.id = 'rdPane'; box.innerHTML = '<div class="rd-side" id="rdSide"></div><div class="rd-view" id="rdView"><canvas id="rdCv" class="no-i18n"></canvas><div id="rdNone" style="display:none">왼쪽에서 라인을 하나 이상 고르세요</div><div class="rd-tools"><button type="button" class="z" id="rdZout" aria-label="축소" disabled>−</button><button type="button" class="z" id="rdZin" aria-label="확대">+</button><button type="button" id="rdFs">전체화면</button></div></div>'; document.querySelector('.wrap').appendChild(box); cvs = el('rdCv');
     await loadEquip(); await loadLines(); if (document.fonts && document.fonts.load) await Promise.race([Promise.all([document.fonts.load('700 20px "Noto Sans KR"', '생산라인'), document.fonts.load('400 20px "Noto Sans KR"', '설비')]), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
     if (!lineNames().length){ el('rdNone').textContent = tr('등록된 라인이 없습니다'); el('rdNone').style.display = ''; cvs.style.display = 'none'; return; }
-    boot(); side(); redo();
+    boot(); side(); vInit(); redo();
     const sd = el('rdSide');
     sd.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const s = b.closest('[data-seg]');
@@ -229,9 +281,10 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
       else if (i.dataset.opt==='lname'){ O.lname = i.checked; keep(); later(); }
       else if (i.dataset.opt==='people'){ O.people = i.checked; keep(); redo(); } });
     sd.addEventListener('input', e => { if (e.target.id==='rdTitle'){ const s = e.target.value.trim(); O.titleTx = s===TITLE[O.lang] ? '' : s; keep(); later(); } });
-    cvs.addEventListener('pointerdown', e => { if (O.mode !== 'diag') return; drag = {x:e.clientX, y:e.clientY, az:O.az, el:O.el}; cvs.setPointerCapture(e.pointerId); });
-    cvs.addEventListener('pointermove', e => { if (!drag) return; O.az = drag.az + (e.clientX - drag.x)*.3; O.az = ((O.az + 180) % 360 + 360) % 360 - 180; O.el = Math.max(3, Math.min(80, drag.el + (e.clientY - drag.y)*.25)); later(); });
-    const up = () => { if (!drag) return; drag = null; keep(); later(); }; cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up);
+    const touchV = e => MOB.matches && e.pointerType !== 'mouse';   // 휴대폰 손가락은 vInit에서 처리
+    cvs.addEventListener('pointerdown', e => { if (O.mode !== 'diag' || touchV(e)) return; drag = {x:e.clientX, y:e.clientY, az:O.az, el:O.el}; cvs.setPointerCapture(e.pointerId); });
+    cvs.addEventListener('pointermove', e => { if (!drag || touchV(e)) return; turn(e); });
+    const up = e => { if (!drag || touchV(e)) return; drag = null; keep(); later(); }; cvs.addEventListener('pointerup', up); cvs.addEventListener('pointercancel', up);
     let wt = 0; cvs.addEventListener('wheel', e => { if (O.mode !== 'diag') return; e.preventDefault(); O.zoom = Math.max(.6, Math.min(3, O.zoom*(e.deltaY < 0 ? 1.08 : 1/1.08))); later(); clearTimeout(wt); wt = setTimeout(keep, 300); }, {passive:false});
   }
   window.RD = {init, opt:O, refresh:() => { side(); redo(); }};
