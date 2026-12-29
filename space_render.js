@@ -19,8 +19,11 @@
   const TITLE = {ko:'SMEKOREA 생산라인', en:'SMEKOREA Production Lines', zh:'SMEKOREA 生产线'};
   const LI = {ko:1, en:2, zh:3};
   const nameOf = e => e.shape==='경화 오븐' ? OVEN : (NAME[e.name] || ['기타', e.name, e.name, e.name]);
-  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, lname:true, front:'smt', size:2560};
-  const O = (() => { try { return Object.assign({}, DEF, JSON.parse(localStorage.getItem('spaceplan_render') || '{}')); } catch(e){ return Object.assign({}, DEF); } })();
+  let gapDirty = false;
+  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, lname:true, front:'smt', size:2560,
+    gap:{}, gapx:{}, rowk:1, nm:{}, pn:{}, tagc:{}, font:'', tagBg:'#1B3A6B', tagFg:'#FFFFFF', tagSz:100, tagDy:0, tagSh:'box', ttC:'#1B3A6B', ttSz:100, plC:'#111827', plSz:100};   // gap~ = 직접 고치는 라인 간격·글자 (상무님 2026-12-29)
+  const NEW = () => JSON.parse(JSON.stringify(DEF));
+  const O = (() => { try { return Object.assign(NEW(), JSON.parse(localStorage.getItem('spaceplan_render') || '{}')); } catch(e){ return NEW(); } })();
   const keep = () => { try { localStorage.setItem('spaceplan_render', JSON.stringify(O)); } catch(e) {} };
   let R = null, ENV = null, MAXB = 4096, box = null, cvs = null, raf = 0, drag = null, SC = null, busy = false;
   const el = id => document.getElementById(id), esc1 = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -79,7 +82,7 @@
     sc.left = lb.min.x - .3; sc.right = lb.max.x + .3; sc.bottom = lb.min.y - .3; sc.top = lb.max.y + .3; sc.near = .1; sc.far = Math.max(5, -lb.min.z + r*2); sc.updateProjectionMatrix(); s.add(sun, sun.target);
     const fill = new THREE.DirectionalLight(0xffffff, .16); fill.position.set(c.x - r, r*.6, c.z - r*.6); fill.target.position.copy(c); s.add(fill, fill.target);
     const fl = new THREE.Mesh(new THREE.PlaneGeometry(600, 600), new THREE.ShadowMaterial({opacity:.26})); fl.rotation.x = -Math.PI/2; fl.position.y = .002; fl.receiveShadow = true; s.add(fl);
-    return {s, P, c, r};
+    return {s, P, c, r, sun};
   }
   // 고른 방향에서 물건 전체가 여백 안에 들어오게 맞춰 그림. pad = [왼, 오, 위, 아래] 비율
   function shoot(S, W, H, fov, az, el2, pad, zoom, dist){
@@ -93,70 +96,77 @@
   }
   const ssOf = (w, h, want) => Math.max(.5, Math.min(want, MAXB/w, MAXB/h, Math.sqrt(15.5e6/(w*h))));   // 메모리 때문에 한 번에 1,550만 점까지만
   function backdrop(x, w, h){ if (O.bg==='none') return; const g = x.createLinearGradient(0, 0, 0, h), P = O.bg==='soft' ? ['#e3e9f1', '#f4f7fa', '#dfe5ed'] : ['#ffffff', '#ffffff', '#f1f3f7']; g.addColorStop(0, P[0]); g.addColorStop(.5, P[1]); g.addColorStop(1, P[2]); x.fillStyle = g; x.fillRect(0, 0, w, h); }
+  const ft = px => { const f = O.font && typeof SIGN_FONTS !== 'undefined' && SIGN_FONTS.find(q => q[0]===O.font); return f ? `${f[3]} ${px}px ${f[1].replace(/,sans-serif$|,serif$/, '')},${FONT}` : `700 ${px}px ${FONT}`; };
+  const lineTx = ln => ((O.nm[O.lang] || {})[ln]) || LINE_T[O.lang](ln), procTx = n => ((O.pn[O.lang] || {})[n[1]]) || n[LI[O.lang]], tagCol = ln => O.tagc[ln] || O.tagBg;
   const titleTx = () => O.titleTx || TITLE[O.lang];
-  function drawTitle(x, w, fs, pad){ if (!O.title) return 0; x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.font = `700 ${fs}px ${FONT}`; x.fillStyle = '#1B3A6B'; x.fillText(titleTx(), pad, pad*.7 + fs); x.fillStyle = '#C8001E'; x.fillRect(pad, pad*.7 + fs*1.32, fs*1.6, Math.max(2, fs*.1)); return pad*.7 + fs*1.6; }
+  function drawTitle(x, w, fs, pad){ if (!O.title) return 0; x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.font = ft(fs); x.fillStyle = O.ttC; x.fillText(titleTx(), pad, pad*.7 + fs); x.fillStyle = '#C8001E'; x.fillRect(pad, pad*.7 + fs*1.32, fs*1.6, Math.max(2, fs*.1)); return pad*.7 + fs*1.6; }
 
   function paintDiag(cv, w, ss){
     const [a, b] = O.ratio==='a4' ? [297, 210] : O.ratio==='wide' ? [3, 1] : [16, 9], h = Math.round(w*b/a); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high';
-    backdrop(x, w, h); const top = O.title ? .13 : .06, k = ssOf(w, h, ss);
-    const cam = shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [.04, .04, top, .07], O.zoom); x.drawImage(R.domElement, 0, 0, w, h); if (O.lname) lineTags(x, cam, w, h); drawTitle(x, w, w*.021, w*.03);
+    backdrop(x, w, h); const top = O.title ? Math.min(.3, .06 + .07*Math.max(1, O.ttSz/100)) : .06, k = ssOf(w, h, ss);
+    const cam = shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [.04, .04, top, .07], O.zoom); x.drawImage(R.domElement, 0, 0, w, h); if (O.lname) lineTags(x, cam, w, h); drawTitle(x, w, w*.021*O.ttSz/100, w*.03);
   }
   // 라인명 (상무님 2026-12-29): 인로더 바로 위에 두고, 그림을 돌려도 글자는 항상 화면 정면을 봄. 테두리 없음. 인로더가 없는 조립라인2는 라인이 시작하는 끝의 작업대 틀 위
-  const TAGC = '#1B3A6B';   // 상무님 2026-12-29: 주황색 → 처음 이름표의 남색
   function tagPoint(a){ const f = a.tags.filter(q => q.n[1]==='인로더').sort((p, q) => p.no - q.no)[0], t1 = a.tags.reduce((p, q) => q.no < p.no ? q : p), o = new THREE.Object3D(); o.position.set(f ? f.x : t1.x + (a.lr ? 1 : -1)*(t1.l/2 - .7), f ? 1.7 : 2.08, 0); a.G.add(o); return {ln:a.ln, o}; }
   function lineTags(x, cam, w, h){
-    const fs = w*.0074, ph = fs*1.9; x.font = `700 ${fs}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-    SC.names.forEach(q => { const v = q.o.getWorldPosition(new THREE.Vector3()).project(cam), s = LINE_T[O.lang](q.ln), pw = x.measureText(s).width + fs*1.4; if (Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;   // 확대해서 화면 밖이면 그리지 않음
-      const cx = Math.max(pw/2 + fs*.4, Math.min(w - pw/2 - fs*.4, (v.x + 1)/2*w)), cy = Math.max(ph/2 + fs*.4, Math.min(h - ph/2 - fs*.4, (1 - v.y)/2*h - ph/2)), X = cx - pw/2, Y = cy - ph/2, c = fs*.3;
-      x.beginPath(); x.moveTo(X + c, Y); x.arcTo(X + pw, Y, X + pw, Y + ph, c); x.arcTo(X + pw, Y + ph, X, Y + ph, c); x.arcTo(X, Y + ph, X, Y, c); x.arcTo(X, Y, X + pw, Y, c); x.closePath(); x.fillStyle = TAGC; x.fill(); x.fillStyle = '#fff'; x.fillText(s, cx, cy + fs*.06); });
+    const fs = w*.0074*O.tagSz/100, bare = O.tagSh==='none', ph = fs*1.9; x.font = ft(fs); x.textAlign = 'center'; x.textBaseline = 'middle';
+    SC.names.forEach(q => { const v = q.o.getWorldPosition(new THREE.Vector3()); v.y += O.tagDy; v.project(cam); const s = lineTx(q.ln), pw = x.measureText(s).width + fs*1.4; if (Math.abs(v.x) > 1.05 || Math.abs(v.y) > 1.05) return;   // 확대해서 화면 밖이면 그리지 않음
+      const cx = Math.max(pw/2 + fs*.4, Math.min(w - pw/2 - fs*.4, (v.x + 1)/2*w)), cy = Math.max(ph/2 + fs*.4, Math.min(h - ph/2 - fs*.4, (1 - v.y)/2*h - ph/2)), X = cx - pw/2, Y = cy - ph/2, c = O.tagSh==='pill' ? ph/2 : O.tagSh==='sq' ? 0 : fs*.3;
+      if (bare){ x.lineJoin = 'round'; x.strokeStyle = '#fff'; x.lineWidth = fs*.32; x.strokeText(s, cx, cy + fs*.06); x.fillStyle = tagCol(q.ln); x.fillText(s, cx, cy + fs*.06); return; }   // 바탕 없음 = 바탕색을 글자색으로
+      x.beginPath(); x.moveTo(X + c, Y); x.arcTo(X + pw, Y, X + pw, Y + ph, c); x.arcTo(X + pw, Y + ph, X, Y + ph, c); x.arcTo(X, Y + ph, X, Y, c); x.arcTo(X, Y, X + pw, Y, c); x.closePath(); x.fillStyle = tagCol(q.ln); x.fill(); x.fillStyle = O.tagFg; x.fillText(s, cx, cy + fs*.06); });
   }
   function paintName(cv, w, ss){
     const A = SC.name, maxL = Math.max(...A.map(a => a.L)), gap = 1.1, rows = [];
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.len + gap + a.L <= maxL){ r.a.push(a); r.len += gap + a.L; } else rows.push({a:[a], len:a.L}); });
     // 한 장(A4 가로 비율 이내)에 모든 라인이 들어오게: 줄 높이를 필요한 만큼만 쓰고, 넘치면 그림을 줄여 가운데로 (상무님 2026-12-27)
-    const pad = w*.022, fs = w*.0084, hd = fs*1.5, gp = fs*.75, th = O.title ? w*.021*1.6 + pad*.95 : pad*.5, u0 = (w - pad*2)/(maxL*1.012), m = cv.getContext('2d'), nr = v => rows.map(r => Math.max(...r.a.map(a => tagRows(m, a, a.L*1.012*v, fs)))), HM = SH;
+    const pad = w*.022, fs = w*.0084*O.plSz/100, ls = w*.0084*1.45*O.tagSz/100, hd = Math.max(w*.0126, ls*1.05), gp = w*.0063*O.rowk, tz = w*.021*O.ttSz/100, th = O.title ? tz*1.6 + pad*.95 : pad*.5, u0 = (w - pad*2)/(maxL*1.012), m = cv.getContext('2d'), nr = v => rows.map(r => Math.max(...r.a.map(a => tagRows(m, a, a.L*1.012*v, fs)))), HM = SH;
     const tall = v => th + pad*.3 + nr(v).reduce((q, n) => q + hd + HM*v + fs*(.75 + n*1.7) + gp, 0); let u = u0; const cap = w*210/297; for (let k = 0; k < 40 && tall(u) > cap; k++) u *= .985;
     const NR = nr(u), h = Math.round(tall(u)), img = u*HM, sx0 = (w - maxL*1.012*u)/2;
-    cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; backdrop(x, w, h); drawTitle(x, w, w*.021, pad);
+    cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; backdrop(x, w, h); drawTitle(x, w, tz, pad);
     let y = th; rows.forEach((r, ri) => { let ox = sx0;
       if (ri){ x.strokeStyle = '#d5dce7'; x.lineWidth = Math.max(1, w/2600); x.beginPath(); x.moveTo(sx0, y - gp*.5); x.lineTo(w - sx0, y - gp*.5); x.stroke(); }
       r.a.forEach(a => { const iw = Math.round(a.L*1.012*u), ih = Math.round(img), k = ssOf(iw, ih, ss);
         const cam = strip(a, iw*k, ih*k); x.drawImage(R.domElement, ox, y + hd, iw, ih);
-        x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = `700 ${fs*1.45}px ${FONT}`; x.fillStyle = '#1B3A6B'; const lt = LINE_T[O.lang](a.ln); x.fillText(lt, ox, y + hd*.62);
+        x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = ft(ls); x.fillStyle = tagCol(a.ln); x.fillText(lineTx(a.ln), ox, y + hd*.62);
         labels(x, a, cam, ox, y + hd, iw, ih, fs); ox += (a.L + gap)*u; }); y += hd + img + fs*(.75 + NR[ri]*1.7) + gp; });
   }
   const SH = 2.5, SY = .8;   // 라인 그림의 세로 범위(m)와 가운데 높이
   function tagRows(x, a, iw, fs){   // 공정 이름이 겹치지 않게 놓는 데 필요한 줄 수
-    x.font = `700 ${fs}px ${FONT}`; const end = [-1e9, -1e9, -1e9]; let n = 1;
-    a.tags.filter(g => !g.off).map(g => ({s:g.n[LI[O.lang]], x:(a.L*1.006 - g.x)/(a.L*1.012)*iw})).sort((p, q) => p.x - q.x).forEach(g => { const half = x.measureText(g.s).width/2 + fs*1.25, cx = Math.max(half, Math.min(iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; n = Math.max(n, r + 1); }); return n; }
+    x.font = ft(fs); const end = [-1e9, -1e9, -1e9]; let n = 1;
+    a.tags.filter(g => !g.off).map(g => ({s:procTx(g.n), x:(a.L*1.006 - g.x)/(a.L*1.012)*iw})).sort((p, q) => p.x - q.x).forEach(g => { const half = x.measureText(g.s).width/2 + fs*1.25, cx = Math.max(half, Math.min(iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; n = Math.max(n, r + 1); }); return n; }
   function strip(a, W, H){ W = Math.round(W); H = Math.round(H); const S = a.S, cam = new THREE.PerspectiveCamera(1, W/H, 1, 2000), d = 60, q = 12*Math.PI/180;   // 멀리서 좁게 봐서 라인끼리 축척이 같음
     const wm = a.L*1.012; cam.fov = 2*Math.atan(wm/2/(W/H)/d)*180/Math.PI; cam.position.set(a.L/2, SY + Math.sin(q)*d, -Math.cos(q)*d); cam.lookAt(a.L/2, SY, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); R.setSize(W, H, false); R.setClearColor(0, 0); R.render(S.s, cam); return cam; }
   function labels(x, a, cam, ox, oy, iw, ih, fs){
-    const T = a.tags.filter(g => !g.off).map(g => { const v = new THREE.Vector3(g.x, 0, -g.w/2 - .1).project(cam); return {no:g.no, s:g.n[LI[O.lang]], x:ox + (v.x + 1)/2*iw, y:oy + (1 - v.y)/2*ih}; }).sort((p, q) => p.x - q.x), end = [-1e9, -1e9, -1e9], base = oy + ih + fs*.75;
-    T.forEach(g => { x.font = `700 ${fs}px ${FONT}`; const tw = x.measureText(g.s).width, half = tw/2 + fs*1.25, cx = Math.max(ox + half, Math.min(ox + iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; g.cx = cx; g.tw = tw; g.ly = base + r*fs*1.7; });
+    const T = a.tags.filter(g => !g.off).map(g => { const v = new THREE.Vector3(g.x, 0, -g.w/2 - .1).project(cam); return {no:g.no, s:procTx(g.n), x:ox + (v.x + 1)/2*iw, y:oy + (1 - v.y)/2*ih}; }).sort((p, q) => p.x - q.x), end = [-1e9, -1e9, -1e9], base = oy + ih + fs*.75;
+    T.forEach(g => { x.font = ft(fs); const tw = x.measureText(g.s).width, half = tw/2 + fs*1.25, cx = Math.max(ox + half, Math.min(ox + iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; g.cx = cx; g.tw = tw; g.ly = base + r*fs*1.7; });
     T.forEach(g => { x.strokeStyle = '#9AA7BA'; x.lineWidth = Math.max(1, fs*.06); x.beginPath(); x.moveTo(g.x, g.y + fs*.2); x.lineTo(g.x, g.ly - fs*.8); x.stroke(); });
     T.forEach(g => { x.textAlign = 'center'; x.textBaseline = 'middle'; const bx = g.cx - g.tw/2 - fs*.35; if (O.bg !== 'none'){ x.lineJoin = 'round'; x.strokeStyle = O.bg==='soft' ? '#eef2f7' : '#fff'; x.lineWidth = fs*.45; x.strokeText(g.s, g.cx + fs*.65, g.ly); x.beginPath(); x.arc(bx, g.ly, fs*.78, 0, 7); x.stroke(); }
-      x.fillStyle = '#1B3A6B'; x.beginPath(); x.arc(bx, g.ly, fs*.72, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = `700 ${fs*.74}px ${FONT}`; x.fillText(g.no, bx, g.ly + fs*.05); x.font = `700 ${fs}px ${FONT}`; x.fillStyle = '#111827'; x.fillText(g.s, g.cx + fs*.65, g.ly); });
+      x.fillStyle = '#1B3A6B'; x.beginPath(); x.arc(bx, g.ly, fs*.72, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = `700 ${fs*.74}px ${FONT}`; x.fillText(g.no, bx, g.ly + fs*.05); x.font = ft(fs); x.fillStyle = O.plC; x.fillText(g.s, g.cx + fs*.65, g.ly); });
   }
   function prepare(){   // 라인·공정·상표 선택이 바뀔 때만 다시 만듦
     const lns = selLines(); SC = null; if (!lns.length) return;
     if (O.mode==='name'){ SC = {name:lns.map(ln => { const a = buildLine(ln, true); a.S = scene(a.G); return a; })}; return; }
     // 실제 현장(상무님 2026-12-26): 좌→우 라인(조립 라인2 → ICT → 코팅라인)은 통로를 두고 우→좌 라인과 마주 봄 → 함께 그릴 때 180° 돌려 흐름 방향을 맞춤. 좌→우 라인만 고르면 정면으로
-    const A = lns.map(n => buildLine(n)); const names = A.map(tagPoint), G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = [];
+    const A = lns.map(n => buildLine(n)); SC = {A, names:A.map(tagPoint)}; place();
+  }
+  const gKey = (a, b) => [a, b].sort().join('|');
+  function place(){   // 라인 놓기. SC.gaps = 앞뒤 간격 목록(앞 → 뒤), SC.gapx = 같은 줄 좌우 간격 목록
+    const A = SC.A, G = new THREE.Group(), face = A.some(a => !a.lr), maxL = Math.max(...A.map(a => a.L)), rows = []; if (SC.diag){ const u = SC.diag.sun.shadow; if (u.map) u.map.dispose(); }
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.lr===a.lr && r.len + 1.4 + a.L <= maxL + .5){ r.a.push(a); r.len += 1.4 + a.L; } else rows.push({a:[a], len:a.L, lr:a.lr}); });
-    // 앞쪽(카메라 쪽)에 둘 라인: smt = SMT-1이 맨 앞 / asm = 조립라인이 앞. 어느 쪽이든 조립 라인1과 2는 통로를 두고 마주 봄
-    const isS = r => r.a.some(a => /SMT/i.test(a.ln)), ord = O.front==='smt' ? rows.filter(r => !isS(r)).concat(rows.filter(isS).reverse()) : rows; let z = 0;
+    // 앞쪽(카메라 쪽)에 둘 라인: smt = SMT-1이 맨 앞 / asm = 조립라인이 앞
+    const isS = r => r.a.some(a => /SMT/i.test(a.ln)), ord = O.front==='smt' ? rows.filter(r => !isS(r)).concat(rows.filter(isS).reverse()) : rows; let z = 0; SC.gaps = []; SC.gapx = [];
     for (let i = ord.length - 1; i >= 0; i--){ const r = ord[i], nx = ord[i + 1], turn = r.lr && face; let x = 0;   // x = 0 이 정면 오른쪽(먼저 시작하는 쪽)
-      if (nx) z += r.lr !== nx.lr && nx.lr && face && !isS(r) && !isS(nx) ? GAPF : GAPZ;
-      (r.lr && !turn ? r.a.slice().reverse() : r.a).forEach(a => { if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L + GAPX; }); }
-    SC = {diag:scene(G), names};
+      if (nx){ const k = gKey(r.a[0].ln, nx.a[0].ln), d = r.lr !== nx.lr && nx.lr && face && !isS(r) && !isS(nx) ? GAPF : GAPZ; SC.gaps.push({k, d, f:nx.a.map(a => a.ln), b:r.a.map(a => a.ln)}); z += O.gap[k] ?? d; }
+      (r.lr && !turn ? r.a.slice().reverse() : r.a).forEach((a, n, all) => { if (n){ const k = gKey(all[n - 1].ln, a.ln); SC.gapx.push({k, d:GAPX, f:[all[n - 1].ln], b:[a.ln]}); x += O.gapx[k] ?? GAPX; }
+        if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L; }); }
+    SC.diag = scene(G); gapDirty = false;
   }
   function paint(){ raf = 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
-    try { const sg = O.mode + '|' + O.ratio; if (sg !== vSig){ vSig = sg; vReset(); }   // 모양·비율이 바뀌면 휴대폰 확대도 처음으로
+    try { if (gapDirty && SC.A) place(); const sg = O.mode + '|' + O.ratio; if (sg !== vSig){ vSig = sg; vReset(); }   // 모양·비율이 바뀌면 휴대폰 확대도 처음으로
       const zw = V.z > 1 && cvs.width ? Math.round(Math.min(4096, Math.sqrt(10e6*cvs.width/cvs.height), cvs.offsetWidth*V.z*(window.devicePixelRatio || 1))) : 0;   // 휴대폰 확대: 그 크기에 맞춰 더 선명하게
       if (O.mode==='name') paintName(cvs, Math.max(2200, zw), 1); else if (zw > 1800) paintDiag(cvs, zw, 1); else paintDiag(cvs, drag ? 1200 : 1800, drag ? 1 : 1.5); vApply(); } catch(e){ console.error('라인 렌더링', e); } }
   const later = () => { if (!raf) raf = requestAnimationFrame(paint); };
-  const redo = () => { prepare(); later(); };
+  const redo = () => { prepare(); gapUI(); later(); };
 
   /* 휴대폰 전체화면·확대 (2026-12-28): 보기 전용 — O.zoom(저장되는 구도)과 따로 두어 PNG 저장에는 영향 없음. PC에서는 쓰지 않음 */
   const MOB = window.matchMedia('(max-width:800px),(pointer:coarse) and (max-height:500px)'), VMAX = 6;
@@ -200,7 +210,7 @@
   const CSS = `
 body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
 #rdPane{display:flex;gap:0;border:1px solid var(--line);min-height:560px;height:calc(100vh - 120px);background:#fff}
-.rd-side{width:264px;flex:none;border-right:1px solid var(--line);background:#F6F7F9;padding:12px 14px;overflow:auto;font-size:13px}
+.rd-side{width:284px;flex:none;border-right:1px solid var(--line);background:#F6F7F9;padding:12px 14px;overflow:auto;font-size:13px}
 .rd-side h4{font-size:13px;color:var(--point);margin:14px 0 6px;display:flex;align-items:center;gap:6px}
 .rd-side h4:first-child{margin-top:0}
 .rd-side h4 .rd-all{margin-left:auto;font-size:12px;font-weight:400;color:var(--text-sub);background:none;border:0;cursor:pointer;text-decoration:underline;font-family:inherit}
@@ -211,6 +221,26 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
 .rd-seg button:last-child{border-right:0}
 .rd-seg button.on{background:var(--point);color:#fff;font-weight:700}
 .rd-in{width:100%;border:1px solid var(--line);border-radius:4px;padding:6px 8px;font:400 13px 'Noto Sans KR',sans-serif;margin-top:4px}
+.rd-ed{border:1px solid var(--line);border-radius:4px;background:#fff;margin-bottom:6px}
+.rd-ed summary{padding:7px 10px;font-weight:700;cursor:pointer}
+.rd-ed[open] summary{border-bottom:1px solid var(--line-lt)}
+.rd-edb{padding:8px 10px 10px}
+.rd-rg{display:grid;grid-template-columns:56px 1fr 66px;gap:6px;align-items:center;padding:3px 0;font-size:12.5px}
+.rd-rg input[type=range]{width:100%;min-width:0;accent-color:var(--point);margin:0}
+.rd-num{display:flex;align-items:center;gap:3px}
+.rd-num input{width:46px;border:1px solid var(--line);border-radius:3px;padding:3px 4px;text-align:right;font:400 12.5px 'Noto Sans KR',sans-serif;-moz-appearance:textfield}
+.rd-num input::-webkit-inner-spin-button{display:none}
+.rd-num i{font-style:normal;color:var(--text-sub);font-size:12px}
+.rd-gp{border-top:1px solid var(--line-lt);padding:6px 0 3px;font-size:12px}
+.rd-gp:first-child{border-top:0;padding-top:0}
+.rd-cl{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;font-size:12.5px}
+.rd-cl input[type=color],.rd-nm input[type=color]{width:42px;height:28px;padding:0;border:1px solid var(--line);border-radius:3px;flex:none}
+.rd-nmh{display:flex;justify-content:space-between;font-size:12px;color:var(--text-sub);margin-bottom:3px}
+.rd-nm{display:flex;gap:6px;margin-bottom:4px}
+.rd-nm .rd-in,.rd-pn .rd-in{margin:0;padding:4px 7px}
+.rd-pn{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:4px}
+.rd-lb{font-weight:700;margin:10px 0 4px;font-size:12.5px}
+.rd-rst{margin-top:8px;width:100%;padding:5px;border:1px solid var(--line);border-radius:4px;background:#F6F7F9;font:400 12.5px 'Noto Sans KR',sans-serif;cursor:pointer;text-align:center}
 .rd-save{width:100%;margin-top:16px;padding:10px;border:0;border-radius:4px;background:var(--point);color:#fff;font:700 14px 'Noto Sans KR',sans-serif;cursor:pointer;text-align:center}
 .rd-save:disabled{opacity:.5;cursor:default}
 .rd-note{font-size:12px;color:var(--text-sub);margin-top:8px;line-height:1.5}
@@ -236,6 +266,7 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
     const all = lineNames(), sl = selLines(), gs = groupsOf(all), use = groupsOf(sl), diag = O.mode==='diag';
     el('rdSide').innerHTML = `<h4>모양</h4>${seg('mode', [['diag', '대각선'], ['name', '공정 이름']])}
       <h4>라인 <button type="button" class="rd-all" data-all="line">${sl.length===all.length ? '모두 끄기' : '모두 켜기'}</button></h4>${all.map(n => `<label class="rd-ck"><input type="checkbox" data-line="${esc1(n)}"${sl.includes(n) ? ' checked' : ''}><span>${esc1(n)}</span></label>`).join('')}
+      <h4>직접 고치기</h4>${gapEd(diag)}${diag && !O.lname ? '' : tagEd(diag, sl)}${txtEd(diag, sl)}
       <h4>공정 <button type="button" class="rd-all" data-all="proc">${use.every(g => !O.off.includes(g)) ? '모두 끄기' : '모두 켜기'}</button></h4>${gs.filter(g => use.includes(g)).map(g => `<label class="rd-ck"><input type="checkbox" data-proc="${esc1(g)}"${O.off.includes(g) ? '' : ' checked'}><span>${esc1(g)}</span></label>`).join('')}
       <div class="rd-note">끈 공정은 흐리게 나와 고른 공정이 돋보입니다</div>
       ${diag ? `<h4>각도</h4><div class="rd-seg"><button type="button" data-ang="32">왼쪽 대각선</button><button type="button" data-ang="0">정면</button><button type="button" data-ang="-32">오른쪽 대각선</button></div><div class="rd-seg" style="margin-top:4px"><button type="button" data-ang="back">반대편에서 보기</button></div>${sl.some(n => /SMT/i.test(n)) && sl.some(n => !/SMT/i.test(n)) ? `<h4>앞쪽 라인</h4>${seg('front', [['smt', 'SMT 라인'], ['asm', '조립라인']])}` : ''}<div class="rd-note">${MOB.matches ? '그림을 끌면 돌아가고, 두 손가락으로 확대·축소합니다' : '그림을 끌면 돌아가고, 휠로 확대·축소합니다'}</div>
@@ -249,8 +280,38 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
       <h4>저장 크기</h4>${seg('size', [['2560', '보통'], ['3840', '크게 (인쇄용)']])}
       <button type="button" class="rd-save" id="rdSave" data-perm="v">이미지 저장 (PNG)</button>
       <div class="rd-note">라인 구성과 설비 모양은 스페이스 플래너의 기준정보를 따릅니다. 라인 사이 간격은 보기 좋게 모은 것으로 실제 배치와 다릅니다.</div>`;
-    const v = el('rdView'); v.classList.toggle('diag', diag); v.classList.toggle('name', !diag); v.classList.toggle('none', O.bg==='none');
+    const v = el('rdView'); v.classList.toggle('diag', diag); v.classList.toggle('name', !diag); v.classList.toggle('none', O.bg==='none'); gapUI();
   }
+  /* 직접 고치는 칸 (2026-12-29): 라인 간격 / 라인명 꾸미기 / 제목·공정 이름 글자. 접었다 펼침 */
+  const OPEN = new Set(), D = (k, t, h) => `<details class="rd-ed" data-ed="${k}"${OPEN.has(k) ? ' open' : ''}><summary>${t}</summary><div class="rd-edb">${h}</div></details>`;
+  const rng = (k, t, v, a, b, st, u) => `<label class="rd-rg"><span>${t}</span><input type="range" data-rg="${k}" min="${a}" max="${b}" step="${st}" value="${v}"><span class="rd-num"><input type="number" class="no-i18n" data-rgn="${k}" min="${a}" max="${b}" step="${st}" value="${v}" aria-label="${t}"><i class="no-i18n">${u}</i></span></label>`;
+  const col = (k, t) => `<label class="rd-cl"><span>${t}</span><input type="color" data-col="${k}" value="${esc1(O[k])}"></label>`;
+  const fix = v => String(Math.round(v*10)/10);
+  function gapUI(){   // 지금 보이는 라인끼리의 간격 줄 (라인·앞쪽 선택이 바뀌면 다시 만듦)
+    const h = el('rdGap'); if (!h) return; const nmO = a => a.map(n => esc1(n)).join(' · ');
+    if (O.mode==='name'){ h.innerHTML = rng('rowk', '줄 간격', O.rowk, 0, 8, .1, '×'); return; }
+    if (!SC || !SC.gaps || !(SC.gaps.length + SC.gapx.length)){ h.innerHTML = '<div class="rd-note" style="margin:0">라인을 두 개 이상 고르면 간격을 고칠 수 있습니다</div>'; return; }
+    const v = SC.gaps.map(g => O.gap[g.k] ?? g.d), row = (g, ax, val) => `<div class="rd-gp"><div class="no-i18n">${nmO(g.f)} ↔ ${nmO(g.b)}</div>${rng(ax + ':' + g.k, ax==='gx' ? '좌우' : '앞뒤', fix(val), ax==='gx' ? 0 : 2.5, 12, .1, 'm')}</div>`;
+    h.innerHTML = (v.length > 1 ? `<div class="rd-gp all">${rng('gall', '모두 같게', fix(v.reduce((a, b) => a + b, 0)/v.length), 2.5, 12, .1, 'm')}</div>` : '') + SC.gaps.map((g, i) => row(g, 'gz', v[i])).join('') + SC.gapx.map(g => row(g, 'gx', O.gapx[g.k] ?? g.d)).join('');
+  }
+  function gapEd(diag){ return D('gap', '라인 간격', `<div id="rdGap"></div>${diag ? '<div class="rd-note">앞뒤는 라인 가운데에서 가운데까지, 좌우는 끝에서 끝까지의 거리입니다</div>' : ''}<button type="button" class="rd-rst" data-rst="gap">처음 간격으로</button>`); }
+  function tagEd(diag, sl){ const T = O.nm[O.lang] || {};
+    return D('tag', '라인명 꾸미기', `<div class="rd-nmh"><span>이름</span><span>${diag && O.tagSh !== 'none' ? '바탕색' : '글자색'}</span></div>${sl.map(n => `<div class="rd-nm"><input class="rd-in no-i18n" data-nm="${esc1(n)}" maxlength="40" value="${esc1(T[n] || LINE_T[O.lang](n))}" aria-label="${esc1(n)}"><input type="color" data-tagc="${esc1(n)}" value="${esc1(tagCol(n))}"></div>`).join('')}
+      <button type="button" class="rd-rst" data-same>첫 줄 색을 모두에 적용</button>
+      ${diag ? `<div class="rd-lb">바탕 모양</div>${seg('tagSh', [['box', '기본'], ['pill', '둥글게'], ['sq', '각지게'], ['none', '없음']])}${O.tagSh==='none' ? '' : col('tagFg', '글자색')}` : ''}
+      ${rng('tagSz', '글자 크기', O.tagSz, 50, 300, 5, '%')}${diag ? rng('tagDy', '높이', fix(O.tagDy), -1.5, 3, .1, 'm') : ''}
+      <button type="button" class="rd-rst" data-rst="tag">처음 모양으로</button>`); }
+  function txtEd(diag, sl){ const P = O.pn[O.lang] || {}, pl = []; sl.forEach(ln => rowsOf(ln).forEach(q => { const n = nameOf(EQUIP.find(e => e.id===q.equip_id)); if (!pl.some(m => m[1]===n[1])) pl.push(n); }));
+    const fo = typeof SIGN_FONTS==='undefined' ? [] : SIGN_FONTS;
+    return D('txt', diag ? '글꼴·제목 글자' : '글꼴·제목·공정 이름 글자', `<label class="rd-cl"><span>글꼴</span><select class="rd-in no-i18n" id="rdFont" style="width:150px;margin:0"><option value="">${esc1(tr('기본'))} (Noto Sans)</option>${fo.map(f => `<option value="${esc1(f[0])}"${O.font===f[0] ? ' selected' : ''}>${esc1(f[0])}</option>`).join('')}</select></label>
+      ${O.title ? `<div class="rd-lb">제목</div>${col('ttC', '글자색')}${rng('ttSz', '글자 크기', O.ttSz, 50, 250, 5, '%')}` : ''}
+      ${diag ? '' : `<div class="rd-lb">공정 이름</div>${col('plC', '글자색')}${rng('plSz', '글자 크기', O.plSz, 60, 180, 5, '%')}<div class="rd-pn">${pl.map(n => `<input class="rd-in no-i18n" data-pn="${esc1(n[1])}" maxlength="30" value="${esc1(P[n[1]] || n[LI[O.lang]])}" aria-label="${esc1(n[1])}">`).join('')}</div>`}
+      <button type="button" class="rd-rst" data-rst="txt">처음 글자로</button>`); }
+  function fontLoad(){ if (!O.font || !document.fonts) return; const tx = titleTx() + lineNames().map(lineTx).join('') + EQUIP.map(e => procTx(nameOf(e))).join(''); document.fonts.load(ft(40), tx).then(later).catch(() => {}); }
+  function setRg(k, v){ // 간격·크기 값 하나 바꾸기
+    if (k==='gall') SC.gaps.forEach(g => { O.gap[g.k] = v; const q = [...el('rdSide').querySelectorAll('[data-rg],[data-rgn]')].filter(i => (i.dataset.rg || i.dataset.rgn)==='gz:' + g.k); q.forEach(i => i.value = v); });
+    else if (k.startsWith('gz:')) O.gap[k.slice(3)] = v; else if (k.startsWith('gx:')) O.gapx[k.slice(3)] = v; else O[k] = v;
+    if (/^g(all|z:|x:)/.test(k)) gapDirty = true; keep(); later(); }
   function save(){
     if (!SC || busy) return; busy = true; const b = el('rdSave'); b.disabled = true;
     setTimeout(() => { const done = () => { busy = false; b.disabled = false; };
@@ -264,11 +325,13 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
     box = document.createElement('div'); box.id = 'rdPane'; box.innerHTML = '<div class="rd-side" id="rdSide"></div><div class="rd-view" id="rdView"><canvas id="rdCv" class="no-i18n"></canvas><div id="rdNone" style="display:none">왼쪽에서 라인을 하나 이상 고르세요</div><div class="rd-tools"><button type="button" class="z" id="rdZout" aria-label="축소" disabled>−</button><button type="button" class="z" id="rdZin" aria-label="확대">+</button><button type="button" id="rdFs">전체화면</button></div></div>'; document.querySelector('.wrap').appendChild(box); cvs = el('rdCv');
     await loadEquip(); await loadLines(); if (document.fonts && document.fonts.load) await Promise.race([Promise.all([document.fonts.load('700 20px "Noto Sans KR"', '생산라인 조립코팅 SMT-12'), document.fonts.load('400 20px "Noto Sans KR"', '설비')]), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
     if (!lineNames().length){ el('rdNone').textContent = tr('등록된 라인이 없습니다'); el('rdNone').style.display = ''; cvs.style.display = 'none'; return; }
-    boot(); side(); vInit(); redo();
+    boot(); side(); vInit(); redo(); fontLoad();
     const sd = el('rdSide');
     sd.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const s = b.closest('[data-seg]');
-      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='mode' || k==='front') redo(); else if (k !== 'size') later(); return; }
+      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='mode' || k==='front') redo(); else if (k !== 'size') later(); if (k==='lang') fontLoad(); return; }
+      if (b.dataset.same != null){ const c = tagCol(selLines()[0]); O.tagc = {}; O.tagBg = c; keep(); side(); later(); return; }
+      if (b.dataset.rst){ const N = NEW(), K = {gap:O.mode==='name' ? ['rowk'] : ['gap','gapx'], tag:['nm','tagc','tagBg','tagFg','tagSz','tagDy','tagSh'], txt:['font','ttC','ttSz','plC','plSz','pn']}[b.dataset.rst]; if (!confirm(tr('처음 값으로 되돌리시겠습니까?'))) return; K.forEach(q => O[q] = N[q]); gapDirty = true; keep(); side(); later(); return; }
       if (b.dataset.ang==='back'){ O.az = O.az > 0 ? O.az - 180 : O.az + 180; keep(); later(); return; }
       if (b.dataset.ang != null){ O.az = Number(b.dataset.ang); O.el = O.az ? 27 : 16; O.zoom = 1; keep(); later(); return; }
       if (b.dataset.all==='line'){ O.lines = selLines().length===lineNames().length ? [] : null; keep(); side(); redo(); return; }
@@ -280,8 +343,19 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
       else if (i.dataset.proc){ const n = i.dataset.proc; O.off = i.checked ? O.off.filter(q => q !== n) : O.off.concat(n); keep(); side(); redo(); }
       else if (i.dataset.opt==='title'){ O.title = i.checked; keep(); side(); later(); }
       else if (i.dataset.opt==='brand'){ O.brand = !i.checked; keep(); redo(); }
-      else if (i.dataset.opt==='lname'){ O.lname = i.checked; keep(); later(); }
+      else if (i.dataset.opt==='lname'){ O.lname = i.checked; keep(); side(); later(); }
       else if (i.dataset.opt==='people'){ O.people = i.checked; keep(); redo(); } });
+    sd.addEventListener('toggle', e => { const d = e.target; if (d.dataset && d.dataset.ed) OPEN[d.open ? 'add' : 'delete'](d.dataset.ed); }, true);
+    sd.addEventListener('change', e => { const i = e.target;
+      if (i.id==='rdFont'){ O.font = i.value; keep(); fontLoad(); later(); }
+      else if (i.dataset.rgn){ const v = Math.max(+i.min, Math.min(+i.max, Number(i.value) || 0)); i.value = v; const g = [...sd.querySelectorAll('[data-rg]')].find(q => q.dataset.rg===i.dataset.rgn); if (g) g.value = v; setRg(i.dataset.rgn, v); }
+      else if (i.dataset.nm && !i.value.trim()) i.value = lineTx(i.dataset.nm); else if (i.dataset.pn && !i.value.trim()) i.value = procTx(EQUIP.map(nameOf).find(n => n[1]===i.dataset.pn)); });
+    sd.addEventListener('input', e => { const i = e.target, put = (o, k, v, d) => { const m = o[O.lang] || (o[O.lang] = {}); if (!v || v===d) delete m[k]; else m[k] = v; keep(); fontLoad(); later(); };
+      if (i.dataset.rg){ const v = Number(i.value), n = [...sd.querySelectorAll('[data-rgn]')].find(q => q.dataset.rgn===i.dataset.rg); if (n) n.value = v; setRg(i.dataset.rg, v); }
+      else if (i.dataset.col){ O[i.dataset.col] = i.value; keep(); later(); }
+      else if (i.dataset.tagc){ O.tagc[i.dataset.tagc] = i.value; keep(); later(); }
+      else if (i.dataset.nm) put(O.nm, i.dataset.nm, i.value.trim(), LINE_T[O.lang](i.dataset.nm));
+      else if (i.dataset.pn) put(O.pn, i.dataset.pn, i.value.trim(), EQUIP.map(nameOf).find(n => n[1]===i.dataset.pn)[LI[O.lang]]); });
     sd.addEventListener('input', e => { if (e.target.id==='rdTitle'){ const s = e.target.value.trim(); O.titleTx = s===TITLE[O.lang] ? '' : s; keep(); later(); } });
     const touchV = e => MOB.matches && e.pointerType !== 'mouse';   // 휴대폰 손가락은 vInit에서 처리
     cvs.addEventListener('pointerdown', e => { if (O.mode !== 'diag' || touchV(e)) return; drag = {x:e.clientX, y:e.clientY, az:O.az, el:O.el}; cvs.setPointerCapture(e.pointerId); });
