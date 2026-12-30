@@ -49,22 +49,31 @@
 
   // 라인 하나 → 그룹 (x: 정면에서 볼 때 오른쪽이 0, 정면 = -z)
   // 대각선 모양에서는 조립라인2·코팅라인도 다른 라인처럼 정면을 보고 우→좌로 그림 (상무님 2026-12-29). 저장된 실제 라인 방향은 바꾸지 않음
+  const dress = (g, off) => g.traverse(q => {
+    if (q.isMesh){ let m = q.material; if (Array.isArray(m) && !O.brand) m = m.find(a => !a.map) || m[0];
+          q.material = off ? ((Array.isArray(m) ? m[0] : m).transparent ? DIMG : DIM) : Array.isArray(m) ? m.map(mat) : mat(m);
+          const b = Array.isArray(m) ? m[0] : m; q.castShadow = !(b.transparent && b.opacity < .5); q.receiveShadow = !off; }
+        else if (q.isLine || q.isLineSegments) q.visible = false; });
   const RL2 = ln => /조립\s*라인\s*2|코팅/.test(ln);
+  // 질소발생기 (상무님 2026-12-30): 라인에 연결되지 않아 공정 구성에는 없음 → 리플로우 후단 뒤쪽에 화면이 하류를 보게 나란히 세움. 라인 길이에는 넣지 않음
+  const N2X = 0, N2Z = .82;
+  function addN2(G, tags, e, x0, x1, lr, off, no, w){
+    const g = equipGroupC(e, e.L, e.W, e.H, {cin:0, cout:0}), D = e.W*M, a = lr ? x0 - N2X : x1 + N2X - D; dress(g, off);
+    if (lr){ g.rotation.y = Math.PI/2; g.position.set(a, 0, N2Z + e.L*M); } else { g.rotation.y = -Math.PI/2; g.position.set(a + D, 0, N2Z); }
+    G.add(g); tags.push({no:no + .5, aux:true, n:nameOf(e), off, x:a + D/2, w, l:D, top:0, belt:0});
+  }
   function buildLine(ln, toRight){   // toRight = 실제 방향과 관계없이 1번부터 왼쪽 → 오른쪽 (공정 이름 모양, 상무님 2026-12-27)
     const rows = rowsOf(ln), lr = !!toRight || !RL2(ln) && !!rows.length && rows[0].flow==='LR', G = new THREE.Group(), tags = []; let x = 0;
-    const n = rows.length, seq = rows.map((r, i) => ({r, no:i + 1})); if (lr) seq.reverse();
+    const n2 = EQUIP.find(q => q.shape==='질소발생기'), n = rows.length, seq = rows.map((r, i) => ({r, no:i + 1})); if (lr) seq.reverse();
     for (const {r, no} of seq){
       const e = EQUIP.find(q => q.id===r.equip_id), o = e.opt || {}, c0 = equipConv(e, r), nm = nameOf(e), off = O.off.includes(nm[0]);
       const gapIn = o.ghost ? c0.cin : 0, gapOut = o.ghost ? c0.cout : 0;               // 반투명 콘베어 = 설비 사이 빈 간격 → 그리지 않고 자리만 둠
       const ex = o.ghost ? {cin:0, cout:0} : {cin:c0.cin, cout:c0.cout}; if (lr) ex.flip = true; if (r.opt && r.opt.rearTray) ex.rearTray = true;
       const L = e.L + ex.cin + ex.cout, g = equipGroupC(e, L, e.W, e.H, ex); x += lr ? gapOut : gapIn;
       g.position.set(x*M, 0, -e.W/2*M);
-      g.traverse(q => {
-        if (q.isMesh){ let m = q.material; if (Array.isArray(m) && !O.brand) m = m.find(a => !a.map) || m[0];
-          q.material = off ? ((Array.isArray(m) ? m[0] : m).transparent ? DIMG : DIM) : Array.isArray(m) ? m.map(mat) : mat(m);
-          const b = Array.isArray(m) ? m[0] : m; q.castShadow = !(b.transparent && b.opacity < .5); q.receiveShadow = !off; }
-        else if (q.isLine || q.isLineSegments) q.visible = false; });
-      G.add(g); tags.push({no, n:nm, off, x:(x + L/2)*M, w:e.W*M, l:L*M, top:e.shape && /벨트형/.test(e.shape) ? .747 : .758, belt:e.shape && /벨트형/.test(e.shape) ? 0 : .037}); x += L + 2 + (lr ? gapIn : gapOut);
+      dress(g, off);
+      G.add(g); tags.push({no, n:nm, off, x:(x + L/2)*M, w:e.W*M, l:L*M, top:e.shape && /벨트형/.test(e.shape) ? .747 : .758, belt:e.shape && /벨트형/.test(e.shape) ? 0 : .037});
+      if (n2 && e.shape==='리플로우') addN2(G, tags, n2, x*M, (x + L)*M, lr, off, no, e.W*M); x += L + 2 + (lr ? gapIn : gapOut);
     }
     const a = {ln, G, L:Math.max(.1, x*M), tags, n, lr, toRight:!!toRight}; return O.people ? RDPPL.attach(a) : a;
   }
@@ -144,11 +153,11 @@
   function strip(a, W, H, dry){ W = Math.round(W); H = Math.round(H); const S = a.S, cam = new THREE.PerspectiveCamera(1, W/H, 1, 2000), d = 60, q = 12*Math.PI/180;   // 멀리서 좁게 봐서 라인끼리 축척이 같음
     const wm = a.L*1.012; cam.fov = 2*Math.atan(wm/2/(W/H)/d)*180/Math.PI; cam.position.set(a.L/2, SY + Math.sin(q)*d, -Math.cos(q)*d); cam.lookAt(a.L/2, SY, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); if (dry) return cam; R.setSize(W, H, false); R.setClearColor(0, 0); R.render(S.s, cam); return cam; }
   function labels(x, a, cam, ox, oy, iw, ih, fs){
-    const T = a.tags.filter(g => !g.off).map(g => { const v = new THREE.Vector3(g.x, 0, -g.w/2 - .1).project(cam); return {no:g.no, s:procTx(g.n), x:ox + (v.x + 1)/2*iw, y:oy + (1 - v.y)/2*ih}; }).sort((p, q) => p.x - q.x), end = [-1e9, -1e9, -1e9], base = oy + ih + fs*.75;
+    const T = a.tags.filter(g => !g.off).map(g => { const v = new THREE.Vector3(g.x, 0, -g.w/2 - .1).project(cam); return {no:g.no, aux:g.aux, s:procTx(g.n), x:ox + (v.x + 1)/2*iw, y:oy + (1 - v.y)/2*ih}; }).sort((p, q) => p.x - q.x), end = [-1e9, -1e9, -1e9], base = oy + ih + fs*.75;
     T.forEach(g => { x.font = ft(fs); const tw = x.measureText(g.s).width, half = tw/2 + fs*1.25, cx = Math.max(ox + half, Math.min(ox + iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; g.cx = cx; g.tw = tw; g.ly = base + r*fs*1.7; });
     T.forEach(g => { x.strokeStyle = '#9AA7BA'; x.lineWidth = Math.max(1, fs*.06); x.beginPath(); x.moveTo(g.x, g.y + fs*.2); x.lineTo(g.x, g.ly - fs*.8); x.stroke(); });
     T.forEach(g => { x.textAlign = 'center'; x.textBaseline = 'middle'; const bx = g.cx - g.tw/2 - fs*.35; if (O.bg !== 'none'){ x.lineJoin = 'round'; x.strokeStyle = O.bg==='soft' ? '#eef2f7' : '#fff'; x.lineWidth = fs*.45; x.strokeText(g.s, g.cx + fs*.65, g.ly); x.beginPath(); x.arc(bx, g.ly, fs*.78, 0, 7); x.stroke(); }
-      x.fillStyle = '#1B3A6B'; x.beginPath(); x.arc(bx, g.ly, fs*.72, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = `700 ${fs*.74}px ${FONT}`; x.fillText(g.no, bx, g.ly + fs*.05); x.font = ft(fs); x.fillStyle = O.plC; x.fillText(g.s, g.cx + fs*.65, g.ly); });
+      x.fillStyle = '#1B3A6B'; x.beginPath(); x.arc(bx, g.ly, fs*.72, 0, 7); x.fill(); x.fillStyle = '#fff'; x.font = `700 ${fs*.74}px ${FONT}`; x.fillText(g.aux ? '+' : g.no, bx, g.ly + fs*.05); x.font = ft(fs); x.fillStyle = O.plC; x.fillText(g.s, g.cx + fs*.65, g.ly); });
   }
   function prepare(){   // 라인·공정·상표 선택이 바뀔 때만 다시 만듦
     const lns = selLines(); SC = null; if (!lns.length) return;
@@ -341,7 +350,7 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
       ${diag ? `<div class="rd-lb">바탕 모양</div>${seg('tagSh', [['box', '기본'], ['pill', '둥글게'], ['sq', '각지게'], ['none', '없음']])}${O.tagSh==='none' ? '' : col('tagFg', '글자색')}` : ''}
       ${rng('tagSz', '글자 크기', O.tagSz, 50, 300, 5, '%')}${diag ? rng('tagDy', '높이', fix(O.tagDy), -1.5, 3, .1, 'm') : ''}
       <button type="button" class="rd-rst" data-rst="tag">처음 모양으로</button>`); }
-  function txtEd(diag, sl){ const P = O.pn[O.lang] || {}, pl = []; sl.forEach(ln => rowsOf(ln).forEach(q => { const n = nameOf(EQUIP.find(e => e.id===q.equip_id)); if (!pl.some(m => m[1]===n[1])) pl.push(n); }));
+  function txtEd(diag, sl){ const P = O.pn[O.lang] || {}, pl = []; sl.forEach(ln => rowsOf(ln).forEach(q => { const n = nameOf(EQUIP.find(e => e.id===q.equip_id)); if (!pl.some(m => m[1]===n[1])) pl.push(n); })); const g2 = EQUIP.find(q => q.shape==='질소발생기'); if (g2 && pl.some(m => m[1]==='리플로우')) pl.push(nameOf(g2));
     const fo = typeof SIGN_FONTS==='undefined' ? [] : SIGN_FONTS;
     return D('txt', diag ? '글꼴·제목 글자' : '글꼴·제목·공정 이름 글자', `<label class="rd-cl"><span>글꼴</span><select class="rd-in no-i18n" id="rdFont" style="width:150px;margin:0"><option value="">${esc1(tr('기본'))} (Noto Sans)</option>${fo.map(f => `<option value="${esc1(f[0])}"${O.font===f[0] ? ' selected' : ''}>${esc1(f[0])}</option>`).join('')}</select></label>
       ${O.title ? `<div class="rd-lb">제목</div>${col('ttC', '글자색')}${rng('ttSz', '글자 크기', O.ttSz, 50, 250, 5, '%')}` : ''}
