@@ -20,7 +20,7 @@
   const LI = {ko:1, en:2, zh:3};
   const nameOf = e => e.shape==='경화 오븐' ? OVEN : (NAME[e.name] || ['기타', e.name, e.name, e.name]);
   let gapDirty = false;
-  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, lname:true, front:'smt', size:2560,
+  const DEF = {lines:null, off:[], mode:'diag', lang:'ko', bg:'white', ratio:'16:9', az:-32, el:27, zoom:1, title:true, titleTx:'', brand:true, people:true, lname:true, front:'smt', size:2560, hq:'1',
     gap:{}, gapx:{}, rowk:1, nm:{}, pn:{}, tagc:{}, font:'', tagBg:'#1B3A6B', tagFg:'#FFFFFF', tagSz:100, tagDy:0, tagSh:'box', ttC:'#1B3A6B', ttSz:100, plC:'#111827', plSz:100};   // gap~ = 직접 고치는 라인 간격·글자 (상무님 2026-12-29)
   const NEW = () => JSON.parse(JSON.stringify(DEF));
   const O = (() => { try { return Object.assign(NEW(), JSON.parse(localStorage.getItem('spaceplan_render') || '{}')); } catch(e){ return NEW(); } })();
@@ -168,11 +168,15 @@
         if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L; }); }
     SC.diag = scene(G); gapDirty = false;
   }
+  // 화질 고르기 표시 (상무님 2026-12-30): 지금 화면이 보통인지 고화질인지, 실제 그린 크기와 저장될 크기
+  const px = (w, h) => `${w.toLocaleString()} × ${h.toLocaleString()}`;
+  function qTag(hq){ const on = O.hq==='1', q = el('rdPx'), v = el('rdSz'); el('rdHq').querySelectorAll('button').forEach(b => { b.classList.toggle('on', b.dataset.rq===O.hq); b.setAttribute('aria-pressed', b.dataset.rq===O.hq); });
+    if (q) q.textContent = on && !hq ? tr('선명하게 그리는 중') : px(cvs.width*(hq || 1), cvs.height*(hq || 1)); if (v){ const w = Number(O.size) || 2560; v.textContent = px(w, Math.round(w*cvs.height/cvs.width)); } }
   let hqT = 0;   // PC 화면: 움직이는 동안은 빠르게, 멈추면 고화질로 다시 그림
   function paint(hq){ raf = 0; clearTimeout(hqT); hq = hq===2 && !MOB.matches ? 2 : 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
     try { if (gapDirty && SC.A) place(); const sg = O.mode + '|' + O.ratio; if (sg !== vSig){ vSig = sg; vReset(); }   // 모양·비율이 바뀌면 휴대폰 확대도 처음으로
       const zw = V.z > 1 && cvs.width ? Math.round(Math.min(4096, Math.sqrt(10e6*cvs.width/cvs.height), cvs.offsetWidth*V.z*(window.devicePixelRatio || 1))) : 0;   // 휴대폰 확대: 그 크기에 맞춰 더 선명하게
-      if (O.mode==='name') paintName(cvs, MOB.matches ? Math.max(2200, zw) : fitW(), hq ? 1 : 1.5, hq); else if (zw > 1800) paintDiag(cvs, zw, 1); else { const w = fitW(); paintDiag(cvs, drag ? Math.min(1200, w) : w, drag ? 1 : 1.5, hq); } fitCv(); vApply(); if (!hq && !drag && !MOB.matches) hqT = setTimeout(() => { if (!raf && !drag && !busy) paint(2); }, 350); } catch(e){ console.error('라인 렌더링', e); } }
+      if (O.mode==='name') paintName(cvs, MOB.matches ? Math.max(2200, zw) : fitW(), hq ? 1 : 1.5, hq); else if (zw > 1800) paintDiag(cvs, zw, 1); else { const w = fitW(); paintDiag(cvs, drag ? Math.min(1200, w) : w, drag ? 1 : 1.5, hq); } fitCv(); vApply(); qTag(hq); if (!hq && !drag && !MOB.matches && O.hq==='1') hqT = setTimeout(() => { if (!raf && !drag && !busy) paint(2); }, 350); } catch(e){ console.error('라인 렌더링', e); } }
   const later = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const redo = () => { prepare(); gapUI(); later(); };
 
@@ -202,6 +206,7 @@
       if (fs){ if (history.state && history.state.rdfs) history.back(); else fsSet(false); } else { history.pushState({rdfs:1}, ''); fsSet(true); } };
     window.addEventListener('popstate', () => { if (fs) fsSet(false); });
     if (history.state && history.state.rdfs) history.replaceState(null, '');
+    el('rdHq').onclick = e => { const b = e.target.closest('button'); if (!b || b.dataset.rq===O.hq) return; O.hq = b.dataset.rq; keep(); later(); };
     el('rdZin').onclick = () => step(1.5); el('rdZout').onclick = () => step(1/1.5);
     const two = () => { const [a, b] = [...pts.values()]; return {d:Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x:(a.x + b.x)/2, y:(a.y + b.y)/2}; };
     v.addEventListener('pointerdown', e => { if (!MOB.matches || e.pointerType==='mouse' || e.target.closest('.rd-tools') || (!fs && e.target !== cvs) || pts.size > 1) return;
@@ -270,6 +275,11 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
 .rd-view{position:relative}
 .rd-tools{display:flex;gap:6px;position:absolute;z-index:2;top:22px;right:22px}
 .rd-tools button{min-width:40px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:rgba(255,255,255,.94);color:var(--point);font:700 13px 'Noto Sans KR',sans-serif;cursor:pointer;text-align:center;touch-action:manipulation}
+.rd-hq{display:flex}
+.rd-hq button:first-child{border-radius:4px 0 0 4px}
+.rd-hq button:last-child{border-radius:0 4px 4px 0;border-left:0}
+.rd-hq button.on{background:var(--point);border-color:var(--point);color:#fff}
+.rd-px{align-self:center;padding:3px 8px;border-radius:4px;background:rgba(255,255,255,.9);color:var(--text-sub);font-size:12px;white-space:nowrap}
 .rd-tools .z{display:none;padding:0;font-size:20px;line-height:1}
 .rd-tools button:disabled{opacity:.4}
 .rd-view.fs{position:fixed;inset:0;z-index:9500;min-height:0;padding:0;overflow:hidden;background:#fff}
@@ -286,6 +296,7 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
 .rd-tools{top:8px;right:8px}
 .rd-tools button{height:40px}
 .rd-tools .z{display:block}
+.rd-hq,.rd-px{display:none}
 .rd-view.fs{touch-action:none;overscroll-behavior:none}
 .rd-view.fs .rd-tools{top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right))}
 html.rd-lock,html.rd-lock body{overflow:hidden}
@@ -306,7 +317,7 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
       <label class="rd-ck"><input type="checkbox" data-opt="brand"${O.brand ? '' : ' checked'}><span>설비 상표·글자 숨기기</span></label>
       <label class="rd-ck"><input type="checkbox" data-opt="people"${O.people ? ' checked' : ''}><span>작업자 넣기</span></label>${diag ? `
       <label class="rd-ck"><input type="checkbox" data-opt="lname"${O.lname ? ' checked' : ''}><span>라인명 넣기</span></label>` : ''}
-      <h4>저장 크기</h4>${seg('size', [['2560', '보통'], ['3840', '크게 (인쇄용)']].concat(MOB.matches ? [] : [['7680', '초고화질']]))}
+      <h4>저장 크기</h4>${seg('size', [['2560', '보통'], ['3840', '크게 (인쇄용)']].concat(MOB.matches ? [] : [['7680', '초고화질']]))}<div class="rd-note no-i18n" id="rdSz" style="margin-top:4px"></div>
       <button type="button" class="rd-save" id="rdSave" data-perm="v">이미지 저장 (PNG)</button>
       <div class="rd-note">라인 구성과 설비 모양은 스페이스 플래너의 기준정보를 따릅니다. 라인 사이 간격은 보기 좋게 모은 것으로 실제 배치와 다릅니다.</div>`;
     const v = el('rdView'); v.classList.toggle('diag', diag); v.classList.toggle('name', !diag); v.classList.toggle('none', O.bg==='none'); gapUI();
@@ -351,14 +362,14 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
   }
   async function init(){
     const st = document.createElement('style'); st.textContent = CSS; document.head.appendChild(st);
-    box = document.createElement('div'); box.id = 'rdPane'; box.innerHTML = '<div class="rd-side" id="rdSide"></div><div class="rd-view" id="rdView"><canvas id="rdCv" class="no-i18n"></canvas><div id="rdNone" style="display:none">왼쪽에서 라인을 하나 이상 고르세요</div><div class="rd-tools"><button type="button" class="z" id="rdZout" aria-label="축소" disabled>−</button><button type="button" class="z" id="rdZin" aria-label="확대">+</button><button type="button" id="rdFs">전체화면</button></div></div>'; document.querySelector('.wrap').appendChild(box); cvs = el('rdCv');
+    box = document.createElement('div'); box.id = 'rdPane'; box.innerHTML = '<div class="rd-side" id="rdSide"></div><div class="rd-view" id="rdView"><canvas id="rdCv" class="no-i18n"></canvas><div id="rdNone" style="display:none">왼쪽에서 라인을 하나 이상 고르세요</div><div class="rd-tools"><span class="rd-px no-i18n" id="rdPx"></span><div class="rd-hq" id="rdHq" role="group" aria-label="화면 화질"><button type="button" data-rq="0">보통</button><button type="button" data-rq="1">고화질</button></div><button type="button" class="z" id="rdZout" aria-label="축소" disabled>−</button><button type="button" class="z" id="rdZin" aria-label="확대">+</button><button type="button" id="rdFs">전체화면</button></div></div>'; document.querySelector('.wrap').appendChild(box); cvs = el('rdCv');
     await loadEquip(); await loadLines(); if (document.fonts && document.fonts.load) await Promise.race([Promise.all([document.fonts.load('700 20px "Noto Sans KR"', '생산라인 조립코팅 SMT-12'), document.fonts.load('400 20px "Noto Sans KR"', '설비')]), new Promise(r => setTimeout(r, 2500))]).catch(() => {});
     if (!lineNames().length){ el('rdNone').textContent = tr('등록된 라인이 없습니다'); el('rdNone').style.display = ''; cvs.style.display = 'none'; return; }
     boot(); side(); vInit(); redo(); fontLoad();
     const sd = el('rdSide');
     sd.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return; const s = b.closest('[data-seg]');
-      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='mode' || k==='front') redo(); else if (k !== 'size') later(); if (k==='lang') fontLoad(); return; }
+      if (s){ const k = s.dataset.seg; if (String(O[k])===b.dataset.v) return; O[k] = b.dataset.v; keep(); side(); if (k==='size') qTag(O.hq==='1' ? 2 : 0); if (k==='mode' || k==='front') redo(); else if (k !== 'size') later(); if (k==='lang') fontLoad(); return; }
       if (b.dataset.same != null){ const c = tagCol(selLines()[0]); O.tagc = {}; O.tagBg = c; keep(); side(); later(); return; }
       if (b.dataset.rst){ const N = NEW(), K = {gap:O.mode==='name' ? ['rowk'] : ['gap','gapx'], tag:['nm','tagc','tagBg','tagFg','tagSz','tagDy','tagSh'], txt:['font','ttC','ttSz','plC','plSz','pn']}[b.dataset.rst]; if (!confirm(tr('처음 값으로 되돌리시겠습니까?'))) return; K.forEach(q => O[q] = N[q]); gapDirty = true; keep(); side(); later(); return; }
       if (b.dataset.ang==='back'){ O.az = O.az > 0 ? O.az - 180 : O.az + 180; keep(); later(); return; }
