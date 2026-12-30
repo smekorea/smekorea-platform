@@ -164,13 +164,18 @@
   function paint(){ raf = 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
     try { if (gapDirty && SC.A) place(); const sg = O.mode + '|' + O.ratio; if (sg !== vSig){ vSig = sg; vReset(); }   // 모양·비율이 바뀌면 휴대폰 확대도 처음으로
       const zw = V.z > 1 && cvs.width ? Math.round(Math.min(4096, Math.sqrt(10e6*cvs.width/cvs.height), cvs.offsetWidth*V.z*(window.devicePixelRatio || 1))) : 0;   // 휴대폰 확대: 그 크기에 맞춰 더 선명하게
-      if (O.mode==='name') paintName(cvs, Math.max(2200, zw), 1); else if (zw > 1800) paintDiag(cvs, zw, 1); else paintDiag(cvs, drag ? 1200 : 1800, drag ? 1 : 1.5); vApply(); } catch(e){ console.error('라인 렌더링', e); } }
+      if (O.mode==='name') paintName(cvs, Math.max(2200, zw, fitW()), 1); else if (zw > 1800) paintDiag(cvs, zw, 1); else { const w = fitW(); paintDiag(cvs, drag ? 1200 : w, drag ? 1 : Math.max(1, 2700/w)); } fitCv(); vApply(); } catch(e){ console.error('라인 렌더링', e); } }
   const later = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const redo = () => { prepare(); gapUI(); later(); };
 
-  /* 휴대폰 전체화면·확대 (2026-12-28): 보기 전용 — O.zoom(저장되는 구도)과 따로 두어 PNG 저장에는 영향 없음. PC에서는 쓰지 않음 */
+  /* 휴대폰 전체화면·확대 (2026-12-28): 보기 전용 — O.zoom(저장되는 구도)과 따로 두어 PNG 저장에는 영향 없음. PC는 전체화면만 씀(2026-12-30) */
   const MOB = window.matchMedia('(max-width:800px),(pointer:coarse) and (max-height:500px)'), VMAX = 6;
   const V = {z:1, x:0, y:0}, pts = new Map(); let vSig = '', fs = false, pin = null, pan = null, tap = null, lastTap = null, sharpT = 0;
+  /* PC: 그림을 보이는 칸에 꽉 차게 늘리고, 그 크기에 맞춰 선명하게 그림 (2026-12-30) */
+  const fitBox = () => { const v = el('rdView'), g = fs ? 0 : 28, k = cvs.width/cvs.height; return Math.max(100, Math.floor(Math.min(v.clientWidth - g, (v.clientHeight - g)*k))); };
+  const fitW = () => MOB.matches ? 1800 : Math.max(1800, Math.min(3200, Math.round(fitBox()*(window.devicePixelRatio || 1))));
+  function fitCv(){ if (MOB.matches){ cvs.style.width = cvs.style.height = ''; return; } const w = fitBox(); cvs.style.width = w + 'px'; cvs.style.height = Math.floor(w*cvs.height/cvs.width) + 'px'; if (!drag && fitW() > cvs.width*1.1) later(); }
+  let idleT = 0; const wake = () => { const v = el('rdView'); v.classList.remove('idle'); clearTimeout(idleT); if (fs && !MOB.matches) idleT = setTimeout(() => v.classList.add('idle'), 2500); };   // PC 전체화면: 마우스를 멈추면 닫기 버튼 숨김
   function vApply(){ if (!cvs) return; const v = el('rdView'), mx = Math.max(0, (cvs.offsetWidth*V.z - v.clientWidth)/2), my = Math.max(0, (cvs.offsetHeight*V.z - v.clientHeight)/2);
     if (V.z <= 1.01){ V.z = 1; V.x = V.y = 0; } else { V.x = Math.max(-mx, Math.min(mx, V.x)); V.y = Math.max(-my, Math.min(my, V.y)); }
     cvs.style.transform = V.z > 1 ? `translate(${V.x}px,${V.y}px) scale(${V.z})` : ''; const a = el('rdZin'), b = el('rdZout'); if (a) a.disabled = V.z >= VMAX; if (b) b.disabled = V.z <= 1; }
@@ -178,11 +183,15 @@
   const vMid = () => { const q = cvs.getBoundingClientRect(); return {x:q.left + q.width/2 - V.x, y:q.top + q.height/2 - V.y}; };   // 확대 전 그림 가운데(화면 좌표)
   function vZoom(z, px, py){ const c = vMid(), k = Math.max(1, Math.min(VMAX, z)); V.x = px - c.x - (px - c.x - V.x)*k/V.z; V.y = py - c.y - (py - c.y - V.y)*k/V.z; V.z = k; vApply(); }
   function vSharp(){ clearTimeout(sharpT); sharpT = setTimeout(() => { if (!pts.size && V.z > 1 && cvs.offsetWidth*V.z*(window.devicePixelRatio || 1) > cvs.width*1.1 && cvs.width < 4000) later(); }, 220); }
-  function fsSet(on){ if (fs===on) return; fs = on; el('rdView').classList.toggle('fs', on); document.documentElement.classList.toggle('rd-lock', on); el('rdFs').textContent = tr(on ? '닫기' : '전체화면'); vReset(); }
+  function fsSet(on){ if (fs===on) return; fs = on; el('rdView').classList.toggle('fs', on); document.documentElement.classList.toggle('rd-lock', on); el('rdFs').textContent = tr(on ? '닫기' : '전체화면'); vReset(); wake(); if (!on && document.fullscreenElement) document.exitFullscreen().catch(() => {}); if (SC) later(); }
   function vInit(){
     const v = el('rdView'), step = k => { const q = v.getBoundingClientRect(); vZoom(V.z*k, q.left + q.width/2, q.top + q.height/2); vSharp(); };
     // 휴대폰 뒤로가기 = 전체화면만 닫기
-    el('rdFs').onclick = () => { if (fs){ if (history.state && history.state.rdfs) history.back(); else fsSet(false); } else { history.pushState({rdfs:1}, ''); fsSet(true); } };
+    // PC: 모니터 전체(브라우저 전체화면). 막혀 있으면 창 안에서만 꽉 차게. Esc = 닫기
+    document.addEventListener('fullscreenchange', () => { if (fs && !MOB.matches && !document.fullscreenElement) fsSet(false); });
+    document.addEventListener('keydown', e => { if (e.key==='Escape' && fs && !MOB.matches) fsSet(false); }); v.addEventListener('mousemove', wake);
+    el('rdFs').onclick = () => { if (!MOB.matches){ if (fs) fsSet(false); else { fsSet(true); if (v.requestFullscreen) v.requestFullscreen().catch(() => {}); } return; }
+      if (fs){ if (history.state && history.state.rdfs) history.back(); else fsSet(false); } else { history.pushState({rdfs:1}, ''); fsSet(true); } };
     window.addEventListener('popstate', () => { if (fs) fsSet(false); });
     if (history.state && history.state.rdfs) history.replaceState(null, '');
     el('rdZin').onclick = () => step(1.5); el('rdZout').onclick = () => step(1/1.5);
@@ -203,7 +212,7 @@
       if (e.type==='pointerup' && tap && Date.now() - tap.at < 300){ if (lastTap && tap.at - lastTap.at < 400 && Math.hypot(tap.x - lastTap.x, tap.y - lastTap.y) < 40){ lastTap = null; vReset(); } else lastTap = tap; } else lastTap = null;
       tap = null; vSharp(); };
     v.addEventListener('pointerup', end); v.addEventListener('pointercancel', end);
-    const fit = () => { if (!MOB.matches){ if (fs) fsSet(false); else if (V.z > 1) vReset(); } else vApply(); }; new ResizeObserver(fit).observe(v); MOB.addEventListener('change', () => { fit(); side(); });
+    const fit = () => { if (!MOB.matches){ if (V.z > 1) vReset(); if (SC){ fitCv(); later(); } } else { fitCv(); vApply(); } }; new ResizeObserver(fit).observe(v); MOB.addEventListener('change', () => { if (fs) fsSet(false); fit(); side(); });
   }
   const turn = e => { O.az = drag.az + (e.clientX - drag.x)*.3; O.az = ((O.az + 180) % 360 + 360) % 360 - 180; O.el = Math.max(3, Math.min(80, drag.el + (e.clientY - drag.y)*.25)); later(); };
 
@@ -250,14 +259,26 @@ body.rdonly .wrap>*:not(.topbar):not(#rdPane){display:none!important}
 .rd-view.diag canvas{cursor:grab}
 #rdNone{margin:auto;color:var(--text-sub)}
 @media(max-width:800px){#rdPane{flex-direction:column;height:auto}.rd-side{width:auto;border-right:0;border-bottom:1px solid var(--line)}.rd-view{min-height:320px}}
-.rd-tools{display:none}
-@media (max-width:800px),(pointer:coarse) and (max-height:500px){
-.rd-view{position:relative;overflow:hidden}
-.rd-tools{display:flex;gap:6px;position:absolute;z-index:2;top:8px;right:8px}
-.rd-tools button{min-width:40px;height:40px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:rgba(255,255,255,.94);color:var(--point);font:700 13px 'Noto Sans KR',sans-serif;cursor:pointer;text-align:center;touch-action:manipulation}
-.rd-tools .z{padding:0;font-size:20px;line-height:1}
+.rd-view{position:relative}
+.rd-tools{display:flex;gap:6px;position:absolute;z-index:2;top:22px;right:22px}
+.rd-tools button{min-width:40px;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:4px;background:rgba(255,255,255,.94);color:var(--point);font:700 13px 'Noto Sans KR',sans-serif;cursor:pointer;text-align:center;touch-action:manipulation}
+.rd-tools .z{display:none;padding:0;font-size:20px;line-height:1}
 .rd-tools button:disabled{opacity:.4}
-.rd-view.fs{position:fixed;inset:0;z-index:9500;min-height:0;padding:0;touch-action:none;overscroll-behavior:none}
+.rd-view.fs{position:fixed;inset:0;z-index:9500;min-height:0;padding:0;overflow:hidden;background:#fff}
+.rd-view.fs canvas{box-shadow:none}
+.rd-view.fs.idle{cursor:none}
+.rd-view.fs.idle canvas{cursor:none}
+.rd-view.fs.idle .rd-tools{opacity:0;pointer-events:none}
+@media (min-width:801px){
+.rdonly .wrap{max-width:none;height:100vh;min-height:640px;display:flex;flex-direction:column;padding-bottom:10px;box-sizing:border-box}
+.rdonly #rdPane{flex:1;height:auto;min-height:0}
+}
+@media (max-width:800px),(pointer:coarse) and (max-height:500px){
+.rd-view{overflow:hidden}
+.rd-tools{top:8px;right:8px}
+.rd-tools button{height:40px}
+.rd-tools .z{display:block}
+.rd-view.fs{touch-action:none;overscroll-behavior:none}
 .rd-view.fs .rd-tools{top:calc(8px + env(safe-area-inset-top));right:calc(8px + env(safe-area-inset-right))}
 html.rd-lock,html.rd-lock body{overflow:hidden}
 }`;
