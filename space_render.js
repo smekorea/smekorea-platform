@@ -39,7 +39,7 @@
   const MC = new Map(), DIM = new THREE.MeshStandardMaterial({color:new THREE.Color(0xc3cbd7).convertSRGBToLinear(), roughness:1, metalness:0, envMapIntensity:.25}), DIMG = new THREE.MeshStandardMaterial({color:new THREE.Color(0xc3cbd7).convertSRGBToLinear(), roughness:1, metalness:0, envMapIntensity:.25, transparent:true, opacity:.35, depthWrite:false});
   function mat(m){
     let q = MC.get(m); if (q) return q;
-    q = hqMat(m).clone(); q.color.convertSRGBToLinear(); if (q.map){ q.map = q.map.clone(); q.map.encoding = THREE.sRGBEncoding; q.map.needsUpdate = true; }
+    q = hqMat(m).clone(); q.color.convertSRGBToLinear(); if (q.map){ q.map = q.map.clone(); q.map.encoding = THREE.sRGBEncoding; q.map.anisotropy = R.capabilities.getMaxAnisotropy(); q.map.needsUpdate = true; }
     q.envMapIntensity = Math.max(.22, q.envMapIntensity); MC.set(m, q); return q;
   }
   const lineNames = () => [...new Set(LINES.filter(r => EQUIP.some(e => e.id===r.equip_id)).map(r => r.line))];
@@ -85,14 +85,21 @@
     return {s, P, c, r, sun};
   }
   // 고른 방향에서 물건 전체가 여백 안에 들어오게 맞춰 그림. pad = [왼, 오, 위, 아래] 비율
-  function shoot(S, W, H, fov, az, el2, pad, zoom, dist){
-    W = Math.round(W); H = Math.round(H); const cam = new THREE.PerspectiveCamera(fov, W/H, .1, 1000), a = az*Math.PI/180, q = el2*Math.PI/180, d = S.r*(dist || 3);
+  function shoot(S, W, H, fov, az, el2, pad, zoom, dry){
+    W = Math.round(W); H = Math.round(H); const cam = new THREE.PerspectiveCamera(fov, W/H, .1, 1000), a = az*Math.PI/180, q = el2*Math.PI/180, d = S.r*3;
     cam.position.set(S.c.x + Math.sin(a)*Math.cos(q)*d, S.c.y + Math.sin(q)*d, S.c.z - Math.cos(a)*Math.cos(q)*d); cam.lookAt(S.c); cam.updateMatrixWorld();
     let x0 = 9e9, x1 = -9e9, y0 = 9e9, y1 = -9e9; const v = new THREE.Vector3();
     for (const p of S.P){ v.copy(p).project(cam); const X = (v.x + 1)/2*W, Y = (1 - v.y)/2*H; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; }
     const k = Math.max((x1 - x0)/(W*(1 - pad[0] - pad[1])), (y1 - y0)/(H*(1 - pad[2] - pad[3])))/(zoom || 1), w = W*k, h = H*k;
-    cam.setViewOffset(W, H, (x0 + x1)/2 - w*(pad[0] + (1 - pad[0] - pad[1])/2), (y0 + y1)/2 - h*(pad[2] + (1 - pad[2] - pad[3])/2), w, h); cam.updateProjectionMatrix();
+    cam.setViewOffset(W, H, (x0 + x1)/2 - w*(pad[0] + (1 - pad[0] - pad[1])/2), (y0 + y1)/2 - h*(pad[2] + (1 - pad[2] - pad[3])/2), w, h); cam.updateProjectionMatrix(); if (dry) return cam;
     R.setSize(W, H, false); R.setClearColor(0, 0); R.render(S.s, cam); return cam;
+  }
+  // 고화질 (2026-12-30): 그릴 칸을 조각으로 나눠 가로세로 k배로 그린 뒤 줄여 붙임 → 그래픽카드 메모리 한도와 관계없이 크고 선명하게. k = 정수
+  function tiles(x, S, cam, dx, dy, dw, dh, k){
+    const T = Math.floor(Math.min(4096, MAXB)/k), v = cam.view && cam.view.enabled ? Object.assign({}, cam.view) : null, b = v || {fullWidth:dw, fullHeight:dh, offsetX:0, offsetY:0, width:dw, height:dh}, sh = R.shadowMap; sh.needsUpdate = true;
+    try { for (let ty = 0; ty < dh; ty += T) for (let tx = 0; tx < dw; tx += T){ const w = Math.min(T, dw - tx), h = Math.min(T, dh - ty);
+      cam.setViewOffset(b.fullWidth, b.fullHeight, b.offsetX + b.width*tx/dw, b.offsetY + b.height*ty/dh, b.width*w/dw, b.height*h/dh); R.setSize(w*k, h*k, false); R.setClearColor(0, 0); R.render(S.s, cam); sh.autoUpdate = false; x.drawImage(R.domElement, dx + tx, dy + ty, w, h); } }
+    finally { sh.autoUpdate = true; if (v) cam.setViewOffset(v.fullWidth, v.fullHeight, v.offsetX, v.offsetY, v.width, v.height); else cam.clearViewOffset(); cam.updateProjectionMatrix(); }
   }
   const ssOf = (w, h, want) => Math.max(.5, Math.min(want, MAXB/w, MAXB/h, Math.sqrt(15.5e6/(w*h))));   // 메모리 때문에 한 번에 1,550만 점까지만
   function backdrop(x, w, h){ if (O.bg==='none') return; const g = x.createLinearGradient(0, 0, 0, h), P = O.bg==='soft' ? ['#e3e9f1', '#f4f7fa', '#dfe5ed'] : ['#ffffff', '#ffffff', '#f1f3f7']; g.addColorStop(0, P[0]); g.addColorStop(.5, P[1]); g.addColorStop(1, P[2]); x.fillStyle = g; x.fillRect(0, 0, w, h); }
@@ -101,10 +108,10 @@
   const titleTx = () => O.titleTx || TITLE[O.lang];
   function drawTitle(x, w, fs, pad){ if (!O.title) return 0; x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.font = ft(fs); x.fillStyle = O.ttC; x.fillText(titleTx(), pad, pad*.7 + fs); x.fillStyle = '#C8001E'; x.fillRect(pad, pad*.7 + fs*1.32, fs*1.6, Math.max(2, fs*.1)); return pad*.7 + fs*1.6; }
 
-  function paintDiag(cv, w, ss){
+  function paintDiag(cv, w, ss, hq){
     const [a, b] = O.ratio==='a4' ? [297, 210] : O.ratio==='wide' ? [3, 1] : [16, 9], h = Math.round(w*b/a); cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high';
-    backdrop(x, w, h); const top = O.title ? Math.min(.3, .06 + .07*Math.max(1, O.ttSz/100)) : .06, k = ssOf(w, h, ss);
-    const cam = shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [.04, .04, top, .07], O.zoom); x.drawImage(R.domElement, 0, 0, w, h); if (O.lname) lineTags(x, cam, w, h); drawTitle(x, w, w*.021*O.ttSz/100, w*.03);
+    backdrop(x, w, h); const top = O.title ? Math.min(.3, .06 + .07*Math.max(1, O.ttSz/100)) : .06, k = hq ? 1 : ssOf(w, h, ss);
+    const cam = shoot(SC.diag, w*k, h*k, 22, O.az, O.el, [.04, .04, top, .07], O.zoom, hq); if (hq) tiles(x, SC.diag, cam, 0, 0, w, h, hq); else x.drawImage(R.domElement, 0, 0, w, h); if (O.lname) lineTags(x, cam, w, h); drawTitle(x, w, w*.021*O.ttSz/100, w*.03);
   }
   // 라인명 (상무님 2026-12-29): 인로더 바로 위에 두고, 그림을 돌려도 글자는 항상 화면 정면을 봄. 테두리 없음. 인로더가 없는 조립라인2는 라인이 시작하는 끝의 작업대 틀 위
   function tagPoint(a){ const f = a.tags.filter(q => q.n[1]==='인로더').sort((p, q) => p.no - q.no)[0], t1 = a.tags.reduce((p, q) => q.no < p.no ? q : p), o = new THREE.Object3D(); o.position.set(f ? f.x : t1.x + (a.lr ? 1 : -1)*(t1.l/2 - .7), f ? 1.7 : 2.08, 0); a.G.add(o); return {ln:a.ln, o}; }
@@ -115,7 +122,7 @@
       if (bare){ x.lineJoin = 'round'; x.strokeStyle = '#fff'; x.lineWidth = fs*.32; x.strokeText(s, cx, cy + fs*.06); x.fillStyle = tagCol(q.ln); x.fillText(s, cx, cy + fs*.06); return; }   // 바탕 없음 = 바탕색을 글자색으로
       x.beginPath(); x.moveTo(X + c, Y); x.arcTo(X + pw, Y, X + pw, Y + ph, c); x.arcTo(X + pw, Y + ph, X, Y + ph, c); x.arcTo(X, Y + ph, X, Y, c); x.arcTo(X, Y, X + pw, Y, c); x.closePath(); x.fillStyle = tagCol(q.ln); x.fill(); x.fillStyle = O.tagFg; x.fillText(s, cx, cy + fs*.06); });
   }
-  function paintName(cv, w, ss){
+  function paintName(cv, w, ss, hq){
     const A = SC.name, maxL = Math.max(...A.map(a => a.L)), gap = 1.1, rows = [];
     A.forEach(a => { const r = rows[rows.length - 1]; if (r && r.len + gap + a.L <= maxL){ r.a.push(a); r.len += gap + a.L; } else rows.push({a:[a], len:a.L}); });
     // 한 장(A4 가로 비율 이내)에 모든 라인이 들어오게: 줄 높이를 필요한 만큼만 쓰고, 넘치면 그림을 줄여 가운데로 (상무님 2026-12-27)
@@ -125,8 +132,8 @@
     cv.width = w; cv.height = h; const x = cv.getContext('2d'); x.imageSmoothingQuality = 'high'; backdrop(x, w, h); drawTitle(x, w, tz, pad);
     let y = th; rows.forEach((r, ri) => { let ox = sx0;
       if (ri){ x.strokeStyle = '#d5dce7'; x.lineWidth = Math.max(1, w/2600); x.beginPath(); x.moveTo(sx0, y - gp*.5); x.lineTo(w - sx0, y - gp*.5); x.stroke(); }
-      r.a.forEach(a => { const iw = Math.round(a.L*1.012*u), ih = Math.round(img), k = ssOf(iw, ih, ss);
-        const cam = strip(a, iw*k, ih*k); x.drawImage(R.domElement, ox, y + hd, iw, ih);
+      r.a.forEach(a => { const iw = Math.round(a.L*1.012*u), ih = Math.round(img), k = hq ? 1 : ssOf(iw, ih, ss);
+        const cam = strip(a, iw*k, ih*k, hq); if (hq) tiles(x, a.S, cam, Math.round(ox), Math.round(y + hd), iw, ih, hq); else x.drawImage(R.domElement, ox, y + hd, iw, ih);
         x.textAlign = 'left'; x.textBaseline = 'middle'; x.font = ft(ls); x.fillStyle = tagCol(a.ln); x.fillText(lineTx(a.ln), ox, y + hd*.62);
         labels(x, a, cam, ox, y + hd, iw, ih, fs); ox += (a.L + gap)*u; }); y += hd + img + fs*(.75 + NR[ri]*1.7) + gp; });
   }
@@ -134,8 +141,8 @@
   function tagRows(x, a, iw, fs){   // 공정 이름이 겹치지 않게 놓는 데 필요한 줄 수
     x.font = ft(fs); const end = [-1e9, -1e9, -1e9]; let n = 1;
     a.tags.filter(g => !g.off).map(g => ({s:procTx(g.n), x:(a.L*1.006 - g.x)/(a.L*1.012)*iw})).sort((p, q) => p.x - q.x).forEach(g => { const half = x.measureText(g.s).width/2 + fs*1.25, cx = Math.max(half, Math.min(iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; n = Math.max(n, r + 1); }); return n; }
-  function strip(a, W, H){ W = Math.round(W); H = Math.round(H); const S = a.S, cam = new THREE.PerspectiveCamera(1, W/H, 1, 2000), d = 60, q = 12*Math.PI/180;   // 멀리서 좁게 봐서 라인끼리 축척이 같음
-    const wm = a.L*1.012; cam.fov = 2*Math.atan(wm/2/(W/H)/d)*180/Math.PI; cam.position.set(a.L/2, SY + Math.sin(q)*d, -Math.cos(q)*d); cam.lookAt(a.L/2, SY, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); R.setSize(W, H, false); R.setClearColor(0, 0); R.render(S.s, cam); return cam; }
+  function strip(a, W, H, dry){ W = Math.round(W); H = Math.round(H); const S = a.S, cam = new THREE.PerspectiveCamera(1, W/H, 1, 2000), d = 60, q = 12*Math.PI/180;   // 멀리서 좁게 봐서 라인끼리 축척이 같음
+    const wm = a.L*1.012; cam.fov = 2*Math.atan(wm/2/(W/H)/d)*180/Math.PI; cam.position.set(a.L/2, SY + Math.sin(q)*d, -Math.cos(q)*d); cam.lookAt(a.L/2, SY, 0); cam.updateProjectionMatrix(); cam.updateMatrixWorld(); if (dry) return cam; R.setSize(W, H, false); R.setClearColor(0, 0); R.render(S.s, cam); return cam; }
   function labels(x, a, cam, ox, oy, iw, ih, fs){
     const T = a.tags.filter(g => !g.off).map(g => { const v = new THREE.Vector3(g.x, 0, -g.w/2 - .1).project(cam); return {no:g.no, s:procTx(g.n), x:ox + (v.x + 1)/2*iw, y:oy + (1 - v.y)/2*ih}; }).sort((p, q) => p.x - q.x), end = [-1e9, -1e9, -1e9], base = oy + ih + fs*.75;
     T.forEach(g => { x.font = ft(fs); const tw = x.measureText(g.s).width, half = tw/2 + fs*1.25, cx = Math.max(ox + half, Math.min(ox + iw - half, g.x)); let r = [0, 1, 2].find(i => cx - half > end[i] + fs*.4); if (r==null) r = end.indexOf(Math.min(...end)); end[r] = cx + half; g.cx = cx; g.tw = tw; g.ly = base + r*fs*1.7; });
@@ -161,10 +168,11 @@
         if (turn){ a.G.rotation.y = Math.PI; a.G.position.set(x + a.L, 0, z); } else a.G.position.set(x, 0, z); G.add(a.G); x += a.L; }); }
     SC.diag = scene(G); gapDirty = false;
   }
-  function paint(){ raf = 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
+  let hqT = 0;   // PC 화면: 움직이는 동안은 빠르게, 멈추면 고화질로 다시 그림
+  function paint(hq){ raf = 0; clearTimeout(hqT); hq = hq===2 && !MOB.matches ? 2 : 0; if (!box) return; const none = el('rdNone'); if (!SC){ cvs.style.display = 'none'; none.style.display = ''; return; } cvs.style.display = ''; none.style.display = 'none';
     try { if (gapDirty && SC.A) place(); const sg = O.mode + '|' + O.ratio; if (sg !== vSig){ vSig = sg; vReset(); }   // 모양·비율이 바뀌면 휴대폰 확대도 처음으로
       const zw = V.z > 1 && cvs.width ? Math.round(Math.min(4096, Math.sqrt(10e6*cvs.width/cvs.height), cvs.offsetWidth*V.z*(window.devicePixelRatio || 1))) : 0;   // 휴대폰 확대: 그 크기에 맞춰 더 선명하게
-      if (O.mode==='name') paintName(cvs, Math.max(2200, zw, fitW()), 1); else if (zw > 1800) paintDiag(cvs, zw, 1); else { const w = fitW(); paintDiag(cvs, drag ? 1200 : w, drag ? 1 : Math.max(1, 2700/w)); } fitCv(); vApply(); } catch(e){ console.error('라인 렌더링', e); } }
+      if (O.mode==='name') paintName(cvs, MOB.matches ? Math.max(2200, zw) : fitW(), hq ? 1 : 1.5, hq); else if (zw > 1800) paintDiag(cvs, zw, 1); else { const w = fitW(); paintDiag(cvs, drag ? Math.min(1200, w) : w, drag ? 1 : 1.5, hq); } fitCv(); vApply(); if (!hq && !drag && !MOB.matches) hqT = setTimeout(() => { if (!raf && !drag && !busy) paint(2); }, 350); } catch(e){ console.error('라인 렌더링', e); } }
   const later = () => { if (!raf) raf = requestAnimationFrame(paint); };
   const redo = () => { prepare(); gapUI(); later(); };
 
@@ -173,8 +181,8 @@
   const V = {z:1, x:0, y:0}, pts = new Map(); let vSig = '', fs = false, pin = null, pan = null, tap = null, lastTap = null, sharpT = 0;
   /* PC: 그림을 보이는 칸에 꽉 차게 늘리고, 그 크기에 맞춰 선명하게 그림 (2026-12-30) */
   const fitBox = () => { const v = el('rdView'), g = fs ? 0 : 28, k = cvs.width/cvs.height; return Math.max(100, Math.floor(Math.min(v.clientWidth - g, (v.clientHeight - g)*k))); };
-  const fitW = () => MOB.matches ? 1800 : Math.max(1800, Math.min(3200, Math.round(fitBox()*(window.devicePixelRatio || 1))));
-  function fitCv(){ if (MOB.matches){ cvs.style.width = cvs.style.height = ''; return; } const w = fitBox(); cvs.style.width = w + 'px'; cvs.style.height = Math.floor(w*cvs.height/cvs.width) + 'px'; if (!drag && fitW() > cvs.width*1.1) later(); }
+  const fitW = () => MOB.matches ? 1800 : Math.max(900, Math.min(3840, Math.round(fitBox()*(window.devicePixelRatio || 1))));
+  function fitCv(){ if (MOB.matches){ cvs.style.width = cvs.style.height = ''; return; } const w = fitBox(); cvs.style.width = w + 'px'; cvs.style.height = Math.floor(w*cvs.height/cvs.width) + 'px'; }
   let idleT = 0; const wake = () => { const v = el('rdView'); v.classList.remove('idle'); clearTimeout(idleT); if (fs && !MOB.matches) idleT = setTimeout(() => v.classList.add('idle'), 2500); };   // PC 전체화면: 마우스를 멈추면 닫기 버튼 숨김
   function vApply(){ if (!cvs) return; const v = el('rdView'), mx = Math.max(0, (cvs.offsetWidth*V.z - v.clientWidth)/2), my = Math.max(0, (cvs.offsetHeight*V.z - v.clientHeight)/2);
     if (V.z <= 1.01){ V.z = 1; V.x = V.y = 0; } else { V.x = Math.max(-mx, Math.min(mx, V.x)); V.y = Math.max(-my, Math.min(my, V.y)); }
@@ -298,7 +306,7 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
       <label class="rd-ck"><input type="checkbox" data-opt="brand"${O.brand ? '' : ' checked'}><span>설비 상표·글자 숨기기</span></label>
       <label class="rd-ck"><input type="checkbox" data-opt="people"${O.people ? ' checked' : ''}><span>작업자 넣기</span></label>${diag ? `
       <label class="rd-ck"><input type="checkbox" data-opt="lname"${O.lname ? ' checked' : ''}><span>라인명 넣기</span></label>` : ''}
-      <h4>저장 크기</h4>${seg('size', [['2560', '보통'], ['3840', '크게 (인쇄용)']])}
+      <h4>저장 크기</h4>${seg('size', [['2560', '보통'], ['3840', '크게 (인쇄용)']].concat(MOB.matches ? [] : [['7680', '초고화질']]))}
       <button type="button" class="rd-save" id="rdSave" data-perm="v">이미지 저장 (PNG)</button>
       <div class="rd-note">라인 구성과 설비 모양은 스페이스 플래너의 기준정보를 따릅니다. 라인 사이 간격은 보기 좋게 모은 것으로 실제 배치와 다릅니다.</div>`;
     const v = el('rdView'); v.classList.toggle('diag', diag); v.classList.toggle('name', !diag); v.classList.toggle('none', O.bg==='none'); gapUI();
@@ -334,9 +342,9 @@ html.rd-lock,html.rd-lock body{overflow:hidden}
     else if (k.startsWith('gz:')) O.gap[k.slice(3)] = v; else if (k.startsWith('gx:')) O.gapx[k.slice(3)] = v; else O[k] = v;
     if (/^g(all|z:|x:)/.test(k)) gapDirty = true; keep(); later(); }
   function save(){
-    if (!SC || busy) return; busy = true; const b = el('rdSave'); b.disabled = true;
+    if (!SC || busy) return; clearTimeout(hqT); if (MOB.matches && Number(O.size) > 4000) O.size = '3840'; busy = true; const b = el('rdSave'); b.disabled = true;
     setTimeout(() => { const done = () => { busy = false; b.disabled = false; };
-      try { const c = document.createElement('canvas'); if (O.mode==='name') paintName(c, Number(O.size) || 2560, 1.8); else paintDiag(c, Number(O.size) || 2560, 1.8);
+      try { const c = document.createElement('canvas'); if (O.mode==='name') paintName(c, Number(O.size) || 2560, 1.8, Number(O.size) > 4000 ? 2 : 3); else paintDiag(c, Number(O.size) || 2560, 1.8, Number(O.size) > 4000 ? 2 : 3);
         const sl = selLines(), nm = `라인렌더링_${sl.length===lineNames().length ? '전체' : sl.map(s => s.replace(/\s/g, '')).join('_')}_${O.mode==='name' ? '공정이름' : '대각선'}.png`;
         c.toBlob(bl => { if (bl){ download(nm, bl); flash(tr('이미지를 저장했습니다')); } else alert('이미지를 만들지 못했습니다. 저장 크기를 보통으로 바꿔 다시 해 보세요.'); done(); later(); }, 'image/png');
       } catch(e){ console.error('라인 렌더링 저장', e); alert('이미지를 만들지 못했습니다. 저장 크기를 보통으로 바꿔 다시 해 보세요.'); done(); later(); } }, 30);
