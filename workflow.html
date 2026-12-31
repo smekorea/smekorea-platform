@@ -793,6 +793,17 @@ body.ts-vresizing{cursor:row-resize;user-select:none;}
 @media(min-width:521px){.brief{border-radius:10px;width:min(660px,94vw);max-height:95vh;}.brief-content.brief-main{min-height:380px;}}
 .brief-hd{display:flex;align-items:center;gap:8px;padding:10px 12px 10px 16px;background:#E8711A;color:#fff;flex-shrink:0;user-select:none;}
 @media(min-width:521px){.brief-hd{cursor:move;}}
+/* 달력 팝업(일정 목록·날짜 메모·브리핑) 이동·크기 조절 — PC, 우측 하단 모서리 (2026-12-31) */
+@media(min-width:521px){
+.day-popup,.memo-pop,#brief-box{position:relative;}
+.day-popup{overflow:hidden;}
+.dp-header,.memo-pop-head{cursor:move;user-select:none;}
+.day-popup::after,.memo-pop::after,#brief-box::after{content:'';position:absolute;right:0;bottom:0;width:18px;height:18px;cursor:nwse-resize;z-index:5;
+  background:linear-gradient(135deg,transparent 0 55%,#8a93a3 55% 62%,transparent 62% 72%,#8a93a3 72% 79%,transparent 79%);}
+}
+.dp-full,.pw-wide .dp-cut{display:none;}
+.pw-wide .dp-full{display:inline;}
+body.pw-busy{user-select:none;}
 .brief-date{font-size:14px;color:#fff;font-weight:600;}
 .brief-date small{font-weight:400;color:#FFE3CC;font-size:11px;margin-left:6px;}
 .brief-pill{font-size:11px;padding:2px 8px;border-radius:10px;font-weight:600;white-space:nowrap;}
@@ -2662,19 +2673,35 @@ function applyCalMFs(){
 function setCalMFs(lv){ try{ localStorage.setItem('cal_m_fs',lv); }catch(_){} applyCalMFs(); renderCal(); }
 document.addEventListener('DOMContentLoaded',applyCalMFs);
 (function(){ let mq=window.matchMedia('(max-width:768px)'), f=()=>{ try{ renderCal(); }catch(_){} }; if(mq.addEventListener) mq.addEventListener('change',f); })();
+/* 한 주씩 이동 (2026-12-31): calStart = 맨 윗줄 일요일(null이면 종전 월 화면), calRows = 굴리는 동안 유지할 줄 수.
+   월 제목(cur)은 화면에 날짜가 더 많은 달, 같으면 보던 달 유지 */
+let calStart=null, calRows=0;
+function shiftWeek(n){
+  if(!calStart){
+    const f=new Date(cur.getFullYear(),cur.getMonth(),1), off=f.getDay();
+    calRows=Math.ceil((off+new Date(cur.getFullYear(),cur.getMonth()+1,0).getDate())/7);
+    calStart=new Date(cur.getFullYear(),cur.getMonth(),1-off);
+  }
+  calStart=new Date(calStart.getFullYear(),calStart.getMonth(),calStart.getDate()+7*n);
+  const cnt={}; let best=cur.getFullYear()*12+cur.getMonth();
+  for(let i=0;i<calRows*7;i++){ const d=new Date(calStart.getFullYear(),calStart.getMonth(),calStart.getDate()+i), k=d.getFullYear()*12+d.getMonth(); cnt[k]=(cnt[k]||0)+1; }
+  Object.keys(cnt).forEach(k=>{ if(cnt[k]>(cnt[best]||0)) best=+k; });
+  cur=new Date(Math.floor(best/12),best%12,1);
+  renderCal();
+}
 function renderCal(){
   const y=cur.getFullYear(),m=cur.getMonth();
   document.getElementById('month-label').textContent=
     WF_LANG==='en' ? `${['January','February','March','April','May','June','July','August','September','October','November','December'][m]} ${y}`
     : `${y}${t('년')} ${t(KR[m])}`;
   const first=new Date(y,m,1),last=new Date(y,m+1,0),startDay=first.getDay();
-  const totalCells=Math.ceil((startDay+last.getDate())/7)*7;
+  const totalCells=calStart?calRows*7:Math.ceil((startDay+last.getDate())/7)*7;
   let html='';
   const gmap=buildGroupMap();   // 기간 일정 (n/m) 표시용
   const myCorp=myCorpCode();
   const isMob=window.matchMedia('(max-width:768px)').matches, mobMax=CAL_MFS[calMFsLevel()-1].max;
   for(let i=0;i<totalCells;i++){
-    const date=new Date(y,m,1-startDay+i);
+    const date=calStart?new Date(calStart.getFullYear(),calStart.getMonth(),calStart.getDate()+i):new Date(y,m,1-startDay+i);
     const dy=date.getFullYear(),dm=date.getMonth(),dd=date.getDate();
     const isThis=dm===m;
     const ds=`${dy}-${p2(dm+1)}-${p2(dd)}`;
@@ -2769,6 +2796,7 @@ function openDayPopup(dateStr){
     `${fmtMonthDay(d.getMonth()+1,d.getDate())} (${t(DAYS[d.getDay()])})<span class="dp-lunar">${t('음력')} ${lbl}</span>`;
   renderDayPopupList();
   document.getElementById('day-popup-overlay').classList.add('open');
+  pwOpen('day');
 }
 function closeDayPopup(){
   document.getElementById('day-popup-overlay').classList.remove('open');
@@ -3035,17 +3063,81 @@ function briefLinkUrl(r){
 }
 function briefLinkBtn(r){ var u=briefLinkUrl(r); return u?'<button onclick="briefOpenLink(\''+u+'\')" style="height:28px;padding:0 10px;border:1px solid #E8711A;border-radius:6px;background:#fff;color:#B4530F;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;">업무보고에서 열기 ↗</button>':(r.link_log_id?'':'<span style="font-size:11px;color:#9ca3af;">아직 반영 전이라 열 기록이 없습니다</span>'); }
 function briefOpenLink(u){ var w=window.open(u,'_blank'); if(!w) location.href=u; }
-function briefPlace(){ var b=document.getElementById('brief-box'); if(b) b.style.transform=(briefPos&&window.innerWidth>=521)?'translate('+briefPos.x+'px,'+briefPos.y+'px)':''; }
+function briefPlace(){ pwOpen('brief'); }
 function closeBrief(){ document.getElementById('brief-overlay').classList.remove('open'); briefId=null; }
 function briefEdit(){ var id=briefId, from=briefFrom; closeBrief(); if(from==='day') closeDayPopup(); editDiary(id); }
 function briefConvert(){ var id=briefId; closeBrief(); convertToWorkDiary(id); }
-document.addEventListener('mousedown',function(ev){   // PC: 제목줄을 끌어 옮김(화면을 닫을 때까지 위치 기억)
-  var hd=ev.target.closest&&ev.target.closest('#brief-hd'); if(!hd||window.innerWidth<521||ev.target.closest('button')) return;
-  ev.preventDefault(); var b0=briefPos||{x:0,y:0}, sx=ev.clientX, sy=ev.clientY;
-  var mv=function(e){ briefPos={x:b0.x+e.clientX-sx,y:Math.max(-window.innerHeight/2+30,b0.y+e.clientY-sy)}; briefPlace(); };
-  var up=function(){ document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up); };
+/* ═══ 달력 팝업 이동·크기 조절 (PC, 2026-12-31) — 일정 목록·날짜 메모·업무 브리핑 공용 ═══
+   제목줄 끌기 = 이동(제목줄은 화면 밖으로 못 나감), 우측 하단 모서리 끌기 = 크기(그 PC에 저장), 모서리 두 번 클릭 = 기본 크기.
+   일정 목록·날짜 메모는 다시 열면 가운데, 브리핑은 종전대로 화면을 닫을 때까지 위치 기억(briefPos). */
+var PW_LIST=[
+  {k:'day',  sel:'.day-popup', hd:'.dp-header',    pos:null},
+  {k:'memo', sel:'.memo-pop',  hd:'.memo-pop-head',pos:null},
+  {k:'brief',sel:'#brief-box', hd:'.brief-hd'}
+];
+var PW_MINW=320, PW_MINH=220;
+function pwGet(w){ return (w.k==='brief'?briefPos:w.pos)||{x:0,y:0}; }
+function pwSet(w,p){ if(w.k==='brief') briefPos=p; else w.pos=p; }
+function pwSize(w){ try{ var v=JSON.parse(localStorage.getItem('wf_pw_'+w.k+'_v1')||'null'); return v&&v.w>0&&v.h>0?v:null; }catch(e){ return null; } }
+function pwDraw(w){
+  var b=document.querySelector(w.sel); if(!b) return;
+  if(window.innerWidth<521){ b.classList.remove('pw-wide'); b.style.transform=b.style.width=b.style.height=b.style.maxWidth=b.style.maxHeight=''; return; }
+  var z=w.live||pwSize(w); b.classList.toggle('pw-wide',!!z&&z.w>470);
+  b.style.maxWidth=b.style.maxHeight=z?'none':'';
+  b.style.width=z?Math.max(PW_MINW,Math.min(z.w,window.innerWidth-16))+'px':'';
+  b.style.height=z?Math.max(PW_MINH,Math.min(z.h,window.innerHeight-16))+'px':'';
+  var p=pwGet(w), bw=b.offsetWidth, bh=b.offsetHeight, L=(window.innerWidth-bw)/2, T=(window.innerHeight-bh)/2;
+  p={x:Math.max(80-bw-L,Math.min(window.innerWidth-80-L,p.x)), y:Math.max(-T,Math.min(window.innerHeight-44-T,p.y))};
+  if(p.x||p.y) pwSet(w,p);
+  b.style.transform=(p.x||p.y)?'translate('+p.x+'px,'+p.y+'px)':'';
+}
+function pwOpen(k){ var w=PW_LIST.find(function(x){ return x.k===k; }); if(k!=='brief') w.pos=null; w.live=null; pwDraw(w); }
+function pwHit(ev){   // 어느 창의 제목줄('move')·모서리('size')인지
+  if(ev.button||window.innerWidth<521||!ev.target.closest) return null;
+  for(var i=0;i<PW_LIST.length;i++){
+    var w=PW_LIST[i], b=ev.target.closest(w.sel); if(!b) continue;
+    var r=b.getBoundingClientRect();
+    if(r.right-ev.clientX<=18&&r.bottom-ev.clientY<=18) return {w:w,b:b,r:r,m:'size'};
+    if(ev.target.closest(w.hd)&&!ev.target.closest('button')) return {w:w,b:b,r:r,m:'move'};
+    return null;
+  }
+  return null;
+}
+document.addEventListener('mousedown',function(ev){
+  var h=pwHit(ev); if(!h) return;
+  ev.preventDefault();
+  var w=h.w, p0=pwGet(w), sx=ev.clientX, sy=ev.clientY, moved=false;
+  document.body.classList.add('pw-busy');
+  var mv=function(e){
+    var dx=e.clientX-sx, dy=e.clientY-sy; if(!moved&&Math.abs(dx)+Math.abs(dy)<3) return; moved=true;
+    if(h.m==='move') pwSet(w,{x:p0.x+dx,y:p0.y+dy});
+    else{   // 가운데 정렬 창이라 늘어난 만큼의 절반을 옮겨 왼쪽 위를 고정
+      var nw=Math.max(PW_MINW,Math.min(h.r.width+dx,window.innerWidth-8-Math.max(0,h.r.left),window.innerWidth-16));
+      var nh=Math.max(PW_MINH,Math.min(h.r.height+dy,window.innerHeight-8-Math.max(0,h.r.top),window.innerHeight-16));
+      w.live={w:Math.round(nw),h:Math.round(nh)};
+      pwSet(w,{x:p0.x+(w.live.w-h.r.width)/2,y:p0.y+(w.live.h-h.r.height)/2});
+    }
+    pwDraw(w);
+  };
+  var up=function(){
+    document.removeEventListener('mousemove',mv); document.removeEventListener('mouseup',up);
+    document.body.classList.remove('pw-busy');
+    if(w.live){ try{ localStorage.setItem('wf_pw_'+w.k+'_v1',JSON.stringify(w.live)); }catch(e){} }
+    if(moved){   // 창 바깥에서 놓아도 배경 클릭(닫기)으로 이어지지 않게
+      var stop=function(e){ e.stopPropagation(); e.preventDefault(); };
+      window.addEventListener('click',stop,true); setTimeout(function(){ window.removeEventListener('click',stop,true); },0);
+    }
+  };
   document.addEventListener('mousemove',mv); document.addEventListener('mouseup',up);
 });
+document.addEventListener('dblclick',function(ev){
+  var h=pwHit(ev); if(!h||h.m!=='size') return;
+  try{ localStorage.removeItem('wf_pw_'+h.w.k+'_v1'); }catch(e){}
+  h.w.live=null; pwSet(h.w,null); pwDraw(h.w);
+});
+window.addEventListener('resize',function(){ PW_LIST.forEach(pwDraw); });
+// 기본 크기에서는 종전대로 80자, 창을 기본보다 넓히면(.pw-wide) 내용 전체
+function dpMemoHtml(c){ if(!c) return ''; return '<div class="dp-item-memo">'+(c.length>80?'<span class="dp-cut">'+escapeHtml(c.slice(0,80))+'...</span><span class="dp-full">'+escapeHtml(c)+'</span>':escapeHtml(c))+'</div>'; }
 function renderDayPopupList(){
   // work_diary에서 해당 날짜 항목
   const list=diaryRecords.filter(r=>r.date===dpDate);
@@ -3083,7 +3175,7 @@ function renderDayPopupList(){
       <div class="dp-item-body">
         <div class="dp-item-title">📢 ${escapeHtml(r.title||'')}</div>
         <div class="dp-item-cat">${t(r.category||'')} · ${t('공유자')}: ${escapeHtml(r._empName||'')}</div>
-        ${r.content?`<div class="dp-item-memo">${escapeHtml(r.content.slice(0,80))}${r.content.length>80?'...':''}</div>`:''}
+        ${dpMemoHtml(r.content)}
       </div>
     </div>`;
   }).join('');
@@ -3103,7 +3195,7 @@ function renderDayPopupList(){
       <div class="dp-item-body" onclick="openBrief('${r.id}','day')" style="cursor:pointer;" title="눌러서 내용 보기">
         <div class="dp-item-title">${escapeHtml(r.title||r.partner||'')}${rdTag(r)}${grpTag(r,gmapP)}</div>
         <div class="dp-item-cat">${t(r.category||'')} · <span class="status-badge sb-${status}" style="font-size:10px;padding:1px 5px;">${t(status)}</span></div>
-        ${r.content?`<div class="dp-item-memo">${escapeHtml(r.content.slice(0,80))}${r.content.length>80?'...':''}</div>`:''}
+        ${dpMemoHtml(r.content)}
       </div>
       <div class="dp-item-actions">
         ${convertBtn}
@@ -3370,8 +3462,8 @@ function syncDayHeadersOffset(){
 window.addEventListener('resize',syncDayHeadersOffset);
 window.addEventListener('load',syncDayHeadersOffset);
 
-function changeMonth(d){ if(currentTab==='lunch'){ lunchNavMonth(d); return; } if(currentTab==='rule'){ wrNav(d); return; } cur.setMonth(cur.getMonth()+d);renderAll();}
-function goToday(){ if(currentTab==='lunch'){ lunchNavToday(); return; } if(currentTab==='rule'){ wrNav(0); return; } cur=new Date();renderAll();}
+function changeMonth(d){ if(currentTab==='lunch'){ lunchNavMonth(d); return; } if(currentTab==='rule'){ wrNav(d); return; } calStart=null; cur=new Date(cur.getFullYear(),cur.getMonth()+d,1);renderAll();}   // 1일 기준 — 31일에 누르면 2월을 건너뛰던 것 방지
+function goToday(){ if(currentTab==='lunch'){ lunchNavToday(); return; } if(currentTab==='rule'){ wrNav(0); return; } calStart=null; cur=new Date();renderAll();}
 
 /* ═══ 모바일 좌우 스와이프로 월 이동 ═══ */
 (function initSwipe(){
@@ -3424,30 +3516,21 @@ function goToday(){ if(currentTab==='lunch'){ lunchNavToday(); return; } if(curr
   });
 })();
 
-/* ═══ 마우스 휠(스크롤)로 월 이동 (휠 위로→이전달, 휠 아래로→다음달) ═══ */
-(function initWheelMonth(){
+/* ═══ 마우스 휠로 한 주씩 이동 (위로→이전 주, 아래로→다음 주) — 2026-12-31 월 이동에서 변경 ═══ */
+(function initWheelWeek(){
   const daysEl=document.getElementById('days');
-  let wheelLock=false,accum=0;
-
+  let accum=0,lastAt=0,lastEv=0;
   daysEl.addEventListener('wheel',e=>{
     if(currentTab!=='cal') return;
     e.preventDefault();
-    if(wheelLock) return;
-    accum+=e.deltaY;
-    if(Math.abs(accum)<40) return;
-    const m=accum<0?-1:1; // 휠 위로(음수)=이전달, 휠 아래로(양수)=다음달
-    accum=0;
-    wheelLock=true;
-    daysEl.style.transition='transform .15s ease-out,opacity .15s ease-out';
-    daysEl.style.transform=`translateY(${m<0?20:-20}px)`;
-    daysEl.style.opacity='0';
-    setTimeout(()=>{
-      changeMonth(m);
-      daysEl.style.transition='none';
-      daysEl.style.transform='translateY(0)';
-      daysEl.style.opacity='1';
-    },130);
-    setTimeout(()=>{wheelLock=false;},450);
+    const now=Date.now(), dy=e.deltaMode===1?e.deltaY*33:e.deltaY;
+    if(now-lastEv>300||accum*dy<0) accum=0;   // 멈췄다 굴리거나 방향이 바뀌면 처음부터
+    lastEv=now;
+    if(now-lastAt<60) return;
+    accum+=dy;
+    if(Math.abs(accum)<50) return;            // 마우스 한 칸(보통 67~120) = 한 주
+    const n=accum<0?-1:1; accum=0; lastAt=now;
+    shiftWeek(n);
   },{passive:false});
 })();
 
@@ -4168,6 +4251,7 @@ function openMemoPop(ds){
   document.getElementById('memo-pop-title').textContent=`📝 ${fmtMonthDay(d.getMonth()+1,d.getDate())} (${t(DAYS[d.getDay()])}) ${t('메모')}`;
   renderMemoPop();
   document.getElementById('memo-pop-overlay').classList.add('open');
+  pwOpen('memo');
   const inp=document.getElementById('memo-pop-input'); inp.value=''; memoAutoH(inp); setTimeout(()=>inp.focus(),50);
 }
 function closeMemoPop(){
